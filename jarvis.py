@@ -429,10 +429,11 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool):
     wav = write_temp_wav(audio)
     try:
         text = transcribe(whisper, wav, cfg["language"])
+        print(f"[stt] '{text}'")
+
         if is_goodbye(text):
             print("[jarvis] Goodbye detected.")
             return "goodbye"
-        print(f"[stt] '{text}'")
 
         if verifier is not None:
             ok, score = verify_speaker(verifier, wav, cfg["speaker_threshold"])
