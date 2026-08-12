@@ -43,7 +43,7 @@ def default_config():
         "command_seconds": 4.0,
         "cooldown_seconds": 1.0,
         "language": "en",
-        "whisper_model": "small.en",
+        "whisper_model": "base.en",
         "speaker_verification": False,
         "speaker_threshold": 0.45,
         "fuzzy_threshold": 0.72,
@@ -88,6 +88,56 @@ def record_clip(seconds: float) -> np.ndarray:
     )
     sd.wait()
     return np.squeeze(audio)
+
+def record_command_until_silence(
+    max_seconds: float = 4.0,
+    silence_seconds: float = 0.45,
+    energy_threshold: float = 0.012,
+) -> np.ndarray:
+    print("[command] Escuchando...")
+
+    block_seconds = 0.05
+    block_samples = int(SAMPLE_RATE * block_seconds)
+
+    chunks = []
+
+    speech_started = False
+    silence_time = 0.0
+    total_time = 0.0
+
+    with sd.InputStream(
+        samplerate=SAMPLE_RATE,
+        channels=1,
+        dtype="float32",
+        blocksize=block_samples,
+    ) as stream:
+
+        while total_time < max_seconds:
+            block, overflowed = stream.read(block_samples)
+
+            chunk = np.squeeze(block.copy())
+            chunks.append(chunk)
+
+            # RMS = energía aproximada del bloque
+            rms = float(np.sqrt(np.mean(chunk ** 2)))
+
+            if rms >= energy_threshold:
+                speech_started = True
+                silence_time = 0.0
+
+            elif speech_started:
+                silence_time += block_seconds
+
+                if silence_time >= silence_seconds:
+                    print("[command] Fin de voz detectado.")
+                    break
+
+            total_time += block_seconds
+
+    if not chunks:
+        return np.array([], dtype=np.float32)
+
+    return np.concatenate(chunks)
 
 
 def write_temp_wav(audio: np.ndarray) -> str:
@@ -208,7 +258,7 @@ def transcribe(whisper, wav_path: str, language: str) -> str:
     segments, _ = whisper.transcribe(
         wav_path,
         language=language,
-        beam_size=5,
+        beam_size=1,
         vad_filter=True,
         initial_prompt=command_prompt(),
         condition_on_previous_text=False,
@@ -267,7 +317,6 @@ def wait_for_jarvis(wake_model, threshold: float):
         channels=1,
         dtype="int16",
         blocksize=WAKE_BLOCK_SAMPLES,
-        callback=callback,
     ) as stream:
         while True:
             audio, overflowed = stream.read(WAKE_BLOCK_SAMPLES)
@@ -325,7 +374,7 @@ def load_verifier(cfg):
 
 
 def process_one_command(cfg, whisper, verifier, dry_run: bool):
-    audio = record_clip(cfg["command_seconds"])
+    audio = record_command_until_silence(cfg["command_seconds"])
     wav = write_temp_wav(audio)
     try:
         text = transcribe(whisper, wav, cfg["language"])

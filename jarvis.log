@@ -1,5 +1,23 @@
 nohup: no se tendrá en cuenta la entrada
+[model] Cargando openWakeWord + modelo 'hey_jarvis' local...
 /home/tomihq/Descargas/jarvis-ubuntu/voice-unlock/.venv/lib/python3.13/site-packages/onnxruntime/capi/onnxruntime_inference_collection.py:153: UserWarning: Specified provider 'CUDAExecutionProvider' is not in available provider names.Available providers: 'AzureExecutionProvider, CPUExecutionProvider'
   warnings.warn(
-Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[model] Cargando Whisper 'base.en'...
+[model] Cargando speaker verification...
 Could not parse CUDA device string 'cuda': not enough values to unpack (expected 2, got 1). Falling back to device 0.
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.440
+[wake] ✓ Jarvis detectado (score=0.997)
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Please, could you mute my system?'
+[speaker] score=0.449
+[reject] La voz no coincide suficientemente.
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.970
+[wake] ✓ Jarvis detectado (score=0.970)
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.119
+[reject] La voz no coincide suficientemente.
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
