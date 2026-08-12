@@ -378,6 +378,9 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool):
     wav = write_temp_wav(audio)
     try:
         text = transcribe(whisper, wav, cfg["language"])
+        if is_goodbye(text):
+            print("[jarvis] Goodbye detected.")
+            return "goodbye"
         print(f"[stt] '{text}'")
 
         if verifier is not None:
@@ -420,12 +423,34 @@ def run(args):
     verifier = load_verifier(cfg)
 
     while True:
+        # Jarvis está dormido
         wait_for_jarvis(wake, cfg["wake_threshold"])
-        # Small pause so the wake word isn't captured as part of the command.
+
+        print("[jarvis] ✓ Session active")
+
+        # Evita capturar el final de "Hey Jarvis"
         time.sleep(0.12)
-        process_one_command(cfg, whisper, verifier, args.dry_run)
+
+        # Jarvis queda activo hasta "bye"
+        while True:
+            result = process_one_command(
+                cfg,
+                whisper,
+                verifier,
+                args.dry_run,
+            )
+
+            if result == "goodbye":
+                print("[jarvis] Sleeping...")
+                break
+
+            # pequeña pausa entre comandos
+            time.sleep(0.15)
+
+        # --once ahora significa una sesión completa
         if args.once:
             return 0
+
         time.sleep(cfg["cooldown_seconds"])
 
 
@@ -452,6 +477,22 @@ def main():
         enroll(args.seconds)
         return 0
     return run(args)
+
+def is_goodbye(text: str) -> bool:
+    text = text.lower().strip()
+
+    goodbye_phrases = [
+        "bye jarvis",
+        "goodbye jarvis",
+        "bye",
+        "goodbye",
+        "that's all",
+        "stop listening",
+        "go to sleep",
+        "sleep jarvis",
+    ]
+
+    return any(phrase in text for phrase in goodbye_phrases)
 
 
 if __name__ == "__main__":
