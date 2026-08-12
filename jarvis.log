@@ -21,3 +21,339 @@ Could not parse CUDA device string 'cuda': not enough values to unpack (expected
 [speaker] score=-0.119
 [reject] La voz no coincide suficientemente.
 [wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.990
+[wake] ✓ Jarvis detectado (score=0.990)
+[command] Escuchando...
+[stt] 'Please open visual studio code.'
+[speaker] score=0.603
+[intent] vscode (match='open visual studio code', score=0.94)
+[action] vscode: code
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.232
+[wake] jarvis score=0.411
+[wake] ✓ Jarvis detectado (score=0.946)
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Please, open visual studio code.'
+[speaker] score=0.506
+[intent] vscode (match='open visual studio code', score=0.94)
+[action] vscode: code
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.984
+[wake] ✓ Jarvis detectado (score=0.984)
+[command] Escuchando...
+[stt] 'Thank you, you opened too, but it's okay.'
+[speaker] score=0.626
+[reject] No entendí el comando. Mejor match: 'open the terminal' (0.36)
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.185
+[wake] ✓ Jarvis detectado (score=0.994)
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Me, bro.'
+[speaker] score=0.252
+[reject] La voz no coincide suficientemente.
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.930
+[wake] ✓ Jarvis detectado (score=0.930)
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.114
+[reject] La voz no coincide suficientemente.
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.948
+[wake] ✓ Jarvis detectado (score=0.948)
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.124
+[reject] La voz no coincide suficientemente.
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.899
+[wake] ✓ Jarvis detectado (score=0.899)
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Bye.'
+[speaker] score=0.174
+[reject] La voz no coincide suficientemente.
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.250
+[wake] ✓ Jarvis detectado (score=0.531)
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.138
+[reject] La voz no coincide suficientemente.
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.248
+[wake] jarvis score=0.470
+[wake] jarvis score=0.235
+[wake] ✓ Jarvis detectado (score=0.996)
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Please, could you open visual studio code?'
+[speaker] score=0.579
+[intent] vscode (match='open visual studio code', score=0.94)
+[action] vscode: code
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.998
+[wake] ✓ Jarvis detectado (score=0.998)
+[command] Escuchando...
+[stt] 'Thank you so much. Right now, could you please mute my...'
+[speaker] score=0.580
+[intent] mute (match='mute', score=0.94)
+[action] mute: wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.192
+.'
+[speaker] score=0.387
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] 'Yeah, it's me, Jarvis, it's me.'
+[speaker] score=0.473
+[reject] No entendí el comando. Mejor match: 'launch visual studio code' (0.38)
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Could you please lock my computer?'
+[speaker] score=0.435
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Okay, yeah, this is weird.'
+[speaker] score=0.477
+[reject] No entendí el comando. Mejor match: 'lock the computer' (0.40)
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Computer!'
+[speaker] score=0.073
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Okay.'
+[speaker] score=0.286
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] 'My job is...'
+[speaker] score=0.473
+[reject] No entendí el comando. Mejor match: 'lock my computer' (0.32)
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.117
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.103
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=0.084
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.068
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Hey drivers, good bye.'
+[jarvis] Goodbye detected.
+[jarvis] Sleeping...
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.985
+[wake] ✓ Jarvis detectado (score=0.985)
+[jarvis] ✓ Session active
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.147
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.072
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=0.274
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.123
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.159
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.126
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.158
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.096
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.127
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.129
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.148
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.149
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.155
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.182
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.135
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.123
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.050
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.111
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[model] Cargando openWakeWord + modelo 'hey_jarvis' local...
+/home/tomihq/Descargas/jarvis-ubuntu/voice-unlock/.venv/lib/python3.13/site-packages/onnxruntime/capi/onnxruntime_inference_collection.py:153: UserWarning: Specified provider 'CUDAExecutionProvider' is not in available provider names.Available providers: 'AzureExecutionProvider, CPUExecutionProvider'
+  warnings.warn(
+[model] Cargando Whisper 'base.en'...
+[model] Cargando speaker verification...
+Could not parse CUDA device string 'cuda': not enough values to unpack (expected 2, got 1). Falling back to device 0.
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.996
+[wake] ✓ Jarvis detectado (score=0.996)
+[jarvis] ✓ Session active
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Please, could you open visual studio code?'
+[speaker] score=0.579
+[intent] vscode (match='open visual studio code', score=0.94)
+[action] vscode: code
+[command] Escuchando...
+[stt] 'Thank you so much. Right now, good sh-t.'
+[speaker] score=0.602
+[reject] No entendí el comando. Mejor match: 'launch visual studio code' (0.32)
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'System.'
+[speaker] score=0.279
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'I really saw that already done.'
+[speaker] score=0.431
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Welcome to end the session, okay? Could you please lock my computer?'
+[speaker] score=0.564
+[intent] lock (match='lock', score=0.94)
+[action] lock: loginctl lock-session
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.106
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.098
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] 'Thank you. Now, Jari's, could you please unlock my...'
+[speaker] score=0.593
+[intent] unlock (match='unlock', score=0.94)
+[action] unlock: loginctl unlock-session
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Thank you.'
+[speaker] score=0.127
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=0.499
+[reject] No entendí el comando. Mejor match: None (0.00)
+[command] Escuchando...
+[stt] ''
+[speaker] score=0.429
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] 'Thank you so much. Right now.'
+[speaker] score=0.424
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=0.334
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=0.359
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=0.400
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.115
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=0.011
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.056
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] 'Now, Jaira, can you please unlock my computer?'
+[speaker] score=0.442
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=0.149
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.096
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.114
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...

@@ -493,6 +493,7 @@ def run(args):
 
             if result == "goodbye":
                 print("[jarvis] Sleeping...")
+                time.sleep(1.0)
                 break
 
             time.sleep(0.10)
