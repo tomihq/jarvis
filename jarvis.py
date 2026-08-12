@@ -467,7 +467,6 @@ def enroll(seconds: float):
     print(f"[ok] Referencia guardada en {VOICE_REF}")
     print("[ok] Speaker verification activado.")
 
-
 def run(args):
     cfg = load_config()
     wake = load_wakeword_model()
@@ -475,15 +474,15 @@ def run(args):
     verifier = load_verifier(cfg)
 
     while True:
-        # Jarvis está dormido
-        wait_for_jarvis(wake, cfg["wake_threshold"])
+        wait_for_jarvis(
+            wake,
+            cfg["wake_threshold"]
+        )
 
         print("[jarvis] ✓ Session active")
 
-        # Evita capturar el final de "Hey Jarvis"
-        time.sleep(0.12)
+        time.sleep(0.15)
 
-        # Jarvis queda activo hasta "bye"
         while True:
             result = process_one_command(
                 cfg,
@@ -496,10 +495,8 @@ def run(args):
                 print("[jarvis] Sleeping...")
                 break
 
-            # pequeña pausa entre comandos
-            time.sleep(0.15)
+            time.sleep(0.10)
 
-        # --once ahora significa una sesión completa
         if args.once:
             return 0
 
