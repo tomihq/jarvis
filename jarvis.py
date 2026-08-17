@@ -411,15 +411,18 @@ def load_whisper(cfg):
     print(f"[model] Cargando Whisper '{cfg['whisper_model']}'...")
     return WhisperModel(cfg["whisper_model"], device="cpu", compute_type="int8")
 
-
 def load_verifier(cfg):
-    if not cfg.get("speaker_verification"):
-        return None
+    if not VOICE_REF.exists():
+        raise SystemExit(
+            "🤖 No sé quién sos todavía.\n"
+            "Primero configurá tu voz con: make voice"
+        )
+
     if SpeakerRecognition is None:
         raise SystemExit("speechbrain no está instalado.")
-    if not VOICE_REF.exists():
-        raise SystemExit("Falta tu referencia de voz. Ejecutá: python jarvis.py --enroll")
+
     print("[model] Cargando speaker verification...")
+
     return SpeakerRecognition.from_hparams(
         source="speechbrain/spkrec-ecapa-voxceleb",
         savedir=str(DATA_DIR / "speechbrain-spkrec"),
