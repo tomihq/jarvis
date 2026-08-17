@@ -1,9 +1,10 @@
 PYTHON := .venv/bin/python
+PIP := .venv/bin/pip
 APP := jarvis.py
 PIDFILE := .jarvis.pid
 LOGFILE := jarvis.log
 
-.PHONY: start stop restart status logs run
+.PHONY: setup install start stop restart status logs run clean
 
 start:
 	@if [ -f $(PIDFILE) ] && kill -0 $$(cat $(PIDFILE)) 2>/dev/null; then \
@@ -53,3 +54,20 @@ logs:
 
 run:
 	$(PYTHON) -u $(APP) --loop
+
+
+setup:
+	@echo "🐍 Creando entorno virtual..."
+	@python3 -m venv .venv
+	@echo "📦 Instalando dependencias..."
+	@$(PIP) install --upgrade pip
+	@$(PIP) install -r requirements.txt
+	@echo "✓ Entorno listo"
+
+install:
+	@$(PIP) install -r requirements.txt
+
+clean:
+	@echo "🧹 Eliminando entorno virtual..."
+	@rm -rf .venv
+	@echo "✓ Entorno eliminado"

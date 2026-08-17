@@ -1,27 +1,225 @@
 # Jarvis para Ubuntu — Plucky / Python 3.13
 
-Asistente local: **wake word `Hey Jarvis` → Whisper local → parser de comandos → acción permitida**.
+Asistente local para Ubuntu controlado por voz:
+
+**`Hey Jarvis` → reconocimiento de voz → verificación de hablante → parser de comandos → acción permitida**
+
+El procesamiento de voz se realiza localmente.
 
 ## Instalación
 
+Cloná el proyecto y prepará el entorno:
+
 ```bash
-./install.sh
+make setup
+```
+
+Este comando:
+
+- Crea automáticamente el entorno virtual `.venv`.
+- Actualiza `pip`.
+- Instala las dependencias de `requirements.txt`.
+
+No es necesario activar manualmente el virtualenv.
+
+## Uso
+
+Iniciar Jarvis:
+
+```bash
+make start
+```
+
+Jarvis queda ejecutándose en segundo plano.
+
+Primero decí:
+
+> **Hey Jarvis**
+
+Cuando Jarvis detecte la wake word, podés ejecutar comandos como:
+
+> **Open Visual Studio Code**
+
+> **Unlock my computer**
+
+> **Shutdown the system**
+
+## Comandos de Make
+
+### Iniciar Jarvis
+
+```bash
+make start
+```
+
+### Detener Jarvis
+
+```bash
+make stop
+```
+
+### Reiniciar Jarvis
+
+```bash
+make restart
+```
+
+### Ver estado
+
+```bash
+make status
+```
+
+### Ver logs
+
+```bash
+make logs
+```
+
+### Ejecutar en foreground
+
+Útil para desarrollo y debugging:
+
+```bash
+make run
+```
+
+### Instalar o actualizar dependencias
+
+Si cambió `requirements.txt`:
+
+```bash
+make install
+```
+
+### Recrear el entorno
+
+```bash
+make clean
+make setup
+```
+
+## Ejecución
+
+Jarvis se ejecuta utilizando el Python del entorno virtual:
+
+```text
+.venv/bin/python
+```
+
+El `Makefile` abstrae el manejo del virtualenv, por lo que normalmente no es necesario ejecutar directamente:
+
+```bash
 source .venv/bin/activate
-python voice_unlock.py --once --dry-run
 ```
 
-Primero decí **Hey Jarvis**. Cuando aparezca la detección, decí por ejemplo **unlock my computer**.
-
-## Por qué usa openWakeWord 0.4.0
-
-En el entorno reportado, `pip` resuelve `openwakeword==0.4.0` con Python 3.13. Esa versión ya incluye los modelos preentrenados dentro del paquete y usa `wakeword_model_paths`, por lo que este proyecto no llama a `download_models()`.
-
-## Acciones
+El flujo inicial es simplemente:
 
 ```bash
-python voice_unlock.py --list-actions
+make setup
+make start
 ```
+
+Después, para el uso cotidiano:
+
+```bash
+make start
+make stop
+make restart
+make status
+make logs
+```
+
+## Wake Word
+
+Jarvis utiliza **openWakeWord 0.4.0** para detectar:
+
+> **Hey Jarvis**
+
+En el entorno utilizado por el proyecto, `pip` resuelve `openwakeword==0.4.0` con Python 3.13.
+
+Esta versión incluye los modelos preentrenados dentro del paquete y utiliza `wakeword_model_paths`, por lo que el proyecto no necesita llamar a `download_models()`.
+
+## Speech-to-Text
+
+Una vez detectada la wake word, Jarvis utiliza **Whisper localmente** para convertir la voz a texto.
+
+La transcripción obtenida se envía al parser de comandos, que intenta asociarla con una acción conocida.
+
+## Acciones disponibles
+
+Para listar las acciones soportadas:
+
+```bash
+.venv/bin/python jarvis.py --list-actions
+```
+
+Las acciones disponibles están definidas explícitamente por Jarvis y pueden incluir, entre otras:
+
+- Desbloquear la sesión.
+- Abrir aplicaciones.
+- Silenciar o activar audio.
+- Apagar el sistema.
+- Finalizar la sesión con Jarvis.
+
+## Logs
+
+Jarvis escribe su salida en:
+
+```text
+jarvis.log
+```
+
+Podés seguir los logs en tiempo real con:
+
+```bash
+make logs
+```
+
+## PID
+
+Cuando Jarvis se ejecuta en segundo plano, el proceso se registra en:
+
+```text
+.jarvis.pid
+```
+
+Esto permite que los comandos:
+
+```bash
+make status
+make stop
+make restart
+```
+
+puedan identificar la instancia actualmente en ejecución.
 
 ## Seguridad
 
-Whisper y openWakeWord corren localmente. El parser sólo ejecuta acciones incluidas explícitamente en la allowlist de `COMMANDS`; la transcripción nunca se ejecuta como shell arbitrario.
+Whisper, openWakeWord y la verificación de hablante corren localmente.
+
+La transcripción reconocida **nunca se ejecuta directamente como un comando de shell**.
+
+Jarvis únicamente puede ejecutar acciones definidas explícitamente en la allowlist de comandos.
+
+El flujo es:
+
+```text
+Micrófono
+   ↓
+Hey Jarvis
+   ↓
+openWakeWord
+   ↓
+Whisper
+   ↓
+Verificación de hablante
+   ↓
+Parser de comandos
+   ↓
+Allowlist
+   ↓
+Acción
+```
+
+Esto evita que una transcripción arbitraria termine convirtiéndose directamente en código ejecutado por el sistema.
