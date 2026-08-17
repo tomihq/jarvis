@@ -13,6 +13,8 @@ import numpy as np
 import sounddevice as sd
 import soundfile as sf
 
+from tools.commands import COMMANDS
+
 try:
     import openwakeword
     from openwakeword.model import Model as WakeWordModel
@@ -35,6 +37,50 @@ WAKE_BLOCK_SAMPLES = 1280  # 80 ms @ 16 kHz, recommended granularity for openWak
 CONFIG_PATH = Path.home() / ".config" / "jarvis-assistant" / "config.json"
 DATA_DIR = Path.home() / ".local" / "share" / "jarvis-assistant"
 VOICE_REF = DATA_DIR / "reference.wav"
+PIPER_MODEL = DATA_DIR / "piper" / "en_US-lessac-medium.onnx"
+
+RESPONSES = {
+    "unlock": "Welcome back.",
+    "lock": "Locking the computer.",
+    "terminal": "Opening the terminal.",
+    "vscode": "Opening Visual Studio Code.",
+    "firefox": "Opening Firefox.",
+    "volume_up": "Turning the volume up.",
+    "volume_down": "Turning the volume down.",
+    "mute": "Toggling mute.",
+}
+
+
+
+def speak(text: str):
+    """Synthesize natural local speech with Piper and play it through PipeWire/PulseAudio."""
+    if not text:
+        return
+    if not PIPER_MODEL.exists():
+        print(f"[tts] Piper model not found: {PIPER_MODEL}", file=sys.stderr)
+        return
+
+    wav = tempfile.NamedTemporaryFile(prefix="jarvis-tts-", suffix=".wav", delete=False)
+    wav.close()
+    try:
+        print(f"[jarvis] {text}")
+        proc = subprocess.run(
+            ["piper", "--model", str(PIPER_MODEL), "--output_file", wav.name],
+            input=text,
+            text=True,
+            capture_output=True,
+        )
+        if proc.returncode != 0:
+            print(f"[tts] Piper failed: {proc.stderr.strip()}", file=sys.stderr)
+            return
+        subprocess.run(["pw-play", wav.name], check=False)
+    except FileNotFoundError as exc:
+        print(f"[tts] Missing executable: {exc.filename}", file=sys.stderr)
+    finally:
+        try:
+            os.unlink(wav.name)
+        except OSError:
+            pass
 
 
 def default_config():
@@ -197,50 +243,6 @@ def write_temp_wav(audio: np.ndarray) -> str:
     sf.write(f.name, audio, SAMPLE_RATE)
     return f.name
 
-
-COMMANDS = {
-    "unlock": {
-        "aliases": [
-            "unlock", "unlock computer", "unlock my computer", "unlock the computer",
-            "unluck", "unluck my computer", "unlocked my computer",
-        ],
-        "argv": ["loginctl", "unlock-session"],
-    },
-    "lock": {
-        "aliases": ["lock", "lock computer", "lock my computer", "lock the computer"],
-        "argv": ["loginctl", "lock-session"],
-    },
-    "terminal": {
-        "aliases": ["open terminal", "open the terminal", "launch terminal", "terminal"],
-        "argv": ["gnome-terminal"],
-        "background": True,
-    },
-    "vscode": {
-        "aliases": [
-            "open visual studio code", "open vs code", "open vscode", "launch visual studio code",
-            "visual studio code", "vs code",
-        ],
-        "argv": ["code"],
-        "background": True,
-    },
-    "firefox": {
-        "aliases": ["open firefox", "launch firefox", "firefox"],
-        "argv": ["firefox"],
-        "background": True,
-    },
-    "volume_up": {
-        "aliases": ["volume up", "turn the volume up", "increase volume", "raise volume"],
-        "argv": ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%+"],
-    },
-    "volume_down": {
-        "aliases": ["volume down", "turn the volume down", "decrease volume", "lower volume"],
-        "argv": ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"],
-    },
-    "mute": {
-        "aliases": ["mute", "mute audio", "mute the computer", "mute volume"],
-        "argv": ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"],
-    },
-}
 
 
 def command_prompt() -> str:
@@ -433,6 +435,8 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool):
 
         if is_goodbye(text):
             print("[jarvis] Goodbye detected.")
+            if not dry_run:
+                speak("Goodbye.")
             return "goodbye"
 
         if verifier is not None:
@@ -448,7 +452,10 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool):
             return 2
 
         print(f"[intent] {action} (match={alias!r}, score={score:.2f})")
-        return execute_action(action, dry_run)
+        result = execute_action(action, dry_run)
+        if result == 0 and not dry_run:
+            speak(RESPONSES.get(action, "Done."))
+        return result
     finally:
         try:
             os.unlink(wav)

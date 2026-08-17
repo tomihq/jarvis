@@ -1,211 +1,53 @@
-nohup: no se tendrá en cuenta la entrada
-[model] Cargando openWakeWord + modelo 'hey_jarvis' local...
-/home/tomihq/Descargas/jarvis-ubuntu/voice-unlock/.venv/lib/python3.13/site-packages/onnxruntime/capi/onnxruntime_inference_collection.py:153: UserWarning: Specified provider 'CUDAExecutionProvider' is not in available provider names.Available providers: 'AzureExecutionProvider, CPUExecutionProvider'
-  warnings.warn(
-[model] Cargando Whisper 'base.en'...
-[model] Cargando speaker verification...
-Could not parse CUDA device string 'cuda': not enough values to unpack (expected 2, got 1). Falling back to device 0.
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.440
-[wake] ✓ Jarvis detectado (score=0.997)
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Please, could you mute my system?'
-[speaker] score=0.449
-[reject] La voz no coincide suficientemente.
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.970
-[wake] ✓ Jarvis detectado (score=0.970)
-[command] Escuchando...
 [stt] ''
-[speaker] score=-0.119
-[reject] La voz no coincide suficientemente.
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.990
-[wake] ✓ Jarvis detectado (score=0.990)
-[command] Escuchando...
-[stt] 'Please open visual studio code.'
-[speaker] score=0.603
-[intent] vscode (match='open visual studio code', score=0.94)
-[action] vscode: code
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.232
-[wake] jarvis score=0.411
-[wake] ✓ Jarvis detectado (score=0.946)
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Please, open visual studio code.'
-[speaker] score=0.506
-[intent] vscode (match='open visual studio code', score=0.94)
-[action] vscode: code
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.984
-[wake] ✓ Jarvis detectado (score=0.984)
-[command] Escuchando...
-[stt] 'Thank you, you opened too, but it's okay.'
-[speaker] score=0.626
-[reject] No entendí el comando. Mejor match: 'open the terminal' (0.36)
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.185
-[wake] ✓ Jarvis detectado (score=0.994)
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Me, bro.'
-[speaker] score=0.252
-[reject] La voz no coincide suficientemente.
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.930
-[wake] ✓ Jarvis detectado (score=0.930)
-[command] Escuchando...
-[stt] ''
-[speaker] score=-0.114
-[reject] La voz no coincide suficientemente.
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.948
-[wake] ✓ Jarvis detectado (score=0.948)
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] ''
-[speaker] score=-0.124
-[reject] La voz no coincide suficientemente.
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.899
-[wake] ✓ Jarvis detectado (score=0.899)
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Bye.'
-[speaker] score=0.174
-[reject] La voz no coincide suficientemente.
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.250
-[wake] ✓ Jarvis detectado (score=0.531)
-[command] Escuchando...
-[stt] ''
-[speaker] score=-0.138
-[reject] La voz no coincide suficientemente.
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.248
-[wake] jarvis score=0.470
-[wake] jarvis score=0.235
-[wake] ✓ Jarvis detectado (score=0.996)
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Please, could you open visual studio code?'
-[speaker] score=0.579
-[intent] vscode (match='open visual studio code', score=0.94)
-[action] vscode: code
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.998
-[wake] ✓ Jarvis detectado (score=0.998)
-[command] Escuchando...
-[stt] 'Thank you so much. Right now, could you please mute my...'
-[speaker] score=0.580
-[intent] mute (match='mute', score=0.94)
-[action] mute: wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.192
-.'
-[speaker] score=0.387
+[speaker] score=-0.155
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
-[stt] 'Yeah, it's me, Jarvis, it's me.'
-[speaker] score=0.473
-[reject] No entendí el comando. Mejor match: 'launch visual studio code' (0.38)
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Could you please lock my computer?'
-[speaker] score=0.435
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Okay, yeah, this is weird.'
-[speaker] score=0.477
-[reject] No entendí el comando. Mejor match: 'lock the computer' (0.40)
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Computer!'
-[speaker] score=0.073
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Okay.'
-[speaker] score=0.286
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[stt] 'My job is...'
-[speaker] score=0.473
-[reject] No entendí el comando. Mejor match: 'lock my computer' (0.32)
-[command] Escuchando...
-[stt] ''
-[speaker] score=-0.117
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] ''
-[speaker] score=-0.103
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] ''
-[speaker] score=0.084
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[stt] ''
-[speaker] score=-0.068
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Hey drivers, good bye.'
-[jarvis] Goodbye detected.
-[jarvis] Sleeping...
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.985
-[wake] ✓ Jarvis detectado (score=0.985)
-[jarvis] ✓ Session active
-[command] Escuchando...
-[stt] ''
-[speaker] score=-0.147
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] ''
-[speaker] score=-0.072
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[stt] ''
-[speaker] score=0.274
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
 [stt] ''
 [speaker] score=-0.123
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
-[command] Fin de voz detectado.
 [stt] ''
-[speaker] score=-0.159
+[speaker] score=-0.120
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.135
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.139
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] 'Hello Jarvis.'
+[speaker] score=0.291
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [command] Fin de voz detectado.
+[stt] 'Hello Jarvis!'
+[speaker] score=0.444
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
 [stt] ''
-[speaker] score=-0.126
+[speaker] score=-0.143
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [command] Fin de voz detectado.
 [stt] ''
-[speaker] score=-0.158
+[speaker] score=-0.035
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Watch out of this.'
+[speaker] score=0.399
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Hello Jarvis!'
+[speaker] score=0.413
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [stt] ''
-[speaker] score=-0.096
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[stt] ''
-[speaker] score=-0.127
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[stt] ''
-[speaker] score=-0.129
+[speaker] score=-0.145
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [stt] ''
@@ -213,148 +55,283 @@ Could not parse CUDA device string 'cuda': not enough values to unpack (expected
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [stt] ''
-[speaker] score=-0.149
+[speaker] score=-0.128
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.140
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.129
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.152
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.156
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.101
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.126
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.140
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.124
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.128
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.124
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.136
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.141
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.120
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.138
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.123
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.159
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.128
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.126
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.161
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.143
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.140
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.126
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.122
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.129
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.129
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [stt] ''
 [speaker] score=-0.155
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
-[command] Fin de voz detectado.
 [stt] ''
-[speaker] score=-0.182
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[stt] ''
-[speaker] score=-0.135
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] ''
-[speaker] score=-0.123
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] ''
-[speaker] score=-0.050
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] ''
-[speaker] score=-0.111
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[model] Cargando openWakeWord + modelo 'hey_jarvis' local...
-/home/tomihq/Descargas/jarvis-ubuntu/voice-unlock/.venv/lib/python3.13/site-packages/onnxruntime/capi/onnxruntime_inference_collection.py:153: UserWarning: Specified provider 'CUDAExecutionProvider' is not in available provider names.Available providers: 'AzureExecutionProvider, CPUExecutionProvider'
-  warnings.warn(
-[model] Cargando Whisper 'base.en'...
-[model] Cargando speaker verification...
-Could not parse CUDA device string 'cuda': not enough values to unpack (expected 2, got 1). Falling back to device 0.
-[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.996
-[wake] ✓ Jarvis detectado (score=0.996)
-[jarvis] ✓ Session active
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Please, could you open visual studio code?'
-[speaker] score=0.579
-[intent] vscode (match='open visual studio code', score=0.94)
-[action] vscode: code
-[command] Escuchando...
-[stt] 'Thank you so much. Right now, good sh-t.'
-[speaker] score=0.602
-[reject] No entendí el comando. Mejor match: 'launch visual studio code' (0.32)
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'System.'
-[speaker] score=0.279
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'I really saw that already done.'
-[speaker] score=0.431
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Welcome to end the session, okay? Could you please lock my computer?'
-[speaker] score=0.564
-[intent] lock (match='lock', score=0.94)
-[action] lock: loginctl lock-session
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] ''
-[speaker] score=-0.106
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] ''
-[speaker] score=-0.098
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[stt] 'Thank you. Now, Jari's, could you please unlock my...'
-[speaker] score=0.593
-[intent] unlock (match='unlock', score=0.94)
-[action] unlock: loginctl unlock-session
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Thank you.'
-[speaker] score=0.127
+[speaker] score=-0.117
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [stt] ''
-[speaker] score=0.499
-[reject] No entendí el comando. Mejor match: None (0.00)
-[command] Escuchando...
-[stt] ''
-[speaker] score=0.429
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[stt] 'Thank you so much. Right now.'
-[speaker] score=0.424
+[speaker] score=-0.132
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [stt] ''
-[speaker] score=0.334
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] ''
-[speaker] score=0.359
+[speaker] score=-0.140
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [stt] ''
-[speaker] score=0.400
+[speaker] score=-0.128
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
-[command] Fin de voz detectado.
+[stt] ''
+[speaker] score=-0.130
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.131
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.145
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.138
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.128
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.104
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.152
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.112
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.140
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.126
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.149
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.141
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.132
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.145
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.143
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.119
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.119
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.112
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.148
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.125
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
 [stt] ''
 [speaker] score=-0.115
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
-[command] Fin de voz detectado.
 [stt] ''
-[speaker] score=0.011
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] ''
-[speaker] score=-0.056
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[stt] 'Now, Jaira, can you please unlock my computer?'
-[speaker] score=0.442
+[speaker] score=-0.148
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [stt] ''
-[speaker] score=0.149
+[speaker] score=-0.122
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [stt] ''
-[speaker] score=-0.096
+[speaker] score=-0.127
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.119
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [stt] ''
 [speaker] score=-0.114
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.121
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.124
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.148
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.119
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.119
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.127
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.148
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.140
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.136
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.141
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.136
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.130
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.120
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 /home/tomihq/Escritorio/jarvis/.venv/lib/python3.13/site-packages/torch/cuda/__init__.py:188: UserWarning: CUDA initialization: CUDA unknown error - this may be due to an incorrectly set up environment, e.g. changing env variable CUDA_VISIBLE_DEVICES after program start. Setting the available devices to be zero. (Triggered internally at /__w/pytorch/pytorch/c10/cuda/CUDAFunctions.cpp:119.)
@@ -365,83 +342,270 @@ Could not parse CUDA device string 'cuda': not enough values to unpack (expected
 [model] Cargando Whisper 'base.en'...
 [model] Cargando speaker verification...
 [wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.322
-[wake] ✓ Jarvis detectado (score=0.999)
+[wake] jarvis score=0.242
+[wake] jarvis score=0.327
+[wake] jarvis score=0.286
+[wake] ✓ Jarvis detectado (score=0.823)
 [jarvis] ✓ Session active
 [command] Escuchando...
-[stt] 'Good.'
+[stt] 'Could you please...'
+[speaker] score=0.353
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] 'Could you please lock...'
+[speaker] score=0.581
+[intent] lock (match='lock', score=0.94)
+[action] lock: loginctl lock-session
+[tts] Piper model not found: /home/tomihq/.local/share/jarvis-assistant/piper/en_US-lessac-medium.onnx
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.095
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.152
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.087
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+/home/tomihq/Escritorio/jarvis/.venv/lib/python3.13/site-packages/torch/cuda/__init__.py:188: UserWarning: CUDA initialization: CUDA unknown error - this may be due to an incorrectly set up environment, e.g. changing env variable CUDA_VISIBLE_DEVICES after program start. Setting the available devices to be zero. (Triggered internally at /__w/pytorch/pytorch/c10/cuda/CUDAFunctions.cpp:119.)
+  return torch._C._cuda_getDeviceCount() > 0
+[model] Cargando openWakeWord + modelo 'hey_jarvis' local...
+/home/tomihq/Escritorio/jarvis/.venv/lib/python3.13/site-packages/onnxruntime/capi/onnxruntime_inference_collection.py:153: UserWarning: Specified provider 'CUDAExecutionProvider' is not in available provider names.Available providers: 'AzureExecutionProvider, CPUExecutionProvider'
+  warnings.warn(
+[model] Cargando Whisper 'base.en'...
+[model] Cargando speaker verification...
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.180
+[wake] ✓ Jarvis detectado (score=0.996)
+[jarvis] ✓ Session active
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.115
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'How are you?'
+[speaker] score=0.233
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.102
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[command] Fin de voz detectado.
+[stt] 'Could you please lock my computer?'
+[speaker] score=0.537
+[intent] lock (match='lock', score=0.94)
+[action] lock: loginctl lock-session
+[tts] Piper model not found: /home/tomihq/.local/share/jarvis-assistant/piper/en_US-lessac-medium.onnx
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.134
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
 [speaker] score=-0.148
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
-[stt] 'Hello, Joe.'
-[speaker] score=0.256
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Computer.'
-[speaker] score=0.203
+[stt] ''
+[speaker] score=-0.129
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [stt] ''
-[speaker] score=-0.124
-[reject] La voz no coincide suficientemente.
-[command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Hello, Jarvis.'
-[speaker] score=0.352
+[speaker] score=-0.106
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [stt] ''
-[speaker] score=-0.077
+[speaker] score=-0.142
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Hello Jarvis!'
-[speaker] score=0.518
-[reject] No entendí el comando. Mejor match: 'lower volume' (0.33)
+[stt] ''
+[speaker] score=-0.154
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.146
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.116
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.131
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.118
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.138
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.126
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.082
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.143
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.044
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.133
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.146
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.141
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.147
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.121
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.100
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.088
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.161
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.186
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.086
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.109
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.178
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+/home/tomihq/Escritorio/jarvis/.venv/lib/python3.13/site-packages/torch/cuda/__init__.py:188: UserWarning: CUDA initialization: CUDA unknown error - this may be due to an incorrectly set up environment, e.g. changing env variable CUDA_VISIBLE_DEVICES after program start. Setting the available devices to be zero. (Triggered internally at /__w/pytorch/pytorch/c10/cuda/CUDAFunctions.cpp:119.)
+  return torch._C._cuda_getDeviceCount() > 0
+[model] Cargando openWakeWord + modelo 'hey_jarvis' local...
+/home/tomihq/Escritorio/jarvis/.venv/lib/python3.13/site-packages/onnxruntime/capi/onnxruntime_inference_collection.py:153: UserWarning: Specified provider 'CUDAExecutionProvider' is not in available provider names.Available providers: 'AzureExecutionProvider, CPUExecutionProvider'
+  warnings.warn(
+[model] Cargando Whisper 'base.en'...
+[model] Cargando speaker verification...
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.493
+[wake] ✓ Jarvis detectado (score=0.963)
+[jarvis] ✓ Session active
 [command] Escuchando...
 [command] Fin de voz detectado.
-[stt] 'Could you please lock the computer?'
-[speaker] score=0.616
+[stt] 'Could you please lock my computer?'
+[speaker] score=0.386
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] 'Good trip please lock my camera.'
+[speaker] score=0.572
 [intent] lock (match='lock', score=0.94)
 [action] lock: loginctl lock-session
+[tts] Piper model not found: /home/tomihq/.local/share/jarvis-assistant/piper/en_US-lessac-medium.onnx
 [command] Escuchando...
-[stt] 'Please, good sh-t.'
-[speaker] score=0.458
-[reject] No entendí el comando. Mejor match: 'open vs code' (0.43)
+[stt] ''
+[speaker] score=-0.095
+[reject] La voz no coincide suficientemente.
 [command] Escuchando...
 [command] Fin de voz detectado.
-[stt] 'unlock the computer,'
-[speaker] score=0.532
-[intent] unlock (match='unlock the computer', score=1.00)
+[stt] 'Please unlock my computer.'
+[speaker] score=0.454
+[intent] unlock (match='unlock', score=0.94)
 [action] unlock: loginctl unlock-session
+[tts] Piper model not found: /home/tomihq/.local/share/jarvis-assistant/piper/en_US-lessac-medium.onnx
 [command] Escuchando...
-[command] Fin de voz detectado.
 [stt] ''
-[speaker] score=-0.064
+[speaker] score=-0.138
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
-[command] Fin de voz detectado.
 [stt] ''
-[speaker] score=-0.149
+[speaker] score=-0.128
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Thank you.'
-[speaker] score=0.074
+[stt] ''
+[speaker] score=-0.136
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
-[command] Fin de voz detectado.
-[stt] 'Goodbye.'
-[jarvis] Goodbye detected.
-[jarvis] Sleeping...
+[stt] ''
+[speaker] score=-0.130
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.098
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.181
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.116
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.152
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.126
+[reject] La voz no coincide suficientemente.
+[command] Escuchando...
+[stt] ''
+[speaker] score=-0.158
+[reject] La voz no coincide suficientemente.
+/home/tomihq/Escritorio/jarvis/.venv/lib/python3.13/site-packages/torch/cuda/__init__.py:188: UserWarning: CUDA initialization: CUDA unknown error - this may be due to an incorrectly set up environment, e.g. changing env variable CUDA_VISIBLE_DEVICES after program start. Setting the available devices to be zero. (Triggered internally at /__w/pytorch/pytorch/c10/cuda/CUDAFunctions.cpp:119.)
+  return torch._C._cuda_getDeviceCount() > 0
+[model] Cargando openWakeWord + modelo 'hey_jarvis' local...
+/home/tomihq/Escritorio/jarvis/.venv/lib/python3.13/site-packages/onnxruntime/capi/onnxruntime_inference_collection.py:153: UserWarning: Specified provider 'CUDAExecutionProvider' is not in available provider names.Available providers: 'AzureExecutionProvider, CPUExecutionProvider'
+  warnings.warn(
+[model] Cargando Whisper 'base.en'...
+[model] Cargando speaker verification...
 [wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
-[wake] jarvis score=0.978
-[wake] ✓ Jarvis detectado (score=0.978)
+/home/tomihq/Escritorio/jarvis/.venv/lib/python3.13/site-packages/torch/cuda/__init__.py:188: UserWarning: CUDA initialization: CUDA unknown error - this may be due to an incorrectly set up environment, e.g. changing env variable CUDA_VISIBLE_DEVICES after program start. Setting the available devices to be zero. (Triggered internally at /__w/pytorch/pytorch/c10/cuda/CUDAFunctions.cpp:119.)
+  return torch._C._cuda_getDeviceCount() > 0
+[model] Cargando openWakeWord + modelo 'hey_jarvis' local...
+/home/tomihq/Escritorio/jarvis/.venv/lib/python3.13/site-packages/onnxruntime/capi/onnxruntime_inference_collection.py:153: UserWarning: Specified provider 'CUDAExecutionProvider' is not in available provider names.Available providers: 'AzureExecutionProvider, CPUExecutionProvider'
+  warnings.warn(
+[model] Cargando Whisper 'base.en'...
+[model] Cargando speaker verification...
+[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.
+[wake] jarvis score=0.191
+[wake] jarvis score=0.987
+[wake] ✓ Jarvis detectado (score=0.987)
 [jarvis] ✓ Session active
 [command] Escuchando...
 [stt] ''
-[speaker] score=-0.137
+[speaker] score=-0.129
 [reject] La voz no coincide suficientemente.
 [command] Escuchando...
-[stt] ''
