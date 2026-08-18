@@ -2,6 +2,7 @@ import re
 from dataclasses import dataclass
 
 from config import DEFAULT_HOME_CITY, DEFAULT_HOME_COUNTRY
+from tools.calendar import get_calendar
 from tools.weather import get_weather
 
 WEATHER_WORDS = (
@@ -56,7 +57,7 @@ TOOLS = {
         ],
     },
     "calendar": {
-        "summary": "Check your calendar (coming soon)",
+        "summary": "Check your Google Calendar",
         "examples": [
             "what's on my calendar today",
             "what's my next meeting",
@@ -117,6 +118,12 @@ def _resolve_weather_location(norm: str, cfg: dict) -> str | None:
     return None
 
 
+def _calendar_mode(norm: str) -> str:
+    if "next meeting" in norm or "next appointment" in norm or "next event" in norm:
+        return "next"
+    return "today"
+
+
 def parse_tool_intent(text: str, cfg: dict) -> str | None:
     norm = normalize(text)
     if not norm:
@@ -155,13 +162,20 @@ def run_tool(tool: str, text: str, cfg: dict, dry_run: bool = False) -> ToolResu
         )
 
     if tool == "calendar":
-        speech = "I can't access your calendar yet. That tool is coming soon."
-        detail = (
-            "[tool:calendar]\n"
-            "  Calendar integration is not connected yet.\n"
-            "  Coming soon: Google Calendar support."
+        mode = _calendar_mode(normalize(text))
+        if dry_run:
+            return ToolResult(
+                tool="calendar",
+                speech=f"I would check your {mode} calendar.",
+                detail=f"[dry-run] calendar -> {mode}",
+            )
+
+        data = get_calendar(mode, cfg)
+        return ToolResult(
+            tool="calendar",
+            speech=data["speech"],
+            detail=data["detail"],
         )
-        return ToolResult(tool="calendar", speech=speech, detail=detail)
 
     raise ValueError(f"Unknown tool: {tool}")
 

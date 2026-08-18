@@ -81,6 +81,7 @@ def default_config():
         "tts_voice": DEFAULT_TTS_VOICE,
         "home_city": DEFAULT_HOME_CITY,
         "home_country": DEFAULT_HOME_COUNTRY,
+        "calendar_timezone": "America/Argentina/Buenos_Aires",
     }
 
 
@@ -423,7 +424,14 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool):
             print(f"[tool] {tool}")
             try:
                 result = run_tool(tool, text, cfg, dry_run=dry_run)
-            except (LookupError, ValueError, urllib.error.URLError, TimeoutError) as exc:
+            except (
+                FileNotFoundError,
+                LookupError,
+                RuntimeError,
+                TimeoutError,
+                ValueError,
+                urllib.error.URLError,
+            ) as exc:
                 message = str(exc)
                 print(f"[tool:error] {message}")
                 speak(message, enabled=tts_enabled(cfg, dry_run))
@@ -523,8 +531,18 @@ def main():
     parser.add_argument("--seconds", type=float, default=7.0, help="segundos para enrollment")
     parser.add_argument("--show-config", action="store_true")
     parser.add_argument("--list-actions", action="store_true")
+    parser.add_argument(
+        "--calendar-auth",
+        action="store_true",
+        help="conectar Google Calendar (OAuth)",
+    )
     args = parser.parse_args()
 
+    if args.calendar_auth:
+        from tools.calendar import authenticate
+
+        authenticate()
+        return 0
     if args.show_config:
         print(CONFIG_PATH)
         print(json.dumps(load_config(), indent=2))

@@ -4,6 +4,9 @@ soundfile>=0.12
 faster-whisper>=1.0
 openwakeword==0.4.0
 piper-tts>=1.2.0
+google-api-python-client>=2.100.0
+google-auth-httplib2>=0.2.0
+google-auth-oauthlib>=1.1.0
 # Opcional: sólo se usa si activás --enroll / speaker verification.
 # Si te falla en Python 3.13, podés comentar esta línea; Jarvis + comandos sigue funcionando.
 speechbrain>=1.0

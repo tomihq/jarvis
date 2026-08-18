@@ -73,6 +73,15 @@ PIPER_MODEL = piper_model_path(DEFAULT_TTS_VOICE)
 
 
 # ─────────────────────────────────────────────
+# Google Calendar
+# ─────────────────────────────────────────────
+
+GOOGLE_CREDENTIALS = CONFIG_PATH.parent / "google-credentials.json"
+GOOGLE_CALENDAR_TOKEN = CONFIG_PATH.parent / "google-calendar-token.json"
+GOOGLE_CALENDAR_SCOPES = ["https://www.googleapis.com/auth/calendar.readonly"]
+
+
+# ─────────────────────────────────────────────
 # Voice enrollment
 # ─────────────────────────────────────────────
 

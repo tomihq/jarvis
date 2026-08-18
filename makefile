@@ -10,7 +10,7 @@ VOICE_DIR := $(HOME)/.local/share/jarvis-assistant/voice
 VOICE_PROFILE := $(VOICE_DIR)/profile.json
 VOICE_EMBEDDINGS := $(VOICE_DIR)/embeddings.npy
 
-.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice start stop restart status logs run clean
+.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status start stop restart status logs run clean
 
 
 # ─────────────────────────────────────────────
@@ -95,6 +95,34 @@ voice-reset: check-setup
 	@rm -rf "$(VOICE_DIR)"
 	@echo "✓ Perfil eliminado"
 	@echo "  Ejecutá 'make voice' para volver a configurarlo."
+
+
+# ─────────────────────────────────────────────
+# Google Calendar
+# ─────────────────────────────────────────────
+
+CALENDAR_CREDENTIALS := $(HOME)/.config/jarvis-assistant/google-credentials.json
+CALENDAR_TOKEN := $(HOME)/.config/jarvis-assistant/google-calendar-token.json
+
+
+calendar-auth: check-setup
+	@echo "📅 Conectando Google Calendar..."
+	@$(PYTHON) $(APP) --calendar-auth
+
+
+calendar-status: check-setup
+	@if [ -f "$(CALENDAR_TOKEN)" ]; then \
+		echo "✓ Google Calendar conectado"; \
+		echo "  $(CALENDAR_TOKEN)"; \
+	elif [ -f "$(CALENDAR_CREDENTIALS)" ]; then \
+		echo "○ Credenciales encontradas, falta autorizar"; \
+		echo "  Ejecutá: make calendar-auth"; \
+	else \
+		echo "○ Google Calendar no configurado"; \
+		echo "  1. Creá credenciales OAuth en Google Cloud Console"; \
+		echo "  2. Guardalas en: $(CALENDAR_CREDENTIALS)"; \
+		echo "  3. Ejecutá: make calendar-auth"; \
+	fi
 
 
 # ─────────────────────────────────────────────
