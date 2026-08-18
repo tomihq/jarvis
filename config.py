@@ -24,7 +24,7 @@ DATA_DIR = (
     / "jarvis-assistant"
 )
 
-MODEL = "qwen3:0.6b"
+MODEL = "qwen3:4b-instruct"
 
 
 # ─────────────────────────────────────────────
