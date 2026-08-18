@@ -22,7 +22,7 @@ from features.audio.audio import (
 from features.audio.config import load_speaker_model
 from features.audio.recording import normalize_audio, record_command_until_silence
 from tools.commands import COMMANDS, capabilities_speech, print_capabilities
-from tools.intents import parse_tool_intent, run_tool, tools_prompt
+from tools.intents import  tools_prompt
 from config import (
     CONFIG_PATH,
     DEFAULT_HOME_CITY,
@@ -39,6 +39,7 @@ from config import (
     ensure_dirs,
     DATA_DIR,
 )
+from agents.agent import ask_agent
 from features.audio.tts import speak
 
 try:
@@ -73,7 +74,7 @@ def default_config():
         "cooldown_seconds": 1.0,
         "language": "en",
         "whisper_model": "base.en",
-        "speaker_verification": False,
+        "speaker_verification": True,
         "speaker_threshold": 0.45,
         "fuzzy_threshold": 0.72,
         "user_name": DEFAULT_USER_NAME,
@@ -126,12 +127,18 @@ def write_temp_wav(audio: np.ndarray) -> str:
     return f.name
 
 
-
 def command_prompt() -> str:
     aliases = []
+
     for spec in COMMANDS.values():
         aliases.extend(spec["aliases"][:2])
-    return "Voice assistant commands: " + ", ".join(aliases) + ". " + tools_prompt()
+
+    return (
+        "Jarvis voice assistant. "
+        "Possible system commands include: "
+        + ", ".join(aliases)
+        + ". The user may also ask general questions."
+    )
 
 
 def parse_command(text: str, threshold: float):
@@ -368,24 +375,55 @@ def load_verifier(cfg):
 
 def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool):
     audio = record_command_until_silence(cfg["command_seconds"])
+
     if not has_minimum_audio(audio):
         print("[reject] No se detectó voz clara.")
         return 2, greeted
 
     audio = normalize_audio(audio)
     wav = write_temp_wav(audio)
+
     try:
-        text = transcribe(whisper, wav, cfg["language"])
+        # ─────────────────────────────────────────
+        # Speech-to-text
+        # ─────────────────────────────────────────
+
+        text = transcribe(
+            whisper,
+            wav,
+            cfg["language"],
+        )
+
         print(f"[stt] '{text}'")
+
+        # ─────────────────────────────────────────
+        # Session control
+        # ─────────────────────────────────────────
 
         if is_goodbye(text):
             print("[jarvis] Goodbye detected.")
-            speak(TTS_MESSAGES["goodbye"], enabled=tts_enabled(cfg, dry_run))
+
+            speak(
+                TTS_MESSAGES["goodbye"],
+                enabled=tts_enabled(cfg, dry_run),
+            )
+
             return "goodbye", greeted
 
+        # ─────────────────────────────────────────
+        # Speaker verification
+        # ─────────────────────────────────────────
+
         if cfg.get("speaker_verification") and verifier is not None:
-            profile = json.loads(VOICE_PROFILE.read_text())
-            accept_threshold = speaker_accept_threshold(cfg, profile)
+            profile = json.loads(
+                VOICE_PROFILE.read_text()
+            )
+
+            accept_threshold = speaker_accept_threshold(
+                cfg,
+                profile,
+            )
+
             result = verify_speaker_profile(
                 verifier,
                 wav,
@@ -404,11 +442,17 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool):
                 print(
                     "[reject] La voz no coincide suficientemente."
                 )
+
                 speak(
                     TTS_MESSAGES["voice_rejected"],
                     enabled=tts_enabled(cfg, dry_run),
                 )
+
                 return 3, greeted
+
+        # ─────────────────────────────────────────
+        # Greetings
+        # ─────────────────────────────────────────
 
         if is_greeting(text):
             message = (
@@ -416,66 +460,116 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool):
                 if greeted
                 else greeting_message(cfg)
             )
-            speak(message, enabled=tts_enabled(cfg, dry_run))
+
+            speak(
+                message,
+                enabled=tts_enabled(cfg, dry_run),
+            )
+
             return 0, True
 
-        tool = parse_tool_intent(text, cfg)
-        if tool is not None:
-            print(f"[tool] {tool}")
-            try:
-                result = run_tool(tool, text, cfg, dry_run=dry_run)
-            except (
-                FileNotFoundError,
-                LookupError,
-                RuntimeError,
-                TimeoutError,
-                ValueError,
-                urllib.error.URLError,
-            ) as exc:
-                message = str(exc)
-                print(f"[tool:error] {message}")
-                speak(message, enabled=tts_enabled(cfg, dry_run))
-                return 2, greeted
+        # ─────────────────────────────────────────
+        # Deterministic commands
+        # FAST PATH — no LLM
+        # ─────────────────────────────────────────
 
-            print(result.detail)
-            speak(result.speech, enabled=tts_enabled(cfg, dry_run))
+        action, score, alias = parse_command(
+            text,
+            cfg["fuzzy_threshold"],
+        )
+
+        if action is not None:
+            print(
+                f"[intent] {action} "
+                f"(match={alias!r}, score={score:.2f})"
+            )
+
+            result = execute_action(
+                action,
+                dry_run,
+            )
+
+            if not dry_run:
+                if result == 0:
+                    if COMMANDS[action].get("info_only"):
+                        speak(
+                            capabilities_speech(),
+                            enabled=tts_enabled(cfg, dry_run),
+                        )
+                    else:
+                        speak(
+                            RESPONSES.get(action, "Done."),
+                            enabled=tts_enabled(cfg, dry_run),
+                        )
+
+                else:
+                    speak(
+                        TTS_MESSAGES["action_failed"],
+                        enabled=tts_enabled(cfg, dry_run),
+                    )
+
+            return result, greeted
+
+        # ─────────────────────────────────────────
+        # LLM fallback
+        # SLOW PATH — Ollama
+        # ─────────────────────────────────────────
+
+        print(
+            "[agent] No deterministic intent found. "
+            f"Best match={alias!r} score={score:.2f}"
+        )
+
+        if dry_run:
+            print(
+                f"[dry-run] Would send to agent: {text!r}"
+            )
             return 0, greeted
 
-        action, score, alias = parse_command(text, cfg["fuzzy_threshold"])
-        if action is None:
-            print(f"[reject] No entendí el comando. Mejor match: {alias!r} ({score:.2f})")
+        try:
+            response = ask_agent(
+                text,
+                cfg,
+            )
+
+        except Exception as exc:
+            print(
+                f"[agent:error] {exc}"
+            )
+
+            speak(
+                "I couldn't process that request.",
+                enabled=tts_enabled(cfg, dry_run),
+            )
+
+            return 2, greeted
+
+        if not response:
+            print("[agent] Empty response.")
+
             speak(
                 TTS_MESSAGES["command_unknown"],
                 enabled=tts_enabled(cfg, dry_run),
             )
+
             return 2, greeted
 
-        print(f"[intent] {action} (match={alias!r}, score={score:.2f})")
-        result = execute_action(action, dry_run)
-        if not dry_run:
-            if result == 0:
-                if COMMANDS[action].get("info_only"):
-                    speak(
-                        capabilities_speech(),
-                        enabled=tts_enabled(cfg, dry_run),
-                    )
-                else:
-                    speak(
-                        RESPONSES.get(action, "Done."),
-                        enabled=tts_enabled(cfg, dry_run),
-                    )
-            else:
-                speak(
-                    TTS_MESSAGES["action_failed"],
-                    enabled=tts_enabled(cfg, dry_run),
-                )
-        return result, greeted
+        print(
+            f"[agent] {response}"
+        )
+
+        speak(
+            response,
+            enabled=tts_enabled(cfg, dry_run),
+        )
+
+        return 0, greeted
+
     finally:
         try:
             os.unlink(wav)
         except OSError:
             pass
-
 
 
 def run(args):

@@ -26,6 +26,22 @@ WMO_DESCRIPTIONS = {
     95: "thunderstorm",
 }
 
+def weather(
+    city: str,
+    country: str | None = None,
+) -> dict:
+    """
+    Get the current weather for a city.
+
+    Use this tool whenever the user asks about current weather,
+    temperature, humidity, or weather conditions.
+
+    Args:
+        city: City name, for example "Buenos Aires".
+        country: Optional country name, for example "Argentina".
+    """
+
+    return get_weather(city, country)
 
 def _get_json(url: str, timeout: float = 8.0) -> dict:
     request = urllib.request.Request(

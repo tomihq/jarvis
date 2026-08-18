@@ -1,4 +1,5 @@
 from pathlib import Path
+import ollama
 
 SAMPLE_RATE = 16000
 
@@ -22,6 +23,8 @@ DATA_DIR = (
     / "share"
     / "jarvis-assistant"
 )
+
+MODEL = "qwen3:0.6b"
 
 
 # ─────────────────────────────────────────────
