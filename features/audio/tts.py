@@ -109,9 +109,39 @@ def _play_wav(path: str) -> bool:
     return False
 
 
+import unicodedata
+
+
+import unicodedata
+
+
+def sanitize_for_tts(text: str) -> str:
+    cleaned = []
+
+    for char in text:
+        category = unicodedata.category(char)
+
+        if category in ("So", "Sk"):
+            continue
+
+        if category == "Cf":
+            continue
+
+        cleaned.append(char)
+
+    return "".join(cleaned).strip()
+
+    
+
 def speak(text: str, enabled: bool = True) -> bool:
+    print(f"[BEFORE SANITIZING] {text}")
     if not enabled or not text:
         return False
+
+    text = sanitize_for_tts(text)
+
+    if not text:
+        return
 
     voice = _load_voice()
     if voice is None:
