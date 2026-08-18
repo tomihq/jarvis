@@ -461,9 +461,6 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, ag
                 else greeting_message(cfg)
             )
 
-            memory.remember_user(text)
-            memory.remember_assistant(message)
-
             speak(
                 message,
                 enabled=tts_enabled(cfg, dry_run),
@@ -487,12 +484,14 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, ag
                 f"(match={alias!r}, score={score:.2f})"
             )
 
-            # Aunque no pase por Qwen, forma parte de la sesión.
-            memory.remember_user(text)
-
             result = execute_action(
                 action,
                 dry_run,
+            )
+
+            memory.remember_action(
+                action=action,
+                success=result == 0,
             )
 
             if result == 0:
@@ -500,8 +499,6 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, ag
                     response = capabilities_speech()
                 else:
                     response = RESPONSES.get(action, "Done.")
-
-                memory.remember_assistant(response)
 
                 if not dry_run:
                     speak(
@@ -511,8 +508,6 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, ag
 
             else:
                 response = TTS_MESSAGES["action_failed"]
-
-                memory.remember_assistant(response)
 
                 if not dry_run:
                     speak(
@@ -598,7 +593,6 @@ def run(args):
 
         if tts_enabled(cfg, args.dry_run):
             message = greeting_message(cfg)
-            memory.remember_assistant(message)
             speak(message)
             greeted = True
         else:

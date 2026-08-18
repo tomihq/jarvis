@@ -77,7 +77,14 @@ class Agent:
         self.memory.remember_user(text)
 
         messages = [
-            self._system_message(),
+            {
+                "role": "system",
+                "content": (
+                    self._system_message()["content"]
+                    + "\n\n"
+                    + self.memory.events_context()
+                ),
+            },
             *self.memory.history(),
         ]
 
