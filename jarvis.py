@@ -393,7 +393,7 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool):
             cfg["language"],
         )
 
-        print(f"[stt] '{text}'")
+        print(f"[Tom] '{text}'")
 
         # ─────────────────────────────────────────
         # Session control
