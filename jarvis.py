@@ -14,7 +14,8 @@ import sounddevice as sd
 import soundfile as sf
 
 from tools.commands import COMMANDS
-from settings.config import load_speaker_model
+from features.audio.config import load_speaker_model
+from config import ensure_dirs, DATA_DIR
 
 try:
     import openwakeword
@@ -27,32 +28,6 @@ try:
     from faster_whisper import WhisperModel
 except Exception:
     WhisperModel = None
-
-SAMPLE_RATE = 16000
-WAKE_BLOCK_SAMPLES = 1280  # 80 ms @ 16 kHz, recommended granularity for openWakeWord
-CONFIG_PATH = Path.home() / ".config" / "jarvis-assistant" / "config.json"
-DATA_DIR = Path.home() / ".local" / "share" / "jarvis-assistant"
-
-#VOICE CONFIG
-VOICE_DIR = DATA_DIR / "voice"
-VOICE_SAMPLES_DIR = VOICE_DIR / "samples"
-
-VOICE_EMBEDDINGS = VOICE_DIR / "embeddings.npy"
-VOICE_PROFILE = VOICE_DIR / "profile.json"
-
-PIPER_MODEL = DATA_DIR / "piper" / "en_US-lessac-medium.onnx"
-
-RESPONSES = {
-    "unlock": "Welcome back.",
-    "lock": "Locking the computer.",
-    "terminal": "Opening the terminal.",
-    "vscode": "Opening Visual Studio Code.",
-    "firefox": "Opening Firefox.",
-    "volume_up": "Turning the volume up.",
-    "volume_down": "Turning the volume down.",
-    "mute": "Toggling mute.",
-}
-
 
 
 def speak(text: str):
@@ -97,14 +72,6 @@ def default_config():
         "speaker_threshold": 0.45,
         "fuzzy_threshold": 0.72,
     }
-
-
-def ensure_dirs():
-    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-
-    VOICE_DIR.mkdir(parents=True, exist_ok=True)
-    VOICE_SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def load_config():
