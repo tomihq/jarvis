@@ -1,3 +1,4 @@
+import json
 import shutil
 import subprocess
 import sys
@@ -6,42 +7,78 @@ import urllib.request
 import wave
 from pathlib import Path
 
-from config import PIPER_DIR, PIPER_MODEL, ensure_dirs
-
-PIPER_CONFIG = PIPER_MODEL.with_suffix(".onnx.json")
-PIPER_CONFIG_URL = (
-    "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/"
-    "en/en_US/lessac/medium/en_US-lessac-medium.onnx.json"
+from config import (
+    CONFIG_PATH,
+    DEFAULT_TTS_VOICE,
+    PIPER_BASE_URL,
+    PIPER_VOICES,
+    ensure_dirs,
+    piper_config_path,
+    piper_model_path,
 )
 
 _voice = None
+_loaded_voice_id = None
 
 
-def ensure_piper_config() -> bool:
-    if PIPER_CONFIG.exists():
-        return True
-    if not PIPER_MODEL.exists():
-        return False
+def _configured_voice_id() -> str:
+    if CONFIG_PATH.exists():
+        try:
+            cfg = json.loads(CONFIG_PATH.read_text())
+            voice_id = cfg.get("tts_voice", DEFAULT_TTS_VOICE)
+            if voice_id in PIPER_VOICES:
+                return voice_id
+            print(
+                f"[tts] Voz desconocida '{voice_id}', usando {DEFAULT_TTS_VOICE}.",
+                file=sys.stderr,
+            )
+        except (json.JSONDecodeError, OSError):
+            pass
+    return DEFAULT_TTS_VOICE
 
-    ensure_dirs()
-    print("[tts] Descargando config de Piper...")
+
+def _download_file(url: str, dest: Path) -> bool:
     try:
-        urllib.request.urlretrieve(PIPER_CONFIG_URL, PIPER_CONFIG)
-        return PIPER_CONFIG.exists()
+        urllib.request.urlretrieve(url, dest)
+        return dest.exists() and dest.stat().st_size > 0
     except Exception as exc:
-        print(f"[tts] No pude descargar config de Piper: {exc}", file=sys.stderr)
+        print(f"[tts] No pude descargar {dest.name}: {exc}", file=sys.stderr)
         return False
+
+
+def ensure_piper_voice(voice_id: str | None = None) -> str | None:
+    voice_id = voice_id or _configured_voice_id()
+    locale = PIPER_VOICES.get(voice_id)
+    if locale is None:
+        return None
+
+    model_path = piper_model_path(voice_id)
+    config_path = piper_config_path(voice_id)
+    ensure_dirs()
+
+    base = f"{PIPER_BASE_URL}/{locale}/{voice_id}"
+    if not model_path.exists():
+        print(f"[tts] Descargando voz {voice_id}...")
+        if not _download_file(f"{base}.onnx", model_path):
+            return None
+
+    if not config_path.exists():
+        print(f"[tts] Descargando config de {voice_id}...")
+        if not _download_file(f"{base}.onnx.json", config_path):
+            return None
+
+    return voice_id
 
 
 def _load_voice():
-    global _voice
-    if _voice is not None:
-        return _voice
+    global _voice, _loaded_voice_id
 
-    if not PIPER_MODEL.exists():
+    voice_id = ensure_piper_voice()
+    if voice_id is None:
         return None
-    if not ensure_piper_config():
-        return None
+
+    if _voice is not None and _loaded_voice_id == voice_id:
+        return _voice
 
     try:
         from piper import PiperVoice
@@ -52,7 +89,10 @@ def _load_voice():
         )
         return None
 
-    _voice = PiperVoice.load(str(PIPER_MODEL), str(PIPER_CONFIG))
+    model_path = piper_model_path(voice_id)
+    config_path = piper_config_path(voice_id)
+    _voice = PiperVoice.load(str(model_path), str(config_path))
+    _loaded_voice_id = voice_id
     return _voice
 
 

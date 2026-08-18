@@ -43,7 +43,33 @@ VOICE_PROFILE = VOICE_DIR / "profile.json"
 
 PIPER_DIR = DATA_DIR / "piper"
 
-PIPER_MODEL = PIPER_DIR / "en_US-lessac-medium.onnx"
+DEFAULT_TTS_VOICE = "en_US-ryan-medium"
+
+# Piper voice ids from https://github.com/rhasspy/piper/blob/master/VOICES.md
+PIPER_VOICES = {
+    "en_US-ryan-medium": "en/en_US/ryan/medium",
+    "en_US-joe-medium": "en/en_US/joe/medium",
+    "en_US-john-medium": "en/en_US/john/medium",
+    "en_US-bryce-medium": "en/en_US/bryce/medium",
+    "en_US-lessac-medium": "en/en_US/lessac/medium",
+    "en_US-amy-medium": "en/en_US/amy/medium",
+}
+
+PIPER_BASE_URL = (
+    "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0"
+)
+
+
+def piper_model_path(voice_id: str) -> Path:
+    return PIPER_DIR / f"{voice_id}.onnx"
+
+
+def piper_config_path(voice_id: str) -> Path:
+    return PIPER_DIR / f"{voice_id}.onnx.json"
+
+
+# Backward-compatible alias used elsewhere.
+PIPER_MODEL = piper_model_path(DEFAULT_TTS_VOICE)
 
 
 # ─────────────────────────────────────────────

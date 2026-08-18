@@ -23,6 +23,7 @@ from features.audio.recording import normalize_audio, record_command_until_silen
 from tools.commands import COMMANDS
 from config import (
     CONFIG_PATH,
+    DEFAULT_TTS_VOICE,
     DEFAULT_USER_NAME,
     GREETING_PHRASES,
     RESPONSES,
@@ -73,6 +74,7 @@ def default_config():
         "fuzzy_threshold": 0.72,
         "user_name": DEFAULT_USER_NAME,
         "tts_enabled": True,
+        "tts_voice": DEFAULT_TTS_VOICE,
     }
 
 
