@@ -4,6 +4,7 @@ import time
 
 import ollama
 
+from features.session.session_memory import SessionMemory
 from tools.registry import weather
 from tools.calendar import get_calendar
 
@@ -52,9 +53,9 @@ TOOL_METADATA = {
 
 
 class Agent:
-    def __init__(self, cfg: dict):
+    def __init__(self, cfg: dict, memory: SessionMemory):
         self.cfg = cfg
-        self.history = []
+        self.history = memory
 
     def reset(self) -> None:
         self.history.clear()
@@ -101,11 +102,11 @@ class Agent:
         self._trim_history()
 
     def ask(self, text: str) -> str:
-        self._remember_user(text)
+        self.memory.remember_user(text)
 
         messages = [
             self._system_message(),
-            *self.history,
+            *self.history.history(),
         ]
 
         start = time.perf_counter()
@@ -204,6 +205,6 @@ class Agent:
 
         answer = final.message.content.strip()
 
-        self._remember_assistant(answer)
+        self.memory.remember_assistant(answer)
 
         return answer
