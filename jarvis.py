@@ -72,7 +72,7 @@ def default_config():
         "command_seconds": 4.0,
         "cooldown_seconds": 1.0,
         "language": "en",
-        "whisper_model": "base.en",
+        "whisper_model": "base.en", #medium recommended
         "speaker_verification": True,
         "speaker_threshold": 0.45,
         "fuzzy_threshold": 0.72,

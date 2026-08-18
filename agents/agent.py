@@ -7,6 +7,7 @@ import ollama
 from features.session.session_memory import SessionMemory
 from tools.registry import weather
 from tools.calendar import get_calendar
+from tools.web_search import web_search
 
 
 MODEL = "qwen3:0.6b"
@@ -35,6 +36,7 @@ def calendar_events(start: str, end: str) -> dict:
 TOOLS = {
     "calendar_events": calendar_events,
     "weather": weather,
+    "web_search": web_search
 }
 
 
@@ -46,6 +48,10 @@ TOOL_METADATA = {
     "calendar_events": {
         "summary": "Check your Google Calendar",
         "example": "What do I have tomorrow?",
+    },
+    "web_search": {
+        "summary": "Search the internet",
+        "example": "What's Emma Stone doing lately?",
     },
 }
 

@@ -12,3 +12,4 @@ google-auth-oauthlib>=1.1.0
 speechbrain>=1.0
 ollama
 webrtcvad-wheels>=2.0.14
+ddgs
