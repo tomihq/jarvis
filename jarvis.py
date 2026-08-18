@@ -13,6 +13,7 @@ import numpy as np
 import sounddevice as sd
 import soundfile as sf
 
+from commands import COMMANDS, capabilities_speech, print_capabilities
 from features.audio.audio import (
     enroll_voice_profile,
     extract_embedding,
@@ -20,7 +21,6 @@ from features.audio.audio import (
 )
 from features.audio.config import load_speaker_model
 from features.audio.recording import normalize_audio, record_command_until_silence
-from tools.commands import COMMANDS, capabilities_speech, print_capabilities
 from config import (
     CONFIG_PATH,
     DEFAULT_HOME_CITY,

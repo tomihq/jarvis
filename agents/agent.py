@@ -38,6 +38,17 @@ TOOLS = {
     "weather": weather
 }
 
+TOOL_METADATA = {
+    "weather": {
+        "summary": "Check the weather",
+        "example": "What's the weather in Buenos Aires?",
+    },
+    "calendar_events": {
+        "summary": "Check your Google Calendar",
+        "example": "What do I have tomorrow?",
+    },
+}
+
 
 def ask_agent(text: str, cfg: dict) -> str:
     now = datetime.now().astimezone()

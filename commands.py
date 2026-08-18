@@ -88,18 +88,20 @@ def capabilities_speech() -> str:
         "Ask me what I can do anytime, or say goodbye when you're finished."
     )
 
-
 def print_capabilities() -> None:
     print()
     print("[jarvis] Here's what I can do:")
     print()
+
     print("  Actions")
     print()
 
     for name, spec in COMMANDS.items():
         if spec.get("info_only"):
             continue
+
         example = _example_phrase(spec)
+
         print(f"  • {spec['summary']}")
         print(f'    Say: "{example}"')
         print()
@@ -107,16 +109,20 @@ def print_capabilities() -> None:
     print("  Tools")
     print()
 
-    for name, spec in TOOLS.items():
-        example = spec["examples"][0]
-        print(f"  • {spec['summary']}")
-        print(f'    Say: "{example}"')
-        print()
+    print("  • Check the weather")
+    print('    Say: "What\'s the weather in Buenos Aires?"')
+    print()
+
+    print("  • Check your Google Calendar")
+    print('    Say: "What do I have tomorrow?"')
+    print()
 
     help_spec = COMMANDS["help"]
+
     print(f"  • {help_spec['summary']}")
     print(f'    Say: "{_example_phrase(help_spec)}"')
     print()
-    print('  • End the session')
+
+    print("  • End the session")
     print('    Say: "goodbye"')
     print()
