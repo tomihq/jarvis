@@ -13,9 +13,13 @@ import numpy as np
 import sounddevice as sd
 import soundfile as sf
 
-from features.audio.audio import enroll_voice_profile, extract_embedding
+from features.audio.audio import (
+    enroll_voice_profile,
+    extract_embedding,
+    has_minimum_audio,
+)
 from features.audio.config import load_speaker_model
-from features.audio.recording import record_command_until_silence
+from features.audio.recording import normalize_audio, record_command_until_silence
 from tools.commands import COMMANDS
 from config import CONFIG_PATH, PIPER_MODEL, RESPONSES, SAMPLE_RATE, VOICE_EMBEDDINGS, VOICE_PROFILE, WAKE_BLOCK_SAMPLES, ensure_dirs, DATA_DIR
 
@@ -192,7 +196,13 @@ def transcribe(whisper, wav_path: str, language: str) -> str:
     return " ".join(seg.text.strip() for seg in segments).strip()
 
 
-def verify_speaker_profile(verifier, wav_path: str):
+def speaker_accept_threshold(cfg, profile: dict) -> float:
+    profile_threshold = float(profile.get("threshold", 0.65))
+    config_threshold = float(cfg.get("speaker_threshold", 0.45))
+    return min(profile_threshold, config_threshold)
+
+
+def verify_speaker_profile(verifier, wav_path: str, threshold: float):
     if not VOICE_EMBEDDINGS.exists():
         raise RuntimeError(
             "Voice profile doesn't exist."
@@ -202,14 +212,20 @@ def verify_speaker_profile(verifier, wav_path: str):
         VOICE_EMBEDDINGS
     )
 
-    profile = json.loads(
-        VOICE_PROFILE.read_text()
-    )
-
-    current = extract_embedding(
-        verifier,
-        wav_path,
-    )
+    try:
+        current = extract_embedding(
+            verifier,
+            wav_path,
+        )
+    except ValueError:
+        return {
+            "accepted": False,
+            "score": 0.0,
+            "mean": 0.0,
+            "max": 0.0,
+            "min": 0.0,
+            "threshold": threshold,
+        }
 
     scores = embeddings @ current
 
@@ -227,8 +243,6 @@ def verify_speaker_profile(verifier, wav_path: str):
         )
     )
 
-    threshold = profile["threshold"]
-
     accepted = centroid_score >= threshold
 
     return {
@@ -237,6 +251,7 @@ def verify_speaker_profile(verifier, wav_path: str):
         "mean": mean_score,
         "max": max_score,
         "min": min_score,
+        "threshold": threshold,
     }
 
 
@@ -343,6 +358,11 @@ def load_verifier(cfg):
 
 def process_one_command(cfg, whisper, verifier, dry_run: bool):
     audio = record_command_until_silence(cfg["command_seconds"])
+    if not has_minimum_audio(audio):
+        print("[reject] No se detectó voz clara.")
+        return 2
+
+    audio = normalize_audio(audio)
     wav = write_temp_wav(audio)
     try:
         text = transcribe(whisper, wav, cfg["language"])
@@ -354,15 +374,19 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool):
                 speak("Goodbye.")
             return "goodbye"
 
-        if verifier is not None:
+        if cfg.get("speaker_verification") and verifier is not None:
+            profile = json.loads(VOICE_PROFILE.read_text())
+            accept_threshold = speaker_accept_threshold(cfg, profile)
             result = verify_speaker_profile(
                 verifier,
                 wav,
+                accept_threshold,
             )
 
             print(
                 "[speaker] "
                 f"score={result['score']:.3f} "
+                f"threshold={result['threshold']:.3f} "
                 f"mean={result['mean']:.3f} "
                 f"range={result['min']:.3f}-{result['max']:.3f}"
             )
@@ -395,7 +419,7 @@ def run(args):
     cfg = load_config()
     wake = load_wakeword_model()
     whisper = load_whisper(cfg)
-    verifier = load_verifier(cfg)
+    verifier = load_verifier(cfg) if cfg.get("speaker_verification") else None
 
     while True:
         wait_for_jarvis(

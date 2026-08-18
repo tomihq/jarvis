@@ -11,16 +11,21 @@ from config import (
     VOICE_SAMPLES_DIR,
     ensure_dirs,
 )
-from features.audio.recording import record_command_until_silence
+from features.audio.recording import normalize_audio, record_command_until_silence
 from utils import calculate_profile_stats, print_enrollment_progress
 
+MIN_EMBEDDING_SECONDS = 0.5
 MIN_ENROLL_SECONDS = 1.0
 MIN_ENROLL_RMS = 0.02
 MIN_ENROLL_PEAK = 0.08
 
 
+def has_minimum_audio(audio: np.ndarray) -> bool:
+    return len(audio) >= int(SAMPLE_RATE * MIN_EMBEDDING_SECONDS)
+
+
 def is_usable_speech(audio: np.ndarray) -> bool:
-    if len(audio) < int(SAMPLE_RATE * MIN_ENROLL_SECONDS):
+    if not has_minimum_audio(audio):
         return False
 
     rms = float(np.sqrt(np.mean(audio ** 2)))
@@ -29,6 +34,9 @@ def is_usable_speech(audio: np.ndarray) -> bool:
 
 def extract_embedding(verifier, wav_path: str) -> np.ndarray:
     signal = verifier.load_audio(wav_path)
+
+    if signal.numel() < int(SAMPLE_RATE * MIN_EMBEDDING_SECONDS):
+        raise ValueError("Audio too short for speaker embedding")
 
     batch = signal.unsqueeze(0)
 
@@ -87,6 +95,8 @@ def enroll_voice_profile(
             print("✗ No se detectó voz clara. Hablá más cerca del micrófono.")
             print()
 
+        audio = normalize_audio(audio)
+
         wav_path = VOICE_SAMPLES_DIR / f"{index + 1:03}.wav"
 
         sf.write(
@@ -139,8 +149,8 @@ def build_voice_profile(embeddings):
         "min_similarity": stats["min"],
         "max_similarity": stats["max"],
 
-        # Lo vamos a calibrar después.
-        "threshold": 0.65,
+        # Leave room for real commands: shorter phrases, distance, room noise.
+        "threshold": max(0.50, stats["min"] - 0.12),
     }
 
     VOICE_PROFILE.write_text(
@@ -157,4 +167,5 @@ def build_voice_profile(embeddings):
     print(f"Consistency:   {stats['mean']:.3f}")
     print(f"Min similarity:{stats['min']:.3f}")
     print(f"Std deviation: {stats['std']:.3f}")
+    print(f"Threshold:     {profile['threshold']:.3f}")
     

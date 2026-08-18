@@ -8,22 +8,25 @@ def _rms(chunk: np.ndarray) -> float:
     return float(np.sqrt(np.mean(chunk ** 2)))
 
 
+def normalize_audio(audio: np.ndarray, target_peak: float = 0.9) -> np.ndarray:
+    peak = float(np.max(np.abs(audio)))
+    if peak < 1e-6:
+        return audio
+    return (audio * (target_peak / peak)).astype(np.float32)
+
+
 def record_command_until_silence(
     max_seconds: float = 6.0,
     silence_seconds: float = 0.6,
-    energy_threshold: float = 0.03,
-    min_speech_seconds: float = 0.9,
-    onset_seconds: float = 0.2,
+    min_speech_seconds: float = 0.6,
+    onset_seconds: float = 0.15,
     calibrate_seconds: float = 0.4,
-    noise_multiplier: float = 6.0,
+    noise_multiplier: float = 4.0,
     pre_roll_seconds: float = 0.15,
 ) -> np.ndarray:
     """Record until the speaker finishes.
 
-    Ignores brief / distant noise by:
-    - measuring ambient level first
-    - requiring sustained energy before counting speech
-    - refusing to stop until a minimum amount of speech was heard
+    Uses a threshold relative to ambient noise so low mic gain still works.
     """
     print("[command] Escuchando...")
 
@@ -54,7 +57,11 @@ def record_command_until_silence(
             noise_levels.append(_rms(chunk))
 
         noise_floor = float(np.median(noise_levels)) if noise_levels else 0.0
-        threshold = max(energy_threshold, noise_floor * noise_multiplier)
+        threshold = max(
+            noise_floor * noise_multiplier,
+            noise_floor + 0.004,
+            0.006,
+        )
         print(
             f"[audio] Umbral {threshold:.3f} "
             f"(ambiente {noise_floor:.3f})"
