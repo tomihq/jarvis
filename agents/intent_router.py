@@ -1,131 +1,214 @@
-import json
 import time
 
-import ollama
-
-from commands import COMMANDS
-
-
-ROUTER_MODEL = "qwen3:0.6b"
+import numpy as np
+from sentence_transformers import SentenceTransformer
 
 
-ROUTER_PROMPT = """
-You are an intent classifier for Jarvis.
+MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 
-Your ONLY job is to determine whether the user's message requests
-one of the available local computer actions.
+# Similarity mínima para considerar que realmente existe un intent.
+INTENT_THRESHOLD = 0.62
 
-Available actions:
-
-- unlock: unlock the computer
-- lock: lock the computer
-- terminal: open a terminal
-- vscode: open Visual Studio Code
-- firefox: open Firefox
-- volume_up: increase volume
-- volume_down: decrease volume
-- mute: mute or unmute audio
-- help: explain Jarvis capabilities
-
-If the user is NOT requesting one of these actions, return null.
-
-Conversation, questions, opinions, web searches and general requests
-are NOT local actions.
-
-Important:
-Mentioning an action is not enough.
-The user must actually be requesting that action.
-
-Examples:
-
-"Lock my computer please."
-→ lock
-
-"Could you lock the computer for me?"
-→ lock
-
-"Hey bro, can you open VS Code?"
-→ vscode
-
-"Can you lower the volume a little?"
-→ volume_down
-
-"What happens when you lock a computer?"
-→ null
-
-"Do you think I should lock my computer?"
-→ null
-
-"Someone told me you can help. Who is Emma Stone?"
-→ null
-
-"What can you do?"
-→ help
-
-Return only valid JSON in this exact format:
-
-{"action": "lock"}
-
-or:
-
-{"action": null}
-
-Do not explain your answer.
-"""
+# Diferencia mínima entre el mejor intent y el segundo.
+# Evita ejecutar algo cuando el resultado es ambiguo.
+INTENT_MARGIN = 0.06
 
 
-def detect_intent(text: str) -> str | None:
-    start = time.perf_counter()
-
-    response = ollama.chat(
-    model=ROUTER_MODEL,
-    messages=[
-        {
-            "role": "system",
-            "content": ROUTER_PROMPT,
-        },
-        {
-            "role": "user",
-            "content": text,
-        },
+INTENT_EXAMPLES = {
+    "unlock": [
+        "unlock my computer",
+        "unlock the computer",
+        "unlock my session",
+        "let me back into my computer",
+        "please unlock the computer",
+        "can you unlock my computer",
     ],
-    format="json",
-    keep_alive="10m",
-    options={
-        "temperature": 0,
-    },
-)
 
-    elapsed = time.perf_counter() - start
+    "lock": [
+        "lock my computer",
+        "lock the computer",
+        "lock my session",
+        "secure my computer",
+        "please lock the computer",
+        "can you lock my computer",
+    ],
 
-    print(
-        f"[router:timing] {elapsed:.2f}s"
-    )
+    "terminal": [
+        "open the terminal",
+        "open a terminal",
+        "launch the terminal",
+        "start a terminal",
+        "open the command line",
+    ],
 
-    content = response.message.content.strip()
+    "vscode": [
+        "open visual studio code",
+        "open vscode",
+        "launch visual studio code",
+        "start vscode",
+        "open my code editor",
+    ],
 
-    try:
-        data = json.loads(content)
-    except json.JSONDecodeError:
+    "firefox": [
+        "open firefox",
+        "launch firefox",
+        "start firefox",
+        "open the firefox browser",
+        "open my browser in firefox",
+    ],
+
+    "volume_up": [
+        "turn the volume up",
+        "increase the volume",
+        "raise the volume",
+        "make it louder",
+        "turn the sound up",
+    ],
+
+    "volume_down": [
+        "turn the volume down",
+        "decrease the volume",
+        "lower the volume",
+        "make it quieter",
+        "turn the sound down",
+    ],
+
+    "mute": [
+        "mute the computer",
+        "mute the audio",
+        "mute the sound",
+        "turn the sound off",
+        "toggle mute",
+    ],
+
+    "help": [
+        "what can you do",
+        "what are your capabilities",
+        "what commands can you execute",
+        "tell me what you can do",
+        "show me your capabilities",
+    ],
+}
+
+
+class IntentRouter:
+    def __init__(self):
         print(
-            f"[router:error] Invalid JSON: {content!r}"
+            f"[router] Loading embedding model "
+            f"{MODEL_NAME!r}..."
         )
-        return None
 
-    action = data.get("action")
+        self.model = SentenceTransformer(
+            MODEL_NAME
+        )
 
-    if action is None:
-        print("[router] no local action")
-        return None
+        self.intents = []
+        self.centroids = {}
 
-    if action not in COMMANDS:
+        self._build_index()
+
         print(
-            f"[router:reject] Unknown action: {action!r}"
+            f"[router] Ready "
+            f"({len(self.intents)} intents)"
         )
-        return None
 
-    print(
-        f"[router] action={action}"
-    )
+    def _build_index(self) -> None:
+        for intent, examples in INTENT_EXAMPLES.items():
 
-    return action
+            embeddings = self.model.encode(
+                examples,
+                normalize_embeddings=True,
+                convert_to_numpy=True,
+            )
+
+            # Semantic centroid of this intent.
+            centroid = embeddings.mean(axis=0)
+
+            norm = np.linalg.norm(centroid)
+
+            if norm > 0:
+                centroid /= norm
+
+            self.centroids[intent] = centroid
+            self.intents.append(intent)
+
+    def detect(self, text: str) -> str | None:
+        if not text.strip():
+            return None
+
+        start = time.perf_counter()
+
+        embedding = self.model.encode(
+            text,
+            normalize_embeddings=True,
+            convert_to_numpy=True,
+        )
+
+        scores = []
+
+        for intent, centroid in self.centroids.items():
+            score = float(
+                np.dot(
+                    embedding,
+                    centroid,
+                )
+            )
+
+            scores.append(
+                (score, intent)
+            )
+
+        scores.sort(
+            reverse=True
+        )
+
+        best_score, best_intent = scores[0]
+
+        second_score = (
+            scores[1][0]
+            if len(scores) > 1
+            else 0.0
+        )
+
+        margin = (
+            best_score
+            - second_score
+        )
+
+        elapsed = (
+            time.perf_counter()
+            - start
+        )
+
+        print(
+            f"[router] "
+            f"best={best_intent} "
+            f"score={best_score:.3f} "
+            f"second={second_score:.3f} "
+            f"margin={margin:.3f} "
+            f"time={elapsed * 1000:.1f}ms"
+        )
+
+        # Not similar enough to any known command.
+        if best_score < INTENT_THRESHOLD:
+            print(
+                "[router] no local action "
+                "(low similarity)"
+            )
+
+            return None
+
+        # Too ambiguous.
+        if margin < INTENT_MARGIN:
+            print(
+                "[router] no local action "
+                "(ambiguous)"
+            )
+
+            return None
+
+        print(
+            f"[router] action={best_intent}"
+        )
+
+        return best_intent

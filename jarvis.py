@@ -37,7 +37,7 @@ from config import (
     DATA_DIR,
 )
 from agents.agent import Agent
-from agents.intent_router import detect_intent
+from agents.intent_router import IntentRouter
 from features.session.session_memory import SessionMemory
 from features.audio.tts import speak
 
@@ -322,8 +322,17 @@ def wait_for_jarvis(wake_model, threshold: float):
 def load_whisper(cfg):
     if WhisperModel is None:
         raise SystemExit("faster-whisper no está instalado.")
-    print(f"[model] Cargando Whisper '{cfg['whisper_model']}'...")
-    return WhisperModel(cfg["whisper_model"], device="cpu", compute_type="int8")
+
+    print(
+        f"[model] Cargando Whisper "
+        f"'{cfg['whisper_model']}' en GPU..."
+    )
+
+    return WhisperModel(
+        cfg["whisper_model"],
+        device="cuda",
+        compute_type="float16",
+    )
 
 def load_verifier(cfg):
     if not VOICE_EMBEDDINGS.exists():
@@ -349,6 +358,7 @@ def process_one_command(
     greeted: bool,
     agent: Agent,
     memory: SessionMemory,
+    router: IntentRouter
 ):
     audio = record_command_until_silence(
         cfg["command_seconds"]
@@ -366,10 +376,17 @@ def process_one_command(
         # Speech-to-text
         # ─────────────────────────────────────────
 
+        start = time.perf_counter()
+
         text = transcribe(
             whisper,
             wav,
             cfg["language"],
+        )
+
+        print(
+            f"[timing] whisper="
+            f"{(time.perf_counter() - start) * 1000:.1f}ms"
         )
 
         print(f"[Tom] '{text}'")
@@ -402,10 +419,17 @@ def process_one_command(
                 profile,
             )
 
+            start = time.perf_counter()
+
             result = verify_speaker_profile(
                 verifier,
                 wav,
                 accept_threshold,
+            )
+
+            print(
+                f"[timing] speaker="
+                f"{(time.perf_counter() - start) * 1000:.1f}ms"
             )
 
             print(
@@ -451,7 +475,7 @@ def process_one_command(
         # FAST PATH — small LLM
         # ─────────────────────────────────────────
 
-        action = detect_intent(text)
+        action = router.detect(text)
 
         if action is not None:
             print(
@@ -559,6 +583,7 @@ def run(args):
 
         memory = SessionMemory()
         agent = Agent(cfg, memory)
+        router = IntentRouter()
 
         if tts_enabled(cfg, args.dry_run):
             message = greeting_message(cfg)
@@ -577,7 +602,8 @@ def run(args):
                 args.dry_run,
                 greeted,
                 agent,
-                memory
+                memory,
+                router
             )
 
             if result == "goodbye":

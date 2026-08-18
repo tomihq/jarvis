@@ -13,3 +13,4 @@ speechbrain>=1.0
 ollama
 webrtcvad-wheels>=2.0.14
 ddgs
+sentence-transformers>=3.0
