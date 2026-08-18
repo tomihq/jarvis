@@ -28,11 +28,6 @@ try:
 except Exception:
     WhisperModel = None
 
-try:
-    from speechbrain.inference.speaker import SpeakerRecognition
-except Exception:
-    SpeakerRecognition = None
-
 SAMPLE_RATE = 16000
 WAKE_BLOCK_SAMPLES = 1280  # 80 ms @ 16 kHz, recommended granularity for openWakeWord
 CONFIG_PATH = Path.home() / ".config" / "jarvis-assistant" / "config.json"

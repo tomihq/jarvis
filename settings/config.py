@@ -1,3 +1,8 @@
+try:
+    from speechbrain.inference.speaker import SpeakerRecognition
+except Exception:
+    SpeakerRecognition = None
+    
 ENROLL_PHRASES = [
     "Hey Jarvis, open Visual Studio Code.",
     "What's on my calendar today?",
