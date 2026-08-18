@@ -13,9 +13,10 @@ import numpy as np
 import sounddevice as sd
 import soundfile as sf
 
+from features.audio.audio import enroll_voice_profile, extract_embedding
 from tools.commands import COMMANDS
 from features.audio.config import load_speaker_model
-from config import ensure_dirs, DATA_DIR
+from config import CONFIG_PATH, PIPER_MODEL, RESPONSES, SAMPLE_RATE, VOICE_EMBEDDINGS, VOICE_PROFILE, WAKE_BLOCK_SAMPLES, ensure_dirs, DATA_DIR
 
 try:
     import openwakeword
@@ -490,16 +491,6 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool):
             pass
 
 
-def enroll(seconds: float):
-    ensure_dirs()
-    cfg = load_config()
-    print("[enroll] Decí cualquier frase natural durante varios segundos.")
-    audio = record_command_until_silence(seconds)
-    sf.write(VOICE_REF, audio, SAMPLE_RATE)
-    cfg["speaker_verification"] = True
-    save_config(cfg)
-    print(f"[ok] Referencia guardada en {VOICE_REF}")
-    print("[ok] Speaker verification activado.")
 
 def run(args):
     cfg = load_config()
