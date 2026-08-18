@@ -14,6 +14,19 @@ from config import (
 from features.audio.recording import record_command_until_silence
 from utils import calculate_profile_stats, print_enrollment_progress
 
+MIN_ENROLL_SECONDS = 1.0
+MIN_ENROLL_RMS = 0.02
+MIN_ENROLL_PEAK = 0.08
+
+
+def is_usable_speech(audio: np.ndarray) -> bool:
+    if len(audio) < int(SAMPLE_RATE * MIN_ENROLL_SECONDS):
+        return False
+
+    rms = float(np.sqrt(np.mean(audio ** 2)))
+    peak = float(np.max(np.abs(audio)))
+    return rms >= MIN_ENROLL_RMS and peak >= MIN_ENROLL_PEAK
+
 def extract_embedding(verifier, wav_path: str) -> np.ndarray:
     signal = verifier.load_audio(wav_path)
 
@@ -62,14 +75,17 @@ def enroll_voice_profile(
         print(f'Say: "{phrase}"')
         print()
 
-        audio = record_command_until_silence(
-            max_seconds=seconds,
-            silence_seconds=0.6,
-        )
+        while True:
+            audio = record_command_until_silence(
+                max_seconds=seconds,
+                silence_seconds=0.7,
+            )
 
-        if len(audio) == 0:
-            print("✗ No audio detected.")
-            continue
+            if is_usable_speech(audio):
+                break
+
+            print("✗ No se detectó voz clara. Hablá más cerca del micrófono.")
+            print()
 
         wav_path = VOICE_SAMPLES_DIR / f"{index + 1:03}.wav"
 

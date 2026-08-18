@@ -4,18 +4,38 @@ import sounddevice as sd
 from config import SAMPLE_RATE
 
 
+def _rms(chunk: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(chunk ** 2)))
+
+
 def record_command_until_silence(
     max_seconds: float = 6.0,
-    silence_seconds: float = 0.45,
-    energy_threshold: float = 0.012,
+    silence_seconds: float = 0.6,
+    energy_threshold: float = 0.03,
+    min_speech_seconds: float = 0.9,
+    onset_seconds: float = 0.2,
+    calibrate_seconds: float = 0.4,
+    noise_multiplier: float = 6.0,
+    pre_roll_seconds: float = 0.15,
 ) -> np.ndarray:
+    """Record until the speaker finishes.
+
+    Ignores brief / distant noise by:
+    - measuring ambient level first
+    - requiring sustained energy before counting speech
+    - refusing to stop until a minimum amount of speech was heard
+    """
     print("[command] Escuchando...")
 
     block_seconds = 0.05
     block_samples = int(SAMPLE_RATE * block_seconds)
+    pre_roll_blocks = max(1, int(pre_roll_seconds / block_seconds))
 
     chunks = []
     speech_started = False
+    speech_start_index = 0
+    onset_time = 0.0
+    speech_time = 0.0
     silence_time = 0.0
     total_time = 0.0
 
@@ -25,6 +45,20 @@ def record_command_until_silence(
         dtype="float32",
         blocksize=block_samples,
     ) as stream:
+        noise_levels = []
+        for _ in range(max(1, int(calibrate_seconds / block_seconds))):
+            block, overflowed = stream.read(block_samples)
+            if overflowed:
+                print("[audio] ⚠ overflow")
+            chunk = np.squeeze(block.copy())
+            noise_levels.append(_rms(chunk))
+
+        noise_floor = float(np.median(noise_levels)) if noise_levels else 0.0
+        threshold = max(energy_threshold, noise_floor * noise_multiplier)
+        print(
+            f"[audio] Umbral {threshold:.3f} "
+            f"(ambiente {noise_floor:.3f})"
+        )
 
         while total_time < max_seconds:
             block, overflowed = stream.read(block_samples)
@@ -35,22 +69,38 @@ def record_command_until_silence(
             chunk = np.squeeze(block.copy())
             chunks.append(chunk)
 
-            rms = float(np.sqrt(np.mean(chunk ** 2)))
+            rms = _rms(chunk)
 
-            if rms >= energy_threshold:
-                speech_started = True
+            if rms >= threshold:
+                onset_time += block_seconds
                 silence_time = 0.0
 
-            elif speech_started:
-                silence_time += block_seconds
+                if not speech_started and onset_time >= onset_seconds:
+                    speech_started = True
+                    speech_start_index = max(
+                        0,
+                        len(chunks) - int(onset_seconds / block_seconds) - pre_roll_blocks,
+                    )
+                    print("[command] Voz detectada.")
 
-                if silence_time >= silence_seconds:
-                    print("[command] Fin de voz detectado.")
-                    break
+                if speech_started:
+                    speech_time += block_seconds
+            else:
+                onset_time = 0.0
+
+                if speech_started:
+                    silence_time += block_seconds
+
+                    if (
+                        speech_time >= min_speech_seconds
+                        and silence_time >= silence_seconds
+                    ):
+                        print("[command] Fin de voz detectado.")
+                        break
 
             total_time += block_seconds
 
-    if not chunks:
+    if not speech_started or not chunks:
         return np.array([], dtype=np.float32)
 
-    return np.concatenate(chunks)
+    return np.concatenate(chunks[speech_start_index:])
