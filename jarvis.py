@@ -36,7 +36,14 @@ SAMPLE_RATE = 16000
 WAKE_BLOCK_SAMPLES = 1280  # 80 ms @ 16 kHz, recommended granularity for openWakeWord
 CONFIG_PATH = Path.home() / ".config" / "jarvis-assistant" / "config.json"
 DATA_DIR = Path.home() / ".local" / "share" / "jarvis-assistant"
-VOICE_REF = DATA_DIR / "reference.wav"
+
+#VOICE CONFIG
+VOICE_DIR = DATA_DIR / "voice"
+VOICE_SAMPLES_DIR = VOICE_DIR / "samples"
+
+VOICE_EMBEDDINGS = VOICE_DIR / "embeddings.npy"
+VOICE_PROFILE = VOICE_DIR / "profile.json"
+
 PIPER_MODEL = DATA_DIR / "piper" / "en_US-lessac-medium.onnx"
 
 RESPONSES = {
@@ -99,6 +106,9 @@ def default_config():
 def ensure_dirs():
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+    VOICE_DIR.mkdir(parents=True, exist_ok=True)
+    VOICE_SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def load_config():
@@ -319,11 +329,52 @@ def transcribe(whisper, wav_path: str, language: str) -> str:
     return " ".join(seg.text.strip() for seg in segments).strip()
 
 
-def verify_speaker(verifier, wav_path: str, threshold: float):
-    score, prediction = verifier.verify_files(str(VOICE_REF), wav_path)
-    score_val = float(score.squeeze().item())
-    pred_val = bool(prediction.squeeze().item())
-    return pred_val and score_val >= threshold, score_val
+def verify_speaker_profile(verifier, wav_path: str):
+    if not VOICE_EMBEDDINGS.exists():
+        raise RuntimeError(
+            "Voice profile doesn't exist."
+        )
+
+    embeddings = np.load(
+        VOICE_EMBEDDINGS
+    )
+
+    profile = json.loads(
+        VOICE_PROFILE.read_text()
+    )
+
+    current = extract_embedding(
+        verifier,
+        wav_path,
+    )
+
+    scores = embeddings @ current
+
+    mean_score = float(scores.mean())
+    max_score = float(scores.max())
+    min_score = float(scores.min())
+
+    centroid = embeddings.mean(axis=0)
+    centroid /= np.linalg.norm(centroid)
+
+    centroid_score = float(
+        np.dot(
+            centroid,
+            current,
+        )
+    )
+
+    threshold = profile["threshold"]
+
+    accepted = centroid_score >= threshold
+
+    return {
+        "accepted": accepted,
+        "score": centroid_score,
+        "mean": mean_score,
+        "max": max_score,
+        "min": min_score,
+    }
 
 
 def load_wakeword_model():
@@ -412,21 +463,19 @@ def load_whisper(cfg):
     return WhisperModel(cfg["whisper_model"], device="cpu", compute_type="int8")
 
 def load_verifier(cfg):
-    if not VOICE_REF.exists():
+    if not VOICE_EMBEDDINGS.exists():
         raise SystemExit(
-            "🤖 No sé quién sos todavía.\n"
-            "Primero configurá tu voz con: make voice"
+            "\n🤖 I don't know who you are yet.\n"
+            "Configure your voice first:\n\n"
+            "    make voice\n"
         )
 
-    if SpeakerRecognition is None:
-        raise SystemExit("speechbrain no está instalado.")
+    if not VOICE_PROFILE.exists():
+        raise SystemExit(
+            "Voice profile is incomplete. Run: make voice"
+        )
 
-    print("[model] Cargando speaker verification...")
-
-    return SpeakerRecognition.from_hparams(
-        source="speechbrain/spkrec-ecapa-voxceleb",
-        savedir=str(DATA_DIR / "speechbrain-spkrec"),
-    )
+    return load_speaker_model()
 
 
 def process_one_command(cfg, whisper, verifier, dry_run: bool):
@@ -443,10 +492,22 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool):
             return "goodbye"
 
         if verifier is not None:
-            ok, score = verify_speaker(verifier, wav, cfg["speaker_threshold"])
-            print(f"[speaker] score={score:.3f}")
-            if not ok:
-                print("[reject] La voz no coincide suficientemente.")
+            result = verify_speaker_profile(
+                verifier,
+                wav,
+            )
+
+            print(
+                "[speaker] "
+                f"score={result['score']:.3f} "
+                f"mean={result['mean']:.3f} "
+                f"range={result['min']:.3f}-{result['max']:.3f}"
+            )
+
+            if not result["accepted"]:
+                print(
+                    "[reject] La voz no coincide suficientemente."
+                )
                 return 3
 
         action, score, alias = parse_command(text, cfg["fuzzy_threshold"])
@@ -534,7 +595,13 @@ def main():
             print(f"{name:12} -> {', '.join(spec['aliases'][:4])}")
         return 0
     if args.enroll:
-        enroll(args.seconds)
+        verifier = load_speaker_model()
+        enroll_voice_profile(
+            verifier,
+            samples_required=8,
+            seconds=args.seconds,
+        )
+
         return 0
     return run(args)
 
