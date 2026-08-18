@@ -37,7 +37,7 @@ from config import (
     ensure_dirs,
     DATA_DIR,
 )
-from agents.agent import ask_agent
+from agents.agent import Agent
 from features.audio.tts import speak
 
 try:
@@ -372,7 +372,7 @@ def load_verifier(cfg):
     return load_speaker_model()
 
 
-def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool):
+def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, agent: Agent,):
     audio = record_command_until_silence(cfg["command_seconds"])
 
     if not has_minimum_audio(audio):
@@ -526,9 +526,8 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool):
             return 0, greeted
 
         try:
-            response = ask_agent(
+            response = agent.ask(
                 text,
-                cfg,
             )
 
         except Exception as exc:
@@ -576,10 +575,12 @@ def run(args):
     while True:
         wait_for_jarvis(
             wake,
-            cfg["wake_threshold"]
+            cfg["wake_threshold"],
         )
 
         print("[jarvis] ✓ Session active")
+
+        agent = Agent(cfg)
 
         if tts_enabled(cfg, args.dry_run):
             speak(greeting_message(cfg))
@@ -596,10 +597,12 @@ def run(args):
                 verifier,
                 args.dry_run,
                 greeted,
+                agent,
             )
 
             if result == "goodbye":
                 print("[jarvis] Sleeping...")
+                agent.reset()
                 time.sleep(1.0)
                 break
 

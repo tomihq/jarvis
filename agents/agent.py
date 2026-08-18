@@ -1,25 +1,25 @@
 from datetime import datetime
+from pathlib import Path
+import time
 
 import ollama
-import time
+
 from tools.registry import weather
 from tools.calendar import get_calendar
 
-from pathlib import Path
 
 MODEL = "qwen3:0.6b"
+MAX_HISTORY_MESSAGES = 12
 
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
-PERSONALITY_PROMPT = (
-    PROMPTS_DIR / "personality.txt"
-).read_text(encoding="utf-8")
 
 SYSTEM_PROMPT = (
     (PROMPTS_DIR / "system.txt").read_text(encoding="utf-8")
     + "\n\n"
     + (PROMPTS_DIR / "personality.txt").read_text(encoding="utf-8")
 )
+
 
 def calendar_events(start: str, end: str) -> dict:
     """
@@ -35,8 +35,9 @@ def calendar_events(start: str, end: str) -> dict:
 
 TOOLS = {
     "calendar_events": calendar_events,
-    "weather": weather
+    "weather": weather,
 }
+
 
 TOOL_METADATA = {
     "weather": {
@@ -50,82 +51,159 @@ TOOL_METADATA = {
 }
 
 
-def ask_agent(text: str, cfg: dict) -> str:
-    now = datetime.now().astimezone()
+class Agent:
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.history = []
 
-    messages = [
-        {
+    def reset(self) -> None:
+        self.history.clear()
+
+    def _system_message(self) -> dict:
+        now = datetime.now().astimezone()
+
+        return {
             "role": "system",
             "content": (
                 SYSTEM_PROMPT
                 + f"\nCurrent datetime: {now.isoformat()}"
-                + f"\nTimezone: {cfg.get('calendar_timezone', 'America/Argentina/Buenos_Aires')}"
-                + f"\nHome city: {cfg.get('home_city', 'Buenos Aires')}"
-                + f"\nHome country: {cfg.get('home_country', 'Argentina')}"
+                + f"\nTimezone: "
+                + f"{self.cfg.get('calendar_timezone', 'America/Argentina/Buenos_Aires')}"
+                + f"\nHome city: "
+                + f"{self.cfg.get('home_city', 'Buenos Aires')}"
+                + f"\nHome country: "
+                + f"{self.cfg.get('home_country', 'Argentina')}"
             ),
-        },
-        {
-            "role": "user",
-            "content": text,
-        },
-    ]
+        }
 
-    start = time.perf_counter()
+    def _trim_history(self) -> None:
+        if len(self.history) > MAX_HISTORY_MESSAGES:
+            self.history = self.history[-MAX_HISTORY_MESSAGES:]
 
-    response = ollama.chat(
-        model=MODEL,
-        messages=messages,
-        tools=list(TOOLS.values()),
-        keep_alive="5m",
-    )
-
-    print(
-    f"[agent:timing] first inference: "
-    f"{time.perf_counter() - start:.2f}s"
-)
-
-    messages.append(response.message)
-
-    if not response.message.tool_calls:
-        return response.message.content
-
-    for call in response.message.tool_calls:
-        name = call.function.name
-        arguments = call.function.arguments
-
-        tool = TOOLS.get(name)
-
-        if tool is None:
-            return f"I can't use the requested tool: {name}."
-
-        print(f"[agent] tool={name} args={arguments}")
-
-        try:
-            result = tool(**arguments)
-        except Exception as exc:
-            print(f"[agent] tool error: {exc}")
-            return "I couldn't complete that request."
-
-        messages.append(
+    def _remember_user(self, text: str) -> None:
+        self.history.append(
             {
-                "role": "tool",
-                "tool_name": name,
-                "content": str(result),
+                "role": "user",
+                "content": text,
             }
         )
 
-    start = time.perf_counter()
+        self._trim_history()
 
-    final = ollama.chat(
-        model=MODEL,
-        messages=messages,
-        tools=list(TOOLS.values()),
-        keep_alive="5m",
-    )
+    def _remember_assistant(self, text: str) -> None:
+        self.history.append(
+            {
+                "role": "assistant",
+                "content": text,
+            }
+        )
 
-    print(
-    f"[agent:timing] final inference: "
-    f"{time.perf_counter() - start:.2f}s"
-    )
+        self._trim_history()
 
-    return final.message.content
+    def ask(self, text: str) -> str:
+        self._remember_user(text)
+
+        messages = [
+            self._system_message(),
+            *self.history,
+        ]
+
+        start = time.perf_counter()
+
+        response = ollama.chat(
+            model=MODEL,
+            messages=messages,
+            tools=list(TOOLS.values()),
+            keep_alive="5m",
+        )
+
+        print(
+            f"[agent:timing] first inference: "
+            f"{time.perf_counter() - start:.2f}s"
+        )
+
+        messages.append(response.message)
+
+        # ─────────────────────────────────────────
+        # No tool required
+        # ─────────────────────────────────────────
+
+        if not response.message.tool_calls:
+            answer = response.message.content.strip()
+
+            self._remember_assistant(answer)
+
+            return answer
+
+        # ─────────────────────────────────────────
+        # Tool calls
+        # ─────────────────────────────────────────
+
+        for call in response.message.tool_calls:
+            name = call.function.name
+            arguments = call.function.arguments
+
+            tool = TOOLS.get(name)
+
+            if tool is None:
+                answer = f"I can't use the requested tool: {name}."
+                self._remember_assistant(answer)
+                return answer
+
+            print(
+                f"[agent:tool] "
+                f"name={name} "
+                f"args={arguments}"
+            )
+
+            try:
+                result = tool(**arguments)
+
+            except Exception as exc:
+                print(
+                    f"[agent:tool:error] "
+                    f"{exc}"
+                )
+
+                answer = "I couldn't complete that request."
+
+                self._remember_assistant(answer)
+
+                return answer
+
+            print(
+                f"[agent:tool-result] "
+                f"{result}"
+            )
+
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_name": name,
+                    "content": str(result),
+                }
+            )
+
+        # ─────────────────────────────────────────
+        # Final response after tool execution
+        # ─────────────────────────────────────────
+
+        start = time.perf_counter()
+
+        final = ollama.chat(
+            model=MODEL,
+            messages=messages,
+            tools=list(TOOLS.values()),
+            keep_alive="5m",
+        )
+
+        print(
+            f"[agent:timing] final inference: "
+            f"{time.perf_counter() - start:.2f}s"
+        )
+
+        answer = final.message.content.strip()
+
+        self._remember_assistant(answer)
+
+        return answer
