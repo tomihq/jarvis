@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 from pathlib import Path
 
 import numpy as np
@@ -20,9 +21,12 @@ from features.audio.audio import (
 )
 from features.audio.config import load_speaker_model
 from features.audio.recording import normalize_audio, record_command_until_silence
-from tools.commands import COMMANDS
+from tools.commands import COMMANDS, capabilities_speech, print_capabilities
+from tools.intents import parse_tool_intent, run_tool, tools_prompt
 from config import (
     CONFIG_PATH,
+    DEFAULT_HOME_CITY,
+    DEFAULT_HOME_COUNTRY,
     DEFAULT_TTS_VOICE,
     DEFAULT_USER_NAME,
     GREETING_PHRASES,
@@ -75,6 +79,8 @@ def default_config():
         "user_name": DEFAULT_USER_NAME,
         "tts_enabled": True,
         "tts_voice": DEFAULT_TTS_VOICE,
+        "home_city": DEFAULT_HOME_CITY,
+        "home_country": DEFAULT_HOME_COUNTRY,
     }
 
 
@@ -124,7 +130,7 @@ def command_prompt() -> str:
     aliases = []
     for spec in COMMANDS.values():
         aliases.extend(spec["aliases"][:2])
-    return "Voice assistant commands: " + ", ".join(aliases) + "."
+    return "Voice assistant commands: " + ", ".join(aliases) + ". " + tools_prompt()
 
 
 def parse_command(text: str, threshold: float):
@@ -161,6 +167,11 @@ def parse_command(text: str, threshold: float):
 
 def execute_action(action: str, dry_run: bool):
     spec = COMMANDS[action]
+    if spec.get("info_only"):
+        print(f"[action] {action}: info")
+        print_capabilities()
+        return 0
+
     argv = spec["argv"]
     print(f"[action] {action}: {' '.join(argv)}")
     if dry_run:
@@ -407,6 +418,21 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool):
             speak(message, enabled=tts_enabled(cfg, dry_run))
             return 0, True
 
+        tool = parse_tool_intent(text, cfg)
+        if tool is not None:
+            print(f"[tool] {tool}")
+            try:
+                result = run_tool(tool, text, cfg, dry_run=dry_run)
+            except (LookupError, ValueError, urllib.error.URLError, TimeoutError) as exc:
+                message = str(exc)
+                print(f"[tool:error] {message}")
+                speak(message, enabled=tts_enabled(cfg, dry_run))
+                return 2, greeted
+
+            print(result.detail)
+            speak(result.speech, enabled=tts_enabled(cfg, dry_run))
+            return 0, greeted
+
         action, score, alias = parse_command(text, cfg["fuzzy_threshold"])
         if action is None:
             print(f"[reject] No entendí el comando. Mejor match: {alias!r} ({score:.2f})")
@@ -420,10 +446,16 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool):
         result = execute_action(action, dry_run)
         if not dry_run:
             if result == 0:
-                speak(
-                    RESPONSES.get(action, "Done."),
-                    enabled=tts_enabled(cfg, dry_run),
-                )
+                if COMMANDS[action].get("info_only"):
+                    speak(
+                        capabilities_speech(),
+                        enabled=tts_enabled(cfg, dry_run),
+                    )
+                else:
+                    speak(
+                        RESPONSES.get(action, "Done."),
+                        enabled=tts_enabled(cfg, dry_run),
+                    )
             else:
                 speak(
                     TTS_MESSAGES["action_failed"],

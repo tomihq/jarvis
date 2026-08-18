@@ -93,6 +93,8 @@ ENROLL_PHRASES = [
 # ─────────────────────────────────────────────
 
 DEFAULT_USER_NAME = "Tom"
+DEFAULT_HOME_CITY = "Buenos Aires"
+DEFAULT_HOME_COUNTRY = "Argentina"
 
 RESPONSES = {
     "unlock": "Welcome back.",
@@ -103,6 +105,7 @@ RESPONSES = {
     "volume_up": "Turning the volume up.",
     "volume_down": "Turning the volume down.",
     "mute": "Toggling mute.",
+    "help": "Here's what I can do.",
 }
 
 TTS_MESSAGES = {
