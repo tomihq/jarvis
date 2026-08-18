@@ -38,6 +38,7 @@ from config import (
     DATA_DIR,
 )
 from agents.agent import Agent
+from features.session.session_memory import SessionMemory
 from features.audio.tts import speak
 
 try:
@@ -372,7 +373,7 @@ def load_verifier(cfg):
     return load_speaker_model()
 
 
-def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, agent: Agent,):
+def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, agent: Agent, memory: SessionMemory):
     audio = record_command_until_silence(cfg["command_seconds"])
 
     if not has_minimum_audio(audio):
@@ -460,6 +461,9 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, ag
                 else greeting_message(cfg)
             )
 
+            memory.remember_user(text)
+            memory.remember_assistant(message)
+
             speak(
                 message,
                 enabled=tts_enabled(cfg, dry_run),
@@ -483,27 +487,36 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, ag
                 f"(match={alias!r}, score={score:.2f})"
             )
 
+            # Aunque no pase por Qwen, forma parte de la sesión.
+            memory.remember_user(text)
+
             result = execute_action(
                 action,
                 dry_run,
             )
 
-            if not dry_run:
-                if result == 0:
-                    if COMMANDS[action].get("info_only"):
-                        speak(
-                            capabilities_speech(),
-                            enabled=tts_enabled(cfg, dry_run),
-                        )
-                    else:
-                        speak(
-                            RESPONSES.get(action, "Done."),
-                            enabled=tts_enabled(cfg, dry_run),
-                        )
-
+            if result == 0:
+                if COMMANDS[action].get("info_only"):
+                    response = capabilities_speech()
                 else:
+                    response = RESPONSES.get(action, "Done.")
+
+                memory.remember_assistant(response)
+
+                if not dry_run:
                     speak(
-                        TTS_MESSAGES["action_failed"],
+                        response,
+                        enabled=tts_enabled(cfg, dry_run),
+                    )
+
+            else:
+                response = TTS_MESSAGES["action_failed"]
+
+                memory.remember_assistant(response)
+
+                if not dry_run:
+                    speak(
+                        response,
                         enabled=tts_enabled(cfg, dry_run),
                     )
 
@@ -580,10 +593,13 @@ def run(args):
 
         print("[jarvis] ✓ Session active")
 
-        agent = Agent(cfg)
+        memory = SessionMemory()
+        agent = Agent(cfg, memory)
 
         if tts_enabled(cfg, args.dry_run):
-            speak(greeting_message(cfg))
+            message = greeting_message(cfg)
+            memory.remember_assistant(message)
+            speak(message)
             greeted = True
         else:
             greeted = False
@@ -598,11 +614,12 @@ def run(args):
                 args.dry_run,
                 greeted,
                 agent,
+                memory
             )
 
             if result == "goodbye":
                 print("[jarvis] Sleeping...")
-                agent.reset()
+                memory.reset()
                 time.sleep(1.0)
                 break
 

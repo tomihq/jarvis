@@ -10,8 +10,6 @@ from tools.calendar import get_calendar
 
 
 MODEL = "qwen3:0.6b"
-MAX_HISTORY_MESSAGES = 12
-
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
@@ -55,10 +53,7 @@ TOOL_METADATA = {
 class Agent:
     def __init__(self, cfg: dict, memory: SessionMemory):
         self.cfg = cfg
-        self.history = memory
-
-    def reset(self) -> None:
-        self.history.clear()
+        self.memory = memory
 
     def _system_message(self) -> dict:
         now = datetime.now().astimezone()
@@ -77,36 +72,13 @@ class Agent:
             ),
         }
 
-    def _trim_history(self) -> None:
-        if len(self.history) > MAX_HISTORY_MESSAGES:
-            self.history = self.history[-MAX_HISTORY_MESSAGES:]
-
-    def _remember_user(self, text: str) -> None:
-        self.history.append(
-            {
-                "role": "user",
-                "content": text,
-            }
-        )
-
-        self._trim_history()
-
-    def _remember_assistant(self, text: str) -> None:
-        self.history.append(
-            {
-                "role": "assistant",
-                "content": text,
-            }
-        )
-
-        self._trim_history()
-
     def ask(self, text: str) -> str:
+        # Guarda lo que dijo el usuario en la memoria compartida.
         self.memory.remember_user(text)
 
         messages = [
             self._system_message(),
-            *self.history.history(),
+            *self.memory.history(),
         ]
 
         start = time.perf_counter()
@@ -132,7 +104,7 @@ class Agent:
         if not response.message.tool_calls:
             answer = response.message.content.strip()
 
-            self._remember_assistant(answer)
+            self.memory.remember_assistant(answer)
 
             return answer
 
@@ -148,7 +120,9 @@ class Agent:
 
             if tool is None:
                 answer = f"I can't use the requested tool: {name}."
-                self._remember_assistant(answer)
+
+                self.memory.remember_assistant(answer)
+
                 return answer
 
             print(
@@ -168,7 +142,7 @@ class Agent:
 
                 answer = "I couldn't complete that request."
 
-                self._remember_assistant(answer)
+                self.memory.remember_assistant(answer)
 
                 return answer
 
