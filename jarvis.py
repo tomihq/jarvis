@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import argparse
-import difflib
 import json
 import os
 import subprocess
@@ -38,6 +37,7 @@ from config import (
     DATA_DIR,
 )
 from agents.agent import Agent
+from agents.intent_router import detect_intent
 from features.session.session_memory import SessionMemory
 from features.audio.tts import speak
 
@@ -75,7 +75,6 @@ def default_config():
         "whisper_model": "base.en", #medium recommended
         "speaker_verification": True,
         "speaker_threshold": 0.45,
-        "fuzzy_threshold": 0.72,
         "user_name": DEFAULT_USER_NAME,
         "tts_enabled": True,
         "tts_voice": DEFAULT_TTS_VOICE,
@@ -127,49 +126,18 @@ def write_temp_wav(audio: np.ndarray) -> str:
 
 
 def command_prompt() -> str:
-    aliases = []
-
-    for spec in COMMANDS.values():
-        aliases.extend(spec["aliases"][:2])
+    actions = [
+        spec["summary"]
+        for spec in COMMANDS.values()
+    ]
 
     return (
         "Jarvis voice assistant. "
-        "Possible system commands include: "
-        + ", ".join(aliases)
-        + ". The user may also ask general questions."
+        "The user may request computer actions such as: "
+        + ", ".join(actions)
+        + ". The user may also have normal conversations "
+        "and ask general questions."
     )
-
-
-def parse_command(text: str, threshold: float):
-    norm = normalize(text)
-    if not norm:
-        return None, 0.0, None
-
-    # Exact/substring matching first.
-    candidates = []
-    for action, spec in COMMANDS.items():
-        for alias in spec["aliases"]:
-            a = normalize(alias)
-            if norm == a:
-                return action, 1.0, alias
-            if a in norm or norm in a:
-                candidates.append((0.94, action, alias))
-
-    if candidates:
-        return max(candidates, key=lambda x: x[0])[1], max(candidates)[0], max(candidates, key=lambda x: x[0])[2]
-
-    # Then tolerate minor STT errors (e.g. unlock -> unluck).
-    best = (0.0, None, None)
-    for action, spec in COMMANDS.items():
-        for alias in spec["aliases"]:
-            score = difflib.SequenceMatcher(None, norm, normalize(alias)).ratio()
-            if score > best[0]:
-                best = (score, action, alias)
-
-    score, action, alias = best
-    if score >= threshold:
-        return action, score, alias
-    return None, score, alias
 
 
 def execute_action(action: str, dry_run: bool):
@@ -373,8 +341,18 @@ def load_verifier(cfg):
     return load_speaker_model()
 
 
-def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, agent: Agent, memory: SessionMemory):
-    audio = record_command_until_silence(cfg["command_seconds"])
+def process_one_command(
+    cfg,
+    whisper,
+    verifier,
+    dry_run: bool,
+    greeted: bool,
+    agent: Agent,
+    memory: SessionMemory,
+):
+    audio = record_command_until_silence(
+        cfg["command_seconds"]
+    )
 
     if not has_minimum_audio(audio):
         print("[reject] No se detectó voz clara.")
@@ -469,19 +447,16 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, ag
             return 0, True
 
         # ─────────────────────────────────────────
-        # Deterministic commands
-        # FAST PATH — no LLM
+        # Semantic command router
+        # FAST PATH — small LLM
         # ─────────────────────────────────────────
 
-        action, score, alias = parse_command(
-            text,
-            cfg["fuzzy_threshold"],
-        )
+        action = detect_intent(text)
 
         if action is not None:
             print(
                 f"[intent] {action} "
-                f"(match={alias!r}, score={score:.2f})"
+                "(semantic router)"
             )
 
             result = execute_action(
@@ -498,33 +473,29 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, ag
                 if COMMANDS[action].get("info_only"):
                     response = capabilities_speech()
                 else:
-                    response = RESPONSES.get(action, "Done.")
-
-                if not dry_run:
-                    speak(
-                        response,
-                        enabled=tts_enabled(cfg, dry_run),
+                    response = RESPONSES.get(
+                        action,
+                        "Done.",
                     )
-
             else:
                 response = TTS_MESSAGES["action_failed"]
 
-                if not dry_run:
-                    speak(
-                        response,
-                        enabled=tts_enabled(cfg, dry_run),
-                    )
+            if not dry_run:
+                speak(
+                    response,
+                    enabled=tts_enabled(cfg, dry_run),
+                )
 
             return result, greeted
 
         # ─────────────────────────────────────────
-        # LLM fallback
-        # SLOW PATH — Ollama
+        # Conversational Agent
+        # SLOW PATH — main LLM
         # ─────────────────────────────────────────
 
         print(
-            "[agent] No deterministic intent found. "
-            f"Best match={alias!r} score={score:.2f}"
+            "[agent] No local action detected. "
+            "Sending to conversational agent."
         )
 
         if dry_run:
@@ -534,9 +505,7 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool, ag
             return 0, greeted
 
         try:
-            response = agent.ask(
-                text,
-            )
+            response = agent.ask(text)
 
         except Exception as exc:
             print(
@@ -652,7 +621,10 @@ def main():
         return 0
     if args.list_actions:
         for name, spec in COMMANDS.items():
-            print(f"{name:12} -> {', '.join(spec['aliases'][:4])}")
+            print(
+                f"{name:12} -> {spec['summary']}"
+            )
+
         return 0
     if args.enroll:
         verifier = load_speaker_model()

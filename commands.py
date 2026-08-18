@@ -1,69 +1,65 @@
 from agents.agent import TOOL_METADATA, TOOLS
 
-
 COMMANDS = {
     "unlock": {
-        "aliases": [
-            "unlock", "unlock computer", "unlock my computer", "unlock the computer",
-            "unluck", "unluck my computer", "unlocked my computer",
-        ],
         "argv": ["loginctl", "unlock-session"],
         "summary": "Unlock the computer",
     },
+
     "lock": {
-        "aliases": ["lock", "lock computer", "lock my computer", "lock the computer"],
         "argv": ["loginctl", "lock-session"],
         "summary": "Lock the computer",
     },
+
     "terminal": {
-        "aliases": ["open terminal", "open the terminal", "launch terminal", "terminal"],
         "argv": ["gnome-terminal"],
         "background": True,
         "summary": "Open the terminal",
     },
+
     "vscode": {
-        "aliases": [
-            "open visual studio code", "open vs code", "open vscode", "launch visual studio code",
-            "visual studio code", "vs code",
-        ],
         "argv": ["code"],
         "background": True,
         "summary": "Open Visual Studio Code",
     },
+
     "firefox": {
-        "aliases": ["open firefox", "launch firefox", "firefox"],
         "argv": ["firefox"],
         "background": True,
         "summary": "Open Firefox",
     },
+
     "volume_up": {
-        "aliases": ["volume up", "turn the volume up", "increase volume", "raise volume"],
-        "argv": ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%+"],
+        "argv": [
+            "wpctl",
+            "set-volume",
+            "@DEFAULT_AUDIO_SINK@",
+            "5%+",
+        ],
         "summary": "Turn the volume up",
     },
+
     "volume_down": {
-        "aliases": ["volume down", "turn the volume down", "decrease volume", "lower volume"],
-        "argv": ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"],
+        "argv": [
+            "wpctl",
+            "set-volume",
+            "@DEFAULT_AUDIO_SINK@",
+            "5%-",
+        ],
         "summary": "Turn the volume down",
     },
+
     "mute": {
-        "aliases": ["mute", "mute audio", "mute the computer", "mute volume"],
-        "argv": ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"],
+        "argv": [
+            "wpctl",
+            "set-mute",
+            "@DEFAULT_AUDIO_SINK@",
+            "toggle",
+        ],
         "summary": "Mute or unmute audio",
     },
+
     "help": {
-        "aliases": [
-            "what can you do",
-            "what do you know",
-            "what can you do jarvis",
-            "what do you know how to do",
-            "help",
-            "help me",
-            "list commands",
-            "show commands",
-            "what are your commands",
-            "what commands do you know",
-        ],
         "info_only": True,
         "summary": "Explain what I can do",
     },
