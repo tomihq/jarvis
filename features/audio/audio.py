@@ -1,9 +1,18 @@
+import json
+
 import numpy as np
 from speechbrain.dataio.audio_io import sf
 
-from config import ENROLL_PHRASES, SAMPLE_RATE, VOICE_SAMPLES_DIR, ensure_dirs
-from jarvis import record_command_until_silence
-from utils import print_enrollment_progress
+from config import (
+    ENROLL_PHRASES,
+    SAMPLE_RATE,
+    VOICE_EMBEDDINGS,
+    VOICE_PROFILE,
+    VOICE_SAMPLES_DIR,
+    ensure_dirs,
+)
+from features.audio.recording import record_command_until_silence
+from utils import calculate_profile_stats, print_enrollment_progress
 
 def extract_embedding(verifier, wav_path: str) -> np.ndarray:
     signal = verifier.load_audio(wav_path)
@@ -90,22 +99,6 @@ def enroll_voice_profile(
         )
 
     build_voice_profile(embeddings)
-
-def calculate_profile_stats(embeddings):
-    matrix = np.stack(embeddings)
-
-    centroid = matrix.mean(axis=0)
-
-    centroid /= np.linalg.norm(centroid)
-
-    similarities = matrix @ centroid
-
-    return {
-        "mean": float(similarities.mean()),
-        "std": float(similarities.std()),
-        "min": float(similarities.min()),
-        "max": float(similarities.max()),
-    }
 
 def build_voice_profile(embeddings):
     matrix = np.stack(embeddings)

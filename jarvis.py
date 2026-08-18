@@ -14,8 +14,9 @@ import sounddevice as sd
 import soundfile as sf
 
 from features.audio.audio import enroll_voice_profile, extract_embedding
-from tools.commands import COMMANDS
 from features.audio.config import load_speaker_model
+from features.audio.recording import record_command_until_silence
+from tools.commands import COMMANDS
 from config import CONFIG_PATH, PIPER_MODEL, RESPONSES, SAMPLE_RATE, VOICE_EMBEDDINGS, VOICE_PROFILE, WAKE_BLOCK_SAMPLES, ensure_dirs, DATA_DIR
 
 try:
@@ -108,108 +109,6 @@ def record_clip(seconds: float) -> np.ndarray:
     )
     sd.wait()
     return np.squeeze(audio)
-
-def record_command_until_silence(
-    max_seconds: float = 6.0,
-    silence_seconds: float = 0.45,
-    energy_threshold: float = 0.012,
-) -> np.ndarray:
-    print("[command] Escuchando...")
-
-    block_seconds = 0.05
-    block_samples = int(SAMPLE_RATE * block_seconds)
-
-    chunks = []
-    speech_started = False
-    silence_time = 0.0
-    total_time = 0.0
-
-    with sd.InputStream(
-        samplerate=SAMPLE_RATE,
-        channels=1,
-        dtype="float32",
-        blocksize=block_samples,
-    ) as stream:
-
-        while total_time < max_seconds:
-            block, overflowed = stream.read(block_samples)
-
-            if overflowed:
-                print("[audio] ⚠ overflow")
-
-            chunk = np.squeeze(block.copy())
-            chunks.append(chunk)
-
-            rms = float(np.sqrt(np.mean(chunk ** 2)))
-
-            if rms >= energy_threshold:
-                speech_started = True
-                silence_time = 0.0
-
-            elif speech_started:
-                silence_time += block_seconds
-
-                if silence_time >= silence_seconds:
-                    print("[command] Fin de voz detectado.")
-                    break
-
-            total_time += block_seconds
-
-    if not chunks:
-        return np.array([], dtype=np.float32)
-
-    return np.concatenate(chunks)
-
-def record_command_until_silence(
-    max_seconds: float = 4.0,
-    silence_seconds: float = 0.45,
-    energy_threshold: float = 0.012,
-) -> np.ndarray:
-    print("[command] Escuchando...")
-
-    block_seconds = 0.05
-    block_samples = int(SAMPLE_RATE * block_seconds)
-
-    chunks = []
-
-    speech_started = False
-    silence_time = 0.0
-    total_time = 0.0
-
-    with sd.InputStream(
-        samplerate=SAMPLE_RATE,
-        channels=1,
-        dtype="float32",
-        blocksize=block_samples,
-    ) as stream:
-
-        while total_time < max_seconds:
-            block, overflowed = stream.read(block_samples)
-
-            chunk = np.squeeze(block.copy())
-            chunks.append(chunk)
-
-            # RMS = energía aproximada del bloque
-            rms = float(np.sqrt(np.mean(chunk ** 2)))
-
-            if rms >= energy_threshold:
-                speech_started = True
-                silence_time = 0.0
-
-            elif speech_started:
-                silence_time += block_seconds
-
-                if silence_time >= silence_seconds:
-                    print("[command] Fin de voz detectado.")
-                    break
-
-            total_time += block_seconds
-
-    if not chunks:
-        return np.array([], dtype=np.float32)
-
-    return np.concatenate(chunks)
-
 
 def write_temp_wav(audio: np.ndarray) -> str:
     f = tempfile.NamedTemporaryFile(prefix="jarvis-", suffix=".wav", delete=False)
