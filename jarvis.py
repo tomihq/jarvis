@@ -14,6 +14,7 @@ import sounddevice as sd
 import soundfile as sf
 
 from tools.commands import COMMANDS
+from settings.config import load_speaker_model
 
 try:
     import openwakeword

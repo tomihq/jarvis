@@ -10,17 +10,27 @@ VOICE_DIR := $(HOME)/.local/share/jarvis-assistant/voice
 VOICE_PROFILE := $(VOICE_DIR)/profile.json
 VOICE_EMBEDDINGS := $(VOICE_DIR)/embeddings.npy
 
-.PHONY: setup install check-setup voice voice-status voice-reset check-voice start stop restart status logs run clean
+.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice start stop restart status logs run clean
 
 
 # ─────────────────────────────────────────────
 # Setup
 # ─────────────────────────────────────────────
 
-setup:
+
+system-deps:
+	@echo "🐧 Instalando dependencias del sistema..."
+	@sudo apt-get update
+	@sudo apt-get install -y \
+		libportaudio2 \
+		portaudio19-dev
+	@echo "✓ Dependencias del sistema instaladas"
+
+
+setup: system-deps
 	@echo "🐍 Creando entorno virtual..."
 	@python3 -m venv .venv
-	@echo "📦 Instalando dependencias..."
+	@echo "📦 Instalando dependencias de Python..."
 	@$(PIP) install --upgrade pip
 	@$(PIP) install -r requirements.txt
 	@touch $(SETUP_MARKER)
@@ -29,7 +39,6 @@ setup:
 	@echo ""
 	@echo "🎙️  Ahora Jarvis necesita conocerte."
 	@echo "   Ejecutá: make voice"
-
 
 check-setup:
 	@if [ ! -f "$(SETUP_MARKER)" ] || [ ! -x "$(PYTHON)" ]; then \
