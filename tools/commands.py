@@ -1,4 +1,5 @@
-from tools.intents import TOOLS
+from agents.agent import TOOLS
+
 
 COMMANDS = {
     "unlock": {

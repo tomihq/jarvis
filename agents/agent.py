@@ -2,6 +2,7 @@ from datetime import datetime
 
 import ollama
 import time
+from tools.registry import weather
 from tools.calendar import get_calendar
 
 
@@ -36,6 +37,7 @@ def calendar_events(start: str, end: str) -> dict:
 
 TOOLS = {
     "calendar_events": calendar_events,
+    "weather": weather
 }
 
 
