@@ -10,6 +10,10 @@ VOICE_DIR := $(HOME)/.local/share/jarvis-assistant/voice
 VOICE_PROFILE := $(VOICE_DIR)/profile.json
 VOICE_EMBEDDINGS := $(VOICE_DIR)/embeddings.npy
 
+NVIDIA_LIBS := $(shell $(PYTHON) -c "import os, nvidia.cublas.lib, nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + ':' + os.path.dirname(nvidia.cudnn.lib.__file__))" 2>/dev/null)
+
+export LD_LIBRARY_PATH := $(NVIDIA_LIBS):$(LD_LIBRARY_PATH)
+
 .PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status start stop restart status logs run clean
 
 
