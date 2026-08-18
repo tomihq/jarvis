@@ -11,3 +11,4 @@ google-auth-oauthlib>=1.1.0
 # Si te falla en Python 3.13, podés comentar esta línea; Jarvis + comandos sigue funcionando.
 speechbrain>=1.0
 ollama
+webrtcvad-wheels>=2.0.14
