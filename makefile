@@ -4,9 +4,13 @@ APP := jarvis.py
 PIDFILE := .jarvis.pid
 LOGFILE := jarvis.log
 
-VOICE_FILE := $(HOME)/.local/share/jarvis-assistant/reference.wav
+SETUP_MARKER := .setup-complete
 
-.PHONY: setup install voice check-voice start stop restart status logs run clean
+VOICE_DIR := $(HOME)/.local/share/jarvis-assistant/voice
+VOICE_PROFILE := $(VOICE_DIR)/profile.json
+VOICE_EMBEDDINGS := $(VOICE_DIR)/embeddings.npy
+
+.PHONY: setup install check-setup voice voice-status voice-reset check-voice start stop restart status logs run clean
 
 
 # ─────────────────────────────────────────────
@@ -19,6 +23,7 @@ setup:
 	@echo "📦 Instalando dependencias..."
 	@$(PIP) install --upgrade pip
 	@$(PIP) install -r requirements.txt
+	@touch $(SETUP_MARKER)
 	@echo ""
 	@echo "✓ Entorno listo"
 	@echo ""
@@ -26,29 +31,39 @@ setup:
 	@echo "   Ejecutá: make voice"
 
 
-install:
+check-setup:
+	@if [ ! -f "$(SETUP_MARKER)" ] || [ ! -x "$(PYTHON)" ]; then \
+		echo ""; \
+		echo "🤖 Jarvis todavía no está instalado."; \
+		echo ""; \
+		echo "   Primero ejecutá:"; \
+		echo ""; \
+		echo "       make setup"; \
+		echo ""; \
+		exit 1; \
+	fi
+
+
+install: check-setup
+	@echo "📦 Instalando dependencias..."
 	@$(PIP) install -r requirements.txt
+	@echo "✓ Dependencias instaladas"
 
 
 # ─────────────────────────────────────────────
 # Voice identity
 # ─────────────────────────────────────────────
 
-voice:
-	@echo "🎙️  Configurando identidad de voz..."
-	@echo ""
+voice: check-setup
+	@echo "🎙️  Iniciando configuración de voz..."
 	@$(PYTHON) $(APP) --enroll
-	@echo ""
-	@echo "✓ Voz configurada."
 
 
-check-voice:
-	@if [ ! -f "$(VOICE_FILE)" ]; then \
+check-voice: check-setup
+	@if [ ! -f "$(VOICE_PROFILE)" ] || [ ! -f "$(VOICE_EMBEDDINGS)" ]; then \
 		echo ""; \
 		echo "🤖 Jarvis: No sé quién sos todavía."; \
-		echo "   Primero necesito aprender tu voz."; \
-		echo ""; \
-		echo "   Ejecutá:"; \
+		echo "   Primero configurá tu voz ejecutando:"; \
 		echo ""; \
 		echo "       make voice"; \
 		echo ""; \
@@ -56,11 +71,28 @@ check-voice:
 	fi
 
 
+voice-status: check-setup
+	@if [ -f "$(VOICE_PROFILE)" ] && [ -f "$(VOICE_EMBEDDINGS)" ]; then \
+		echo "✓ Perfil de voz configurado"; \
+		echo "  $(VOICE_PROFILE)"; \
+	else \
+		echo "○ Perfil de voz no configurado"; \
+		echo "  Ejecutá: make voice"; \
+	fi
+
+
+voice-reset: check-setup
+	@echo "🗑️  Eliminando perfil de voz..."
+	@rm -rf "$(VOICE_DIR)"
+	@echo "✓ Perfil eliminado"
+	@echo "  Ejecutá 'make voice' para volver a configurarlo."
+
+
 # ─────────────────────────────────────────────
 # Jarvis
 # ─────────────────────────────────────────────
 
-start: check-voice
+start: check-setup check-voice
 	@if [ -f $(PIDFILE) ] && kill -0 $$(cat $(PIDFILE)) 2>/dev/null; then \
 		echo "🤖 Jarvis ya está corriendo (PID $$(cat $(PIDFILE)))"; \
 	else \
@@ -78,11 +110,11 @@ start: check-voice
 	fi
 
 
-run: check-voice
+run: check-setup check-voice
 	$(PYTHON) -u $(APP) --loop
 
 
-stop:
+stop: check-setup
 	@if [ -f $(PIDFILE) ]; then \
 		PID=$$(cat $(PIDFILE)); \
 		if kill -0 $$PID 2>/dev/null; then \
@@ -97,12 +129,12 @@ stop:
 	fi
 
 
-restart: stop
+restart: check-setup stop
 	@sleep 1
 	@$(MAKE) start
 
 
-status:
+status: check-setup
 	@if [ -f $(PIDFILE) ] && kill -0 $$(cat $(PIDFILE)) 2>/dev/null; then \
 		echo "✓ Jarvis corriendo (PID $$(cat $(PIDFILE)))"; \
 	else \
@@ -110,12 +142,18 @@ status:
 	fi
 
 
-logs:
+logs: check-setup
 	@touch $(LOGFILE)
 	@tail -f $(LOGFILE)
 
 
+# ─────────────────────────────────────────────
+# Cleanup
+# ─────────────────────────────────────────────
+
 clean:
 	@echo "🧹 Eliminando entorno virtual..."
 	@rm -rf .venv
+	@rm -f $(SETUP_MARKER)
+	@rm -f $(PIDFILE)
 	@echo "✓ Entorno eliminado"
