@@ -69,7 +69,7 @@ def greeting_message(cfg) -> str:
 def default_config():
     return {
         "wake_threshold": 0.50,
-        "command_seconds": 4.0,
+        "command_seconds": 8.0,
         "cooldown_seconds": 1.0,
         "language": "en",
         "whisper_model": "base.en", #medium recommended

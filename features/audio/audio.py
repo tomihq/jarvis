@@ -86,7 +86,7 @@ def enroll_voice_profile(
         while True:
             audio = record_command_until_silence(
                 max_seconds=seconds,
-                silence_seconds=0.7,
+                silence_seconds=1,
             )
 
             if is_usable_speech(audio):
