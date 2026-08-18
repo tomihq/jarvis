@@ -302,6 +302,7 @@ def load_wakeword_model():
 
 
 def wait_for_jarvis(wake_model, threshold: float):
+    speak("Hey, I'm Jarvis. What's up?", enabled=True,)
     print("[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.")
     last_print = 0.0
 
