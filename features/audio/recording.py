@@ -43,19 +43,17 @@ def normalize_audio(
 
 
 def record_command_until_silence(
-    max_seconds: float = 6.0,
-    silence_seconds: float = 0.6,
-    min_speech_seconds: float = 0.6,
-    onset_seconds: float = 0.15,
-    calibrate_seconds: float = 0.4,
-    noise_multiplier: float = 4.0,
-    pre_roll_seconds: float = 0.15,
+    max_seconds: float = 8.0,
+    silence_seconds: float = 1.0,
+    min_speech_seconds: float = 0.4,
+    onset_seconds: float = 0.12,
+    pre_roll_seconds: float = 0.30,
     vad_mode: int = 2,
+    minimum_rms: float = 0.006,
 ) -> np.ndarray:
 
     print("[command] Escuchando...")
 
-    # WebRTC VAD only accepts 10, 20 or 30 ms frames.
     block_seconds = 0.03
     block_samples = int(SAMPLE_RATE * block_seconds)
 
@@ -76,56 +74,16 @@ def record_command_until_silence(
     silence_time = 0.0
     total_time = 0.0
 
+    print(
+        f"[audio] RMS mínimo {minimum_rms:.3f}"
+    )
+
     with sd.InputStream(
         samplerate=SAMPLE_RATE,
         channels=1,
         dtype="float32",
         blocksize=block_samples,
     ) as stream:
-
-        # ─────────────────────────────────────
-        # Ambient noise calibration
-        # ─────────────────────────────────────
-
-        noise_levels = []
-
-        calibration_blocks = max(
-            1,
-            int(calibrate_seconds / block_seconds),
-        )
-
-        for _ in range(calibration_blocks):
-            block, overflowed = stream.read(block_samples)
-
-            if overflowed:
-                print("[audio] ⚠ overflow")
-
-            chunk = np.squeeze(block.copy())
-
-            noise_levels.append(
-                _rms(chunk)
-            )
-
-        noise_floor = (
-            float(np.median(noise_levels))
-            if noise_levels
-            else 0.0
-        )
-
-        threshold = max(
-            noise_floor * noise_multiplier,
-            noise_floor + 0.004,
-            0.006,
-        )
-
-        print(
-            f"[audio] Umbral {threshold:.3f} "
-            f"(ambiente {noise_floor:.3f})"
-        )
-
-        # ─────────────────────────────────────
-        # Recording loop
-        # ─────────────────────────────────────
 
         while total_time < max_seconds:
 
@@ -144,10 +102,16 @@ def record_command_until_silence(
 
             rms = _rms(chunk)
 
-            # Cheap first filter.
-            has_energy = rms >= threshold
+            # ─────────────────────────────────────
+            # Cheap energy gate
+            # ─────────────────────────────────────
 
-            # Expensive/smarter second filter.
+            has_energy = rms >= minimum_rms
+
+            # ─────────────────────────────────────
+            # Voice Activity Detection
+            # ─────────────────────────────────────
+
             speech_frame = False
 
             if has_energy:
@@ -161,9 +125,9 @@ def record_command_until_silence(
                         f"[vad:error] {exc}"
                     )
 
-            # ─────────────────────────────────
-            # Speech
-            # ─────────────────────────────────
+            # ─────────────────────────────────────
+            # Speech frame
+            # ─────────────────────────────────────
 
             if speech_frame:
 
@@ -194,16 +158,15 @@ def record_command_until_silence(
                 if speech_started:
                     speech_time += block_seconds
 
-            # ─────────────────────────────────
-            # No speech
-            # ─────────────────────────────────
+            # ─────────────────────────────────────
+            # Non-speech frame
+            # ─────────────────────────────────────
 
             else:
 
                 onset_time = 0.0
 
                 if speech_started:
-
                     silence_time += block_seconds
 
                     if (

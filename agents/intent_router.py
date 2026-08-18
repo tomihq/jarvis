@@ -78,24 +78,23 @@ def detect_intent(text: str) -> str | None:
     start = time.perf_counter()
 
     response = ollama.chat(
-        model=ROUTER_MODEL,
-        messages=[
-            {
-                "role": "system",
-                "content": ROUTER_PROMPT,
-            },
-            {
-                "role": "user",
-                "content": text,
-            },
-        ],
-        format="json",
-        keep_alive="10m",
-        options={
-            "temperature": 0,
-            "num_predict": 20,
+    model=ROUTER_MODEL,
+    messages=[
+        {
+            "role": "system",
+            "content": ROUTER_PROMPT,
         },
-    )
+        {
+            "role": "user",
+            "content": text,
+        },
+    ],
+    format="json",
+    keep_alive="10m",
+    options={
+        "temperature": 0,
+    },
+)
 
     elapsed = time.perf_counter() - start
 
