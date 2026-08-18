@@ -1,4 +1,4 @@
-from agents.agent import TOOLS
+from agents.agent import TOOL_METADATA, TOOLS
 
 
 COMMANDS = {
@@ -80,9 +80,22 @@ def capabilities_speech() -> str:
         for name, spec in COMMANDS.items()
         if not spec.get("info_only")
     ]
-    tools = [spec["summary"] for spec in TOOLS.values()]
+
+    tools = [
+        spec["summary"]
+        for spec in TOOL_METADATA.values()
+    ]
+
     all_items = actions + tools
-    joined = ", ".join(all_items[:-1]) + f", and {all_items[-1]}"
+
+    if not all_items:
+        return "I don't have any available capabilities."
+
+    if len(all_items) == 1:
+        joined = all_items[0]
+    else:
+        joined = ", ".join(all_items[:-1]) + f", and {all_items[-1]}"
+
     return (
         f"I can {joined.lower()}. "
         "Ask me what I can do anytime, or say goodbye when you're finished."
