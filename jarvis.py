@@ -21,7 +21,20 @@ from features.audio.audio import (
 from features.audio.config import load_speaker_model
 from features.audio.recording import normalize_audio, record_command_until_silence
 from tools.commands import COMMANDS
-from config import CONFIG_PATH, PIPER_MODEL, RESPONSES, SAMPLE_RATE, VOICE_EMBEDDINGS, VOICE_PROFILE, WAKE_BLOCK_SAMPLES, ensure_dirs, DATA_DIR
+from config import (
+    CONFIG_PATH,
+    DEFAULT_USER_NAME,
+    GREETING_PHRASES,
+    RESPONSES,
+    SAMPLE_RATE,
+    TTS_MESSAGES,
+    VOICE_EMBEDDINGS,
+    VOICE_PROFILE,
+    WAKE_BLOCK_SAMPLES,
+    ensure_dirs,
+    DATA_DIR,
+)
+from features.audio.tts import speak
 
 try:
     import openwakeword
@@ -36,35 +49,16 @@ except Exception:
     WhisperModel = None
 
 
-def speak(text: str):
-    """Synthesize natural local speech with Piper and play it through PipeWire/PulseAudio."""
-    if not text:
-        return
-    if not PIPER_MODEL.exists():
-        print(f"[tts] Piper model not found: {PIPER_MODEL}", file=sys.stderr)
-        return
+def tts_enabled(cfg, dry_run: bool) -> bool:
+    return cfg.get("tts_enabled", True) and not dry_run
 
-    wav = tempfile.NamedTemporaryFile(prefix="jarvis-tts-", suffix=".wav", delete=False)
-    wav.close()
-    try:
-        print(f"[jarvis] {text}")
-        proc = subprocess.run(
-            ["piper", "--model", str(PIPER_MODEL), "--output_file", wav.name],
-            input=text,
-            text=True,
-            capture_output=True,
-        )
-        if proc.returncode != 0:
-            print(f"[tts] Piper failed: {proc.stderr.strip()}", file=sys.stderr)
-            return
-        subprocess.run(["pw-play", wav.name], check=False)
-    except FileNotFoundError as exc:
-        print(f"[tts] Missing executable: {exc.filename}", file=sys.stderr)
-    finally:
-        try:
-            os.unlink(wav.name)
-        except OSError:
-            pass
+
+def user_name(cfg) -> str:
+    return cfg.get("user_name") or DEFAULT_USER_NAME
+
+
+def greeting_message(cfg) -> str:
+    return TTS_MESSAGES["greeting"].format(name=user_name(cfg))
 
 
 def default_config():
@@ -77,6 +71,8 @@ def default_config():
         "speaker_verification": False,
         "speaker_threshold": 0.45,
         "fuzzy_threshold": 0.72,
+        "user_name": DEFAULT_USER_NAME,
+        "tts_enabled": True,
     }
 
 
@@ -356,11 +352,11 @@ def load_verifier(cfg):
     return load_speaker_model()
 
 
-def process_one_command(cfg, whisper, verifier, dry_run: bool):
+def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool):
     audio = record_command_until_silence(cfg["command_seconds"])
     if not has_minimum_audio(audio):
         print("[reject] No se detectó voz clara.")
-        return 2
+        return 2, greeted
 
     audio = normalize_audio(audio)
     wav = write_temp_wav(audio)
@@ -370,9 +366,8 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool):
 
         if is_goodbye(text):
             print("[jarvis] Goodbye detected.")
-            if not dry_run:
-                speak("Goodbye.")
-            return "goodbye"
+            speak(TTS_MESSAGES["goodbye"], enabled=tts_enabled(cfg, dry_run))
+            return "goodbye", greeted
 
         if cfg.get("speaker_verification") and verifier is not None:
             profile = json.loads(VOICE_PROFILE.read_text())
@@ -395,18 +390,44 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool):
                 print(
                     "[reject] La voz no coincide suficientemente."
                 )
-                return 3
+                speak(
+                    TTS_MESSAGES["voice_rejected"],
+                    enabled=tts_enabled(cfg, dry_run),
+                )
+                return 3, greeted
+
+        if is_greeting(text):
+            message = (
+                TTS_MESSAGES["follow_up"]
+                if greeted
+                else greeting_message(cfg)
+            )
+            speak(message, enabled=tts_enabled(cfg, dry_run))
+            return 0, True
 
         action, score, alias = parse_command(text, cfg["fuzzy_threshold"])
         if action is None:
             print(f"[reject] No entendí el comando. Mejor match: {alias!r} ({score:.2f})")
-            return 2
+            speak(
+                TTS_MESSAGES["command_unknown"],
+                enabled=tts_enabled(cfg, dry_run),
+            )
+            return 2, greeted
 
         print(f"[intent] {action} (match={alias!r}, score={score:.2f})")
         result = execute_action(action, dry_run)
-        if result == 0 and not dry_run:
-            speak(RESPONSES.get(action, "Done."))
-        return result
+        if not dry_run:
+            if result == 0:
+                speak(
+                    RESPONSES.get(action, "Done."),
+                    enabled=tts_enabled(cfg, dry_run),
+                )
+            else:
+                speak(
+                    TTS_MESSAGES["action_failed"],
+                    enabled=tts_enabled(cfg, dry_run),
+                )
+        return result, greeted
     finally:
         try:
             os.unlink(wav)
@@ -429,14 +450,21 @@ def run(args):
 
         print("[jarvis] ✓ Session active")
 
+        if tts_enabled(cfg, args.dry_run):
+            speak(greeting_message(cfg))
+            greeted = True
+        else:
+            greeted = False
+
         time.sleep(0.15)
 
         while True:
-            result = process_one_command(
+            result, greeted = process_one_command(
                 cfg,
                 whisper,
                 verifier,
                 args.dry_run,
+                greeted,
             )
 
             if result == "goodbye":
@@ -481,6 +509,14 @@ def main():
 
         return 0
     return run(args)
+
+
+def is_greeting(text: str) -> bool:
+    norm = normalize(text)
+    if not norm:
+        return False
+    return any(phrase in norm for phrase in GREETING_PHRASES)
+
 
 def is_goodbye(text: str) -> bool:
     text = text.lower().strip()

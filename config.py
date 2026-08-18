@@ -66,6 +66,8 @@ ENROLL_PHRASES = [
 # TTS responses
 # ─────────────────────────────────────────────
 
+DEFAULT_USER_NAME = "Tom"
+
 RESPONSES = {
     "unlock": "Welcome back.",
     "lock": "Locking the computer.",
@@ -76,6 +78,27 @@ RESPONSES = {
     "volume_down": "Turning the volume down.",
     "mute": "Toggling mute.",
 }
+
+TTS_MESSAGES = {
+    "greeting": "Hey {name}, what's up?",
+    "follow_up": "What can I do for you?",
+    "goodbye": "Goodbye.",
+    "voice_rejected": "I don't recognize your voice.",
+    "command_unknown": "I didn't understand that command.",
+    "action_failed": "Sorry, I couldn't complete that.",
+}
+
+GREETING_PHRASES = [
+    "hello jarvis",
+    "hi jarvis",
+    "hey jarvis",
+    "good morning jarvis",
+    "good afternoon jarvis",
+    "good evening jarvis",
+    "hello",
+    "hi there",
+    "how are you",
+]
 
 def ensure_dirs():
     # ~/.config/jarvis-assistant/
