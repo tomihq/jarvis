@@ -553,10 +553,6 @@ def process_one_command(cfg, whisper, verifier, dry_run: bool, greeted: bool):
 
             return 2, greeted
 
-        print(
-            f"[agent] {response}"
-        )
-
         speak(
             response,
             enabled=tts_enabled(cfg, dry_run),
