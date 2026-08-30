@@ -8,9 +8,7 @@ from features.session.session_memory import SessionMemory
 from tools.registry import weather
 from tools.calendar import get_calendar
 from tools.web_search import web_search
-
-
-MODEL = "qwen3:0.6b"
+from config import MODEL
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
