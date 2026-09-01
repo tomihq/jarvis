@@ -381,21 +381,24 @@ def process_one_command(
         # Speaker verification
         # ─────────────────────────────────────────
 
-        if not verify_current_speaker(
-            cfg,
-            verifier,
-            wav,
-        ):
-            print(
-                "[reject] La voz no coincide suficientemente."
-            )
+        if not session.is_authenticated():
+            if not verify_current_speaker(
+                cfg,
+                verifier,
+                wav,
+            ):
+                print(
+                    "[reject] La voz no coincide suficientemente."
+                )
 
-            speak(
-                TTS_MESSAGES["voice_rejected"],
-                enabled=tts_enabled(cfg, dry_run),
-            )
+                speak(
+                    TTS_MESSAGES["voice_rejected"],
+                    enabled=tts_enabled(cfg, dry_run),
+                )
 
-            return 3, greeted
+                return 3, greeted
+
+            session.authenticate()
 
         # ─────────────────────────────────────────
         # Greetings
