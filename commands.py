@@ -4,29 +4,34 @@ COMMANDS = {
     "unlock": {
         "argv": ["loginctl", "unlock-session"],
         "summary": "Unlock the computer",
+        "dangerous": True
     },
 
     "lock": {
         "argv": ["loginctl", "lock-session"],
         "summary": "Lock the computer",
+        "dangerous": True
     },
 
     "terminal": {
         "argv": ["gnome-terminal"],
         "background": True,
         "summary": "Open the terminal",
+        "dangerous": False
     },
 
     "vscode": {
         "argv": ["code"],
         "background": True,
         "summary": "Open Visual Studio Code",
+        "dangerous": False
     },
 
     "firefox": {
         "argv": ["firefox"],
         "background": True,
         "summary": "Open Firefox",
+        "dangerous": False
     },
 
     "volume_up": {
@@ -37,6 +42,7 @@ COMMANDS = {
             "5%+",
         ],
         "summary": "Turn the volume up",
+        "dangerous": False
     },
 
     "volume_down": {
@@ -47,6 +53,7 @@ COMMANDS = {
             "5%-",
         ],
         "summary": "Turn the volume down",
+        "dangerous": False
     },
 
     "mute": {
@@ -57,11 +64,13 @@ COMMANDS = {
             "toggle",
         ],
         "summary": "Mute or unmute audio",
+        "dangerous": False
     },
 
     "help": {
         "info_only": True,
         "summary": "Explain what I can do",
+        "dangerous": False
     },
 }
 
