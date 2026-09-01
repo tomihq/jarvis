@@ -330,8 +330,8 @@ def load_whisper(cfg):
 
     return WhisperModel(
         cfg["whisper_model"],
-        device="cpu", ##cuda
-        compute_type="int8" ##float16,
+        device="cuda",
+        compute_type="float16" ,
     )
 
 def load_verifier(cfg):
