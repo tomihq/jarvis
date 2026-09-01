@@ -38,8 +38,10 @@ from config import (
 )
 from agents.agent import Agent
 from agents.intent_router import IntentRouter
+from features.audio.speaker import speaker_accept_threshold, verify_speaker_profile
 from features.session.session_memory import SessionMemory
 from features.audio.tts import speak
+from features.session.auth_session import AuthSession
 
 try:
     import openwakeword
@@ -180,63 +182,7 @@ def transcribe(whisper, wav_path: str, language: str) -> str:
     return " ".join(seg.text.strip() for seg in segments).strip()
 
 
-def speaker_accept_threshold(cfg, profile: dict) -> float:
-    profile_threshold = float(profile.get("threshold", 0.65))
-    config_threshold = float(cfg.get("speaker_threshold", 0.45))
-    return min(profile_threshold, config_threshold)
 
-
-def verify_speaker_profile(verifier, wav_path: str, threshold: float):
-    if not VOICE_EMBEDDINGS.exists():
-        raise RuntimeError(
-            "Voice profile doesn't exist."
-        )
-
-    embeddings = np.load(
-        VOICE_EMBEDDINGS
-    )
-
-    try:
-        current = extract_embedding(
-            verifier,
-            wav_path,
-        )
-    except ValueError:
-        return {
-            "accepted": False,
-            "score": 0.0,
-            "mean": 0.0,
-            "max": 0.0,
-            "min": 0.0,
-            "threshold": threshold,
-        }
-
-    scores = embeddings @ current
-
-    mean_score = float(scores.mean())
-    max_score = float(scores.max())
-    min_score = float(scores.min())
-
-    centroid = embeddings.mean(axis=0)
-    centroid /= np.linalg.norm(centroid)
-
-    centroid_score = float(
-        np.dot(
-            centroid,
-            current,
-        )
-    )
-
-    accepted = centroid_score >= threshold
-
-    return {
-        "accepted": accepted,
-        "score": centroid_score,
-        "mean": mean_score,
-        "max": max_score,
-        "min": min_score,
-        "threshold": threshold,
-    }
 
 
 def load_wakeword_model():
@@ -584,6 +530,7 @@ def run(args):
         memory = SessionMemory()
         agent = Agent(cfg, memory)
         router = IntentRouter()
+        session = AuthSession()
 
         if tts_enabled(cfg, args.dry_run):
             message = greeting_message(cfg)
