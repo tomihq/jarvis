@@ -217,13 +217,14 @@ def load_wakeword_model():
 
 
 def wait_for_jarvis(wake_model, threshold: float):
-    speak("Hey, I'm Jarvis. What's up?", enabled=True,)
-    print("[wake] Esperando 'Hey Jarvis' / 'Jarvis'... Ctrl+C para salir.")
-    last_print = 0.0
 
-    def callback(indata, frames, time_info, status):
-        if status:
-            print(f"[audio] {status}", file=sys.stderr)
+    print(
+        "[wake] Esperando "
+        "'Hey Jarvis' / 'Jarvis'... "
+        "Ctrl+C para salir."
+    )
+
+    last_print = 0.0
 
     with sd.InputStream(
         samplerate=SAMPLE_RATE,
@@ -231,11 +232,20 @@ def wait_for_jarvis(wake_model, threshold: float):
         dtype="int16",
         blocksize=WAKE_BLOCK_SAMPLES,
     ) as stream:
+
         while True:
-            audio, overflowed = stream.read(WAKE_BLOCK_SAMPLES)
+            audio, overflowed = stream.read(
+                WAKE_BLOCK_SAMPLES
+            )
+
             if overflowed:
                 pass
-            frame = np.asarray(audio[:, 0], dtype=np.int16)
+
+            frame = np.asarray(
+                audio[:, 0],
+                dtype=np.int16,
+            )
+
             prediction = wake_model.predict(frame)
 
             jarvis_scores = [
@@ -243,25 +253,40 @@ def wait_for_jarvis(wake_model, threshold: float):
                 for name, score in prediction.items()
                 if "jarvis" in str(name).lower()
             ]
+
             if not jarvis_scores:
                 raise RuntimeError(
-                    "openWakeWord no expuso un modelo Jarvis. "
-                    "Probá actualizar openwakeword o usá un modelo custom."
+                    "openWakeWord no expuso "
+                    "un modelo Jarvis."
                 )
 
             score = max(jarvis_scores)
+
             now = time.time()
-            if score >= 0.15 and now - last_print > 0.25:
-                print(f"[wake] jarvis score={score:.3f}")
+
+            if (
+                score >= 0.15
+                and now - last_print > 0.25
+            ):
+                print(
+                    f"[wake] "
+                    f"jarvis score={score:.3f}"
+                )
+
                 last_print = now
 
             if score >= threshold:
-                print(f"[wake] ✓ Jarvis detectado (score={score:.3f})")
-                # Avoid carrying activation state into the next round when supported.
+
+                print(
+                    f"[wake] ✓ Jarvis detectado "
+                    f"(score={score:.3f})"
+                )
+
                 try:
                     wake_model.reset()
                 except Exception:
                     pass
+
                 return score
 
 
@@ -484,14 +509,35 @@ def process_one_command(
         except OSError:
             pass
 
-
 def run(args):
     cfg = load_config()
+
+    # ─────────────────────────────────────────
+    # Application startup
+    # ─────────────────────────────────────────
+
     wake = load_wakeword_model()
     whisper = load_whisper(cfg)
-    verifier = load_verifier(cfg) if cfg.get("speaker_verification") else None
+
+    verifier = (
+        load_verifier(cfg)
+        if cfg.get("speaker_verification")
+        else None
+    )
+
+    # Se carga UNA sola vez.
+    router = IntentRouter()
+
+    print("[jarvis] Ready.")
+    print("[jarvis] Waiting for wake word...")
+
+    # ─────────────────────────────────────────
+    # Main loop
+    # ─────────────────────────────────────────
 
     while True:
+
+        # Esperamos "Hey Jarvis"
         wait_for_jarvis(
             wake,
             cfg["wake_threshold"],
@@ -499,21 +545,30 @@ def run(args):
 
         print("[jarvis] ✓ Session active")
 
+        # ─────────────────────────────────────
+        # New session
+        # ─────────────────────────────────────
+
         memory = SessionMemory()
         agent = Agent(cfg, memory)
-        router = IntentRouter()
         session = AuthSession()
 
         if tts_enabled(cfg, args.dry_run):
             message = greeting_message(cfg)
             speak(message)
+
             greeted = True
         else:
             greeted = False
 
         time.sleep(0.15)
 
+        # ─────────────────────────────────────
+        # Session loop
+        # ─────────────────────────────────────
+
         while True:
+
             result, greeted = process_one_command(
                 cfg,
                 whisper,
@@ -523,21 +578,27 @@ def run(args):
                 agent,
                 memory,
                 router,
-                session
+                session,
             )
 
             if result == "goodbye":
                 print("[jarvis] Sleeping...")
+
                 memory.reset()
+
                 time.sleep(1.0)
+
                 break
 
             time.sleep(0.10)
 
+        # --once termina después de una sesión
         if args.once:
             return 0
 
-        time.sleep(cfg["cooldown_seconds"])
+        time.sleep(
+            cfg["cooldown_seconds"]
+        )
 
 
 def main():
