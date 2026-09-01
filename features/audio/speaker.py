@@ -1,7 +1,9 @@
 
+import json
+import time
 import numpy as np
 
-from config import VOICE_EMBEDDINGS
+from config import VOICE_EMBEDDINGS, VOICE_PROFILE
 from features.audio.audio import extract_embedding
 
 
@@ -63,3 +65,47 @@ def verify_speaker_profile(verifier, wav_path: str, threshold: float):
         "min": min_score,
         "threshold": threshold,
     }
+
+
+def verify_current_speaker(
+    cfg,
+    verifier,
+    wav_path,
+):
+    if not cfg.get("speaker_verification"):
+        return True
+
+    if verifier is None:
+        return True
+
+    profile = json.loads(
+        VOICE_PROFILE.read_text()
+    )
+
+    threshold = speaker_accept_threshold(
+        cfg,
+        profile,
+    )
+
+    start = time.perf_counter()
+
+    result = verify_speaker_profile(
+        verifier,
+        wav_path,
+        threshold,
+    )
+
+    print(
+        f"[timing] speaker="
+        f"{(time.perf_counter() - start) * 1000:.1f}ms"
+    )
+
+    print(
+        "[speaker] "
+        f"score={result['score']:.3f} "
+        f"threshold={result['threshold']:.3f} "
+        f"mean={result['mean']:.3f} "
+        f"range={result['min']:.3f}-{result['max']:.3f}"
+    )
+
+    return result["accepted"]

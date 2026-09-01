@@ -38,7 +38,7 @@ from config import (
 )
 from agents.agent import Agent
 from agents.intent_router import IntentRouter
-from features.audio.speaker import speaker_accept_threshold, verify_speaker_profile
+from features.audio.speaker import speaker_accept_threshold, verify_current_speaker, verify_speaker_profile
 from features.session.session_memory import SessionMemory
 from features.audio.tts import speak
 from features.session.auth_session import AuthSession
@@ -304,7 +304,8 @@ def process_one_command(
     greeted: bool,
     agent: Agent,
     memory: SessionMemory,
-    router: IntentRouter
+    router: IntentRouter,
+    session: AuthSession,
 ):
     audio = record_command_until_silence(
         cfg["command_seconds"]
@@ -355,48 +356,21 @@ def process_one_command(
         # Speaker verification
         # ─────────────────────────────────────────
 
-        if cfg.get("speaker_verification") and verifier is not None:
-            profile = json.loads(
-                VOICE_PROFILE.read_text()
-            )
-
-            accept_threshold = speaker_accept_threshold(
-                cfg,
-                profile,
-            )
-
-            start = time.perf_counter()
-
-            result = verify_speaker_profile(
-                verifier,
-                wav,
-                accept_threshold,
-            )
-
+        if not verify_current_speaker(
+            cfg,
+            verifier,
+            wav,
+        ):
             print(
-                f"[timing] speaker="
-                f"{(time.perf_counter() - start) * 1000:.1f}ms"
+                "[reject] La voz no coincide suficientemente."
             )
 
-            print(
-                "[speaker] "
-                f"score={result['score']:.3f} "
-                f"threshold={result['threshold']:.3f} "
-                f"mean={result['mean']:.3f} "
-                f"range={result['min']:.3f}-{result['max']:.3f}"
+            speak(
+                TTS_MESSAGES["voice_rejected"],
+                enabled=tts_enabled(cfg, dry_run),
             )
 
-            if not result["accepted"]:
-                print(
-                    "[reject] La voz no coincide suficientemente."
-                )
-
-                speak(
-                    TTS_MESSAGES["voice_rejected"],
-                    enabled=tts_enabled(cfg, dry_run),
-                )
-
-                return 3, greeted
+            return 3, greeted
 
         # ─────────────────────────────────────────
         # Greetings
@@ -418,7 +392,7 @@ def process_one_command(
 
         # ─────────────────────────────────────────
         # Semantic command router
-        # FAST PATH — small LLM
+        # FAST PATH
         # ─────────────────────────────────────────
 
         action = router.detect(text)
@@ -460,7 +434,7 @@ def process_one_command(
 
         # ─────────────────────────────────────────
         # Conversational Agent
-        # SLOW PATH — main LLM
+        # SLOW PATH
         # ─────────────────────────────────────────
 
         print(
@@ -478,9 +452,7 @@ def process_one_command(
             response = agent.ask(text)
 
         except Exception as exc:
-            print(
-                f"[agent:error] {exc}"
-            )
+            print(f"[agent:error] {exc}")
 
             speak(
                 "I couldn't process that request.",
@@ -550,7 +522,8 @@ def run(args):
                 greeted,
                 agent,
                 memory,
-                router
+                router,
+                session
             )
 
             if result == "goodbye":
