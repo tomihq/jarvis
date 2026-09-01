@@ -23,3 +23,6 @@ class AuthSession:
 
     def invalidate(self):
         self.last_activity = None
+
+    def is_authenticated(self) -> bool:
+        return self.is_valid()

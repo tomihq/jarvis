@@ -398,7 +398,7 @@ def process_one_command(
 
                 return 3, greeted
 
-            session.authenticate()
+            session.refresh()
 
         # ─────────────────────────────────────────
         # Greetings
