@@ -7,7 +7,7 @@ import ollama
 
 from features.session.session_memory import SessionMemory
 from tools.registry import weather
-from tools.calendar import _get_service
+from tools.calendar import _get_service, _parse_datetime
 from tools.web_search import web_search
 from config import MODEL
 
@@ -19,7 +19,6 @@ SYSTEM_PROMPT = (
     + (PROMPTS_DIR / "personality.txt").read_text(encoding="utf-8")
 )
 
-
 def calendar_events(start: str, end: str) -> dict:
     """
     Get the user's Google Calendar events between two datetimes.
@@ -30,12 +29,8 @@ def calendar_events(start: str, end: str) -> dict:
     """
     service = _get_service()
 
-    time_min = datetime.fromisoformat(
-        start.replace("Z", "+00:00")
-    )
-    time_max = datetime.fromisoformat(
-        end.replace("Z", "+00:00")
-    )
+    time_min = _parse_datetime(start)
+    time_max = _parse_datetime(end)
 
     if time_max <= time_min:
         raise ValueError(
@@ -69,7 +64,6 @@ def calendar_events(start: str, end: str) -> dict:
             for event in events
         ],
     }
-
 
 TOOLS = {
     "calendar_events": calendar_events,
