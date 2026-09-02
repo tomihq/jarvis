@@ -79,20 +79,27 @@ TOOLS = {
 
 
 TOOL_METADATA = {
+
     "weather": {
         "summary": "Check the weather",
         "example": "What's the weather in Buenos Aires?",
     },
+
     "calendar_events": {
-        "summary": "Check your Google Calendar",
-        "example": "What do I have tomorrow?",
+        "summary": "Get Google Calendar events between two datetimes",
+        "example": (
+            "What do I have tomorrow? "
+            "Use start=2026-09-03T00:00:00-03:00 "
+            "and end=2026-09-04T00:00:00-03:00."
+        ),
     },
+
     "web_search": {
         "summary": "Search the internet",
         "example": "What's Emma Stone doing lately?",
     },
-}
 
+}
 
 class Agent:
     def __init__(self, cfg: dict, memory: SessionMemory):
