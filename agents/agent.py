@@ -1,12 +1,13 @@
 from datetime import datetime
 from pathlib import Path
 import time
+from zoneinfo import ZoneInfo
 
 import ollama
 
 from features.session.session_memory import SessionMemory
 from tools.registry import weather
-from tools.calendar import get_calendar
+from tools.calendar import _get_service
 from tools.web_search import web_search
 from config import MODEL
 
@@ -27,8 +28,47 @@ def calendar_events(start: str, end: str) -> dict:
         start: Start datetime in ISO 8601 format.
         end: End datetime in ISO 8601 format.
     """
+    service = _get_service()
 
-    return get_calendar(start, end)
+    time_min = datetime.fromisoformat(
+        start.replace("Z", "+00:00")
+    )
+    time_max = datetime.fromisoformat(
+        end.replace("Z", "+00:00")
+    )
+
+    if time_max <= time_min:
+        raise ValueError(
+            "The 'end' datetime must be after 'start'."
+        )
+
+    result = service.events().list(
+        calendarId="primary",
+        timeMin=time_min.isoformat(),
+        timeMax=time_max.isoformat(),
+        maxResults=50,
+        singleEvents=True,
+        orderBy="startTime",
+    ).execute()
+
+    events = result.get("items", [])
+
+    return {
+        "count": len(events),
+        "events": [
+            {
+                "id": event.get("id"),
+                "summary": event.get("summary"),
+                "description": event.get("description"),
+                "location": event.get("location"),
+                "start": event.get("start"),
+                "end": event.get("end"),
+                "status": event.get("status"),
+                "html_link": event.get("htmlLink"),
+            }
+            for event in events
+        ],
+    }
 
 
 TOOLS = {
