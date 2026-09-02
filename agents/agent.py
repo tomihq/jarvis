@@ -79,21 +79,17 @@ TOOLS = {
 
 
 TOOL_METADATA = {
-
     "weather": {
         "summary": "Check the weather",
         "example": "What's the weather in Buenos Aires?",
     },
-
     "calendar_events": {
-        "summary": "Get Google Calendar events between two datetimes",
-        "example": (
-            "What do I have tomorrow? "
-            "Use start=2026-09-03T00:00:00-03:00 "
-            "and end=2026-09-04T00:00:00-03:00."
-        ),
-    },
-
+    "summary": (
+        "Get Google Calendar events within a specific time range. "
+        "Use ISO 8601 datetimes for start and end."
+    ),
+    "example": "What do I have tomorrow?",
+},
     "web_search": {
         "summary": "Search the internet",
         "example": "What's Emma Stone doing lately?",
