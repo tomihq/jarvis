@@ -223,3 +223,6 @@ Acción
 ```
 
 Esto evita que una transcripción arbitraria termine convirtiéndose directamente en código ejecutado por el sistema.
+
+### Ejecución en start-up
+Buscarlo como `ps aux | grep jarvis`

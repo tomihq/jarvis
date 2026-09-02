@@ -77,7 +77,6 @@ class Agent:
         }
 
     def ask(self, text: str) -> str:
-        # Guarda lo que dijo el usuario en la memoria compartida.
         self.memory.remember_user(text)
 
         messages = [
@@ -92,104 +91,64 @@ class Agent:
             *self.memory.history(),
         ]
 
-        start = time.perf_counter()
+        while True:
+            start = time.perf_counter()
 
-        response = ollama.chat(
-            model=MODEL,
-            messages=messages,
-            tools=list(TOOLS.values()),
-            keep_alive="5m",
-        )
-
-        print(
-            f"[agent:timing] first inference: "
-            f"{time.perf_counter() - start:.2f}s"
-        )
-
-        messages.append(response.message)
-
-        # ─────────────────────────────────────────
-        # No tool required
-        # ─────────────────────────────────────────
-
-        if not response.message.tool_calls:
-            answer = response.message.content.strip()
-
-            self.memory.remember_assistant(answer)
-
-            return answer
-
-        # ─────────────────────────────────────────
-        # Tool calls
-        # ─────────────────────────────────────────
-
-        for call in response.message.tool_calls:
-            name = call.function.name
-            arguments = call.function.arguments
-
-            tool = TOOLS.get(name)
-
-            if tool is None:
-                answer = f"I can't use the requested tool: {name}."
-
-                self.memory.remember_assistant(answer)
-
-                return answer
-
-            print(
-                f"[agent:tool] "
-                f"name={name} "
-                f"args={arguments}"
+            response = ollama.chat(
+                model=MODEL,
+                messages=messages,
+                tools=list(TOOLS.values()),
+                keep_alive="5m",
             )
 
-            try:
-                result = tool(**arguments)
+            print(
+                f"[agent:timing] inference: "
+                f"{time.perf_counter() - start:.2f}s"
+            )
 
-            except Exception as exc:
+            messages.append(response.message)
+
+            # El modelo decidió que terminó
+            if not response.message.tool_calls:
+                answer = response.message.content.strip()
+                self.memory.remember_assistant(answer)
+                return answer
+
+            # Ejecutamos TODAS las tools que pidió esta iteración
+            for call in response.message.tool_calls:
+                name = call.function.name
+                arguments = call.function.arguments
+
+                tool = TOOLS.get(name)
+
+                if tool is None:
+                    messages.append({
+                        "role": "tool",
+                        "tool_name": name,
+                        "content": f"Unknown tool: {name}",
+                    })
+                    continue
+
                 print(
-                    f"[agent:tool:error] "
-                    f"{exc}"
+                    f"[agent:tool] "
+                    f"name={name} "
+                    f"args={arguments}"
                 )
 
-                answer = "I couldn't complete that request."
+                try:
+                    result = tool(**arguments)
 
-                self.memory.remember_assistant(answer)
+                except Exception as exc:
+                    print(f"[agent:tool:error] {exc}")
 
-                return answer
+                    result = {
+                        "error": str(exc)
+                    }
 
-            print(
-                f"[agent:tool-result] "
-                f"{result}"
-            )
+                print(f"[agent:tool-result] {result}")
 
-            messages.append(
-                {
+                messages.append({
                     "role": "tool",
                     "tool_name": name,
                     "content": str(result),
-                }
-            )
-
-        # ─────────────────────────────────────────
-        # Final response after tool execution
-        # ─────────────────────────────────────────
-
-        start = time.perf_counter()
-
-        final = ollama.chat(
-            model=MODEL,
-            messages=messages,
-            tools=list(TOOLS.values()),
-            keep_alive="5m",
-        )
-
-        print(
-            f"[agent:timing] final inference: "
-            f"{time.perf_counter() - start:.2f}s"
-        )
-
-        answer = final.message.content.strip()
-
-        self.memory.remember_assistant(answer)
-
-        return answer
+                })
