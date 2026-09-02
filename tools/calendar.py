@@ -66,25 +66,39 @@ def authenticate() -> None:
     print(f"  Token saved to: {GOOGLE_CALENDAR_TOKEN}")
 
 
+from google.auth.exceptions import RefreshError
+
+
 def _get_service():
     Request, Credentials, _, build = _require_google_libs()
 
     if not GOOGLE_CREDENTIALS.exists():
-        raise FileNotFoundError(NOT_CONFIGURED_MSG)
+        raise RuntimeError(NOT_CONFIGURED_MSG)
 
-    creds = None
-    if GOOGLE_CALENDAR_TOKEN.exists():
-        creds = Credentials.from_authorized_user_file(
-            str(GOOGLE_CALENDAR_TOKEN),
-            GOOGLE_CALENDAR_SCOPES,
-        )
+    if not GOOGLE_CALENDAR_TOKEN.exists():
+        raise RuntimeError(NOT_CONFIGURED_MSG)
 
-    if not creds or not creds.valid:
-        if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
+    creds = Credentials.from_authorized_user_file(
+        str(GOOGLE_CALENDAR_TOKEN),
+        GOOGLE_CALENDAR_SCOPES,
+    )
+
+    if not creds.valid:
+        if creds.expired and creds.refresh_token:
+            try:
+                creds.refresh(Request())
+            except RefreshError as exc:
+                raise RuntimeError(
+                    "Google Calendar authorization was revoked or expired. "
+                    "Run: make calendar-auth"
+                ) from exc
+
             GOOGLE_CALENDAR_TOKEN.write_text(creds.to_json())
         else:
-            raise FileNotFoundError(NOT_CONFIGURED_MSG)
+            raise RuntimeError(
+                "Google Calendar authorization is invalid. "
+                "Run: make calendar-auth"
+            )
 
     return build("calendar", "v3", credentials=creds)
 
