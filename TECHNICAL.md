@@ -1857,3 +1857,7 @@ Esto permite mantener Jarvis:
 - relativamente eficiente;
 - controlado;
 - conversacional.
+
+
+# 41. Tests Execution
+python3 -m tests.[file]
