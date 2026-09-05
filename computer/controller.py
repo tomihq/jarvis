@@ -64,3 +64,9 @@ class DesktopController:
                 return element
 
         return None
+    
+    def scroll(self, amount: int) -> None:
+        self.ui.scroll(amount)
+
+    def hotkey(self, *keys: str) -> None:
+        self.ui.hotkey(*keys)

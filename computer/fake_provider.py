@@ -102,3 +102,10 @@ class FakeUIProvider(UIProvider):
 
     def press(self, key: str) -> None:
         print(f"[FAKE] Pressed: {key}")
+
+    def scroll(self, amount: int) -> None:
+        print(f"[FAKE] Scrolled: {amount}")
+
+
+    def hotkey(self, *keys: str) -> None:
+        print(f"[FAKE] Hotkey: {' + '.join(keys)}")
