@@ -1,5 +1,4 @@
 from abc import ABC, abstractmethod
-
 from .models import UIElement
 
 
@@ -7,16 +6,10 @@ class UIProvider(ABC):
 
     @abstractmethod
     def get_desktop(self) -> UIElement:
-        """
-        Return the root of the desktop UI tree.
-        """
         raise NotImplementedError
 
     @abstractmethod
     def get_active_window(self) -> UIElement | None:
-        """
-        Return the currently focused/active window.
-        """
         raise NotImplementedError
 
     @abstractmethod
@@ -25,16 +18,10 @@ class UIProvider(ABC):
         role: str | None = None,
         name: str | None = None,
     ) -> list[UIElement]:
-        """
-        Find UI elements matching the given criteria.
-        """
         raise NotImplementedError
 
     @abstractmethod
     def click(self, element: UIElement) -> None:
-        """
-        Activate/click a UI element.
-        """
         raise NotImplementedError
 
     @abstractmethod
@@ -43,14 +30,16 @@ class UIProvider(ABC):
         element: UIElement,
         text: str,
     ) -> None:
-        """
-        Type text into a UI element.
-        """
         raise NotImplementedError
 
     @abstractmethod
     def press(self, key: str) -> None:
-        """
-        Press a keyboard key.
-        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def scroll(self, amount: int) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def hotkey(self, *keys: str) -> None:
         raise NotImplementedError
