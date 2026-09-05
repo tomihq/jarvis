@@ -37,7 +37,7 @@ class UIProvider(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def scroll(self, amount: int) -> None:
+    def scroll(self, direction: str, amount: int) -> None:
         raise NotImplementedError
 
     @abstractmethod

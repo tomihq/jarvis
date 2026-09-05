@@ -62,3 +62,24 @@ class ComputerTools:
         self.desktop.press(key)
 
         return f"Pressed '{key}'."
+    
+    def scroll(self, direction: str, amount: int) -> str:
+        """
+        Scroll the current application interface.
+
+        Args:
+            amount: Positive values scroll up, negative values scroll down.
+        """
+        self.desktop.scroll(direction, amount)
+        return f"Scrolled {amount} with Direction: {direction}."        
+
+
+    def hotkey(self, *keys: str) -> str:
+        """
+        Press multiple keyboard keys simultaneously.
+
+        Args:
+            keys: Keys to press together, such as CTRL and C.
+        """
+        self.desktop.hotkey(*keys)
+        return f"Pressed hotkey: {' + '.join(keys)}."

@@ -125,6 +125,25 @@ def computer_press(key: str) -> str:
     """
     return computer_tools.press(key)
 
+def computer_scroll(direction: str, amount: int) -> str:
+    """
+    Scroll the current computer interface.
+
+    Args:
+        amount: Positive values scroll up, negative values scroll down.
+    """
+    return computer_tools.scroll(direction, amount)
+
+
+def computer_hotkey(*keys: str) -> str:
+    """
+    Press multiple keyboard keys simultaneously.
+
+    Args:
+        keys: Keys to press together, such as CTRL and C.
+    """
+    return computer_tools.hotkey(*keys)
+
 TOOLS = {
     "calendar_events": calendar_events,
     "weather": weather,
@@ -133,6 +152,8 @@ TOOLS = {
     "computer_click": computer_click,
     "computer_type": computer_type,
     "computer_press": computer_press,
+    "computer_scroll": computer_scroll,
+    "computer_hotkey": computer_hotkey,
 }
 
 
