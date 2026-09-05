@@ -5,34 +5,65 @@ from .ui_provider import UIProvider
 class FakeUIProvider(UIProvider):
 
     def __init__(self):
-        self.elements = [
-            UIElement(
-                id="spotify-search",
-                role="textbox",
-                name="Search",
-            ),
-            UIElement(
-                id="spotify-play",
-                role="button",
-                name="Play",
-            ),
-        ]
-
-    def get_desktop(self) -> UIElement:
-        return UIElement(
+        self.desktop = UIElement(
             id="desktop",
             role="desktop",
             name="Desktop",
-            children=self.elements,
+            children=[
+                UIElement(
+                    id="spotify-window",
+                    role="window",
+                    name="Spotify",
+                    children=[
+                        UIElement(
+                            id="sidebar",
+                            role="panel",
+                            name="Sidebar",
+                            children=[
+                                UIElement(
+                                    id="home",
+                                    role="button",
+                                    name="Home",
+                                ),
+                                UIElement(
+                                    id="search",
+                                    role="button",
+                                    name="Search",
+                                ),
+                            ],
+                        ),
+                        UIElement(
+                            id="player",
+                            role="panel",
+                            name="Player",
+                            children=[
+                                UIElement(
+                                    id="search-input",
+                                    role="textbox",
+                                    name="Search",
+                                ),
+                                UIElement(
+                                    id="play",
+                                    role="button",
+                                    name="Play",
+                                ),
+                                UIElement(
+                                    id="pause",
+                                    role="button",
+                                    name="Pause",
+                                ),
+                            ],
+                        ),
+                    ],
+                ),
+            ],
         )
 
+    def get_desktop(self) -> UIElement:
+        return self.desktop
+
     def get_active_window(self) -> UIElement | None:
-        return UIElement(
-            id="spotify-window",
-            role="window",
-            name="Spotify",
-            children=self.elements,
-        )
+        return self.desktop.children[0]
 
     def find(
         self,
@@ -40,21 +71,20 @@ class FakeUIProvider(UIProvider):
         name: str | None = None,
     ) -> list[UIElement]:
 
-        result = self.elements
+        result = []
 
-        if role is not None:
-            result = [
-                element
-                for element in result
-                if element.role == role
-            ]
+        def visit(element: UIElement):
+            if (
+                (role is None or element.role == role)
+                and
+                (name is None or element.name == name)
+            ):
+                result.append(element)
 
-        if name is not None:
-            result = [
-                element
-                for element in result
-                if element.name == name
-            ]
+            for child in element.children:
+                visit(child)
+
+        visit(self.desktop)
 
         return result
 
