@@ -178,6 +178,10 @@ def computer_click_visual(prompt: str) -> str:
 
     return f"Clicked '{result.get('description', prompt)}' at ({x}, {y})."
 
+def computer_type_focused(text: str) -> str:
+    desktop.type_focused(text)
+    return f"Typed '{text}' into the currently focused element."
+
 TOOLS = {
     "calendar_events": calendar_events,
     "weather": weather,
@@ -189,6 +193,7 @@ TOOLS = {
     "computer_scroll": computer_scroll,
     "computer_hotkey": computer_hotkey,
      "computer_click_visual": computer_click_visual,
+     "computer_type_focused": computer_type_focused
 }
 
 

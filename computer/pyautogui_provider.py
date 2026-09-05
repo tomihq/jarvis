@@ -1,4 +1,5 @@
 import pyautogui
+import pyperclip
 
 from .ui_provider import UIProvider
 from .models import UIElement
@@ -42,3 +43,7 @@ class PyAutoGUIProvider(UIProvider):
 
     def click_at(self, x: int, y: int) -> None:
         pyautogui.click(x, y)
+
+    def type_focused(self, text: str) -> None:
+        pyperclip.copy(text)
+        pyautogui.hotkey("ctrl", "v")

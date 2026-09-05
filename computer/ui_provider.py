@@ -47,3 +47,7 @@ class UIProvider(ABC):
     @abstractmethod
     def click_at(self, x: int, y: int) -> None:
         raise NotImplementedError
+    
+    @abstractmethod
+    def type_focused(self, text: str) -> None:
+        raise NotImplementedError

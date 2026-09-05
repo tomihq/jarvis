@@ -79,3 +79,6 @@ class DesktopController:
             raise RuntimeError("No vision provider configured.")
 
         return self.vision.locate(prompt)
+    
+    def type_focused(self, text: str) -> None:
+        self.ui.type_focused(text)
