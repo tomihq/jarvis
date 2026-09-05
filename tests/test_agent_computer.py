@@ -14,7 +14,7 @@ agent = Agent(
 )
 
 answer = agent.ask(
-    "Scroll down."
+    "Press CTRL+C"
 )
 
 print("\nJARVIS:")

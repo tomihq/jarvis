@@ -135,14 +135,20 @@ def computer_scroll(direction: str, amount: int) -> str:
     return computer_tools.scroll(direction, amount)
 
 
-def computer_hotkey(*keys: str) -> str:
+def computer_hotkey(keys: str) -> str:
     """
     Press multiple keyboard keys simultaneously.
 
     Args:
-        keys: Keys to press together, such as CTRL and C.
+        keys: Keys to press together, such as "CTRL+C".
     """
-    return computer_tools.hotkey(*keys)
+    key_list = [
+        key.strip()
+        for key in keys.replace("+", " ").split()
+        if key.strip()
+    ]
+
+    return computer_tools.hotkey(*key_list)
 
 TOOLS = {
     "calendar_events": calendar_events,
