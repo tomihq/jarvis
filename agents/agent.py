@@ -2,7 +2,8 @@ from datetime import datetime
 from pathlib import Path
 import time
 from zoneinfo import ZoneInfo
-
+from computer import DesktopController, FakeUIProvider
+from computer.tools import ComputerTools
 import ollama
 
 from features.session.session_memory import SessionMemory
@@ -18,6 +19,14 @@ SYSTEM_PROMPT = (
     + "\n\n"
     + (PROMPTS_DIR / "personality.txt").read_text(encoding="utf-8")
 )
+
+ui_provider = FakeUIProvider()
+
+desktop = DesktopController(
+    ui_provider=ui_provider,
+)
+
+computer_tools = ComputerTools(desktop)
 
 def calendar_events(start: str, end: str) -> dict:
     """
@@ -63,12 +72,16 @@ def calendar_events(start: str, end: str) -> dict:
             }
             for event in events
         ],
-    }
+    } 
 
 TOOLS = {
     "calendar_events": calendar_events,
     "weather": weather,
-    "web_search": web_search
+    "web_search": web_search,
+    "computer_find": computer_tools.find,
+    "computer_click": computer_tools.click,
+    "computer_type": computer_tools.type,
+    "computer_press": computer_tools.press,
 }
 
 
@@ -88,6 +101,25 @@ TOOL_METADATA = {
         "summary": "Search the internet",
         "example": "What's Emma Stone doing lately?",
     },
+    "computer_find": {
+    "summary": "Find an element in the current desktop interface.",
+    "example": "Find the Spotify search box.",
+},
+
+"computer_click": {
+    "summary": "Click a desktop UI element by its ID.",
+    "example": "Click the Spotify Play button.",
+},
+
+"computer_type": {
+    "summary": "Type text into a desktop UI element by its ID.",
+    "example": "Type 'Daft Punk' into the Spotify search box.",
+},
+
+"computer_press": {
+    "summary": "Press a keyboard key.",
+    "example": "Press Enter.",
+},
 
 }
 
