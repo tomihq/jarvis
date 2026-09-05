@@ -3,10 +3,9 @@ from computer.ollama_vision import OllamaVisionProvider
 
 vision = OllamaVisionProvider()
 
-result = vision.inspect_screen(
-    "Describe what is currently visible on the screen. "
-    "Mention the main application and important UI elements."
+result = vision.locate(
+    "Find the VS Code Explorer panel on the left side of the screen. "
+    "Return the coordinates of its center."
 )
-
 print("\nVISION:")
 print(result)
