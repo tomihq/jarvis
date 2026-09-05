@@ -14,7 +14,7 @@ agent = Agent(
 )
 
 answer = agent.ask(
-    "Search for Daft Punk in Spotify."
+    "Use the computer to search for Daft Punk in Spotify."
 )
 
 print("\nJARVIS:")

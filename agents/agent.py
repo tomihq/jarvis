@@ -176,36 +176,43 @@ class Agent:
         self.memory = memory
 
     def _system_message(self) -> dict:
-        now = datetime.now().astimezone()
-
         return {
-            "role": "system",
-            "content": (
-                SYSTEM_PROMPT
-                + f"\nCurrent datetime: {now.isoformat()}"
-                + f"\nTimezone: "
-                + f"{self.cfg.get('calendar_timezone', 'America/Argentina/Buenos_Aires')}"
-                + f"\nHome city: "
-                + f"{self.cfg.get('home_city', 'Buenos Aires')}"
-                + f"\nHome country: "
-                + f"{self.cfg.get('home_country', 'Argentina')}"
-            ),
-        }
+                "role": "system",
+                "content": """
+        You are Jarvis.
+
+        You have access to computer tools.
+
+        When the user asks you to interact with an application or the desktop,
+        you MUST use the computer tools.
+
+        Available computer tools:
+        - computer_find
+        - computer_click
+        - computer_type
+        - computer_press
+
+        If the user asks you to interact with Spotify:
+        1. Use computer_find first.
+        2. Use the returned element ID.
+        3. Continue using the tools until the task is complete.
+
+        Never claim that you cannot access the computer.
+        """
+            }
+
+        
 
     def ask(self, text: str) -> str:
         self.memory.remember_user(text)
 
         messages = [
-            {
-                "role": "system",
-                "content": (
-                    self._system_message()["content"]
-                    + "\n\n"
-                    + self.memory.events_context()
-                ),
-            },
-            *self.memory.history(),
-        ]
+        self._system_message(),
+        {
+            "role": "user",
+            "content": text,
+        },
+    ]
 
         while True:
             start = time.perf_counter()
@@ -223,7 +230,6 @@ class Agent:
             )
 
             messages.append(response.message)
-            print(text)
 
             # El modelo decidió que terminó
             if not response.message.tool_calls:
