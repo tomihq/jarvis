@@ -2,23 +2,17 @@ from datetime import datetime
 from pathlib import Path
 import time
 from zoneinfo import ZoneInfo
-from computer import DesktopController, FakeUIProvider
-from computer.tools import ComputerTools
+
 import ollama
 
+from computer.controller import DesktopController
+from computer.fake_provider import FakeUIProvider
+from computer.tools import ComputerTools
 from features.session.session_memory import SessionMemory
 from tools.registry import weather
 from tools.calendar import _get_service, _parse_datetime
 from tools.web_search import web_search
 from config import MODEL
-
-PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
-
-SYSTEM_PROMPT = (
-    (PROMPTS_DIR / "system.txt").read_text(encoding="utf-8")
-    + "\n\n"
-    + (PROMPTS_DIR / "personality.txt").read_text(encoding="utf-8")
-)
 
 ui_provider = FakeUIProvider()
 
@@ -27,6 +21,14 @@ desktop = DesktopController(
 )
 
 computer_tools = ComputerTools(desktop)
+
+PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+
+SYSTEM_PROMPT = (
+    (PROMPTS_DIR / "system.txt").read_text(encoding="utf-8")
+    + "\n\n"
+    + (PROMPTS_DIR / "personality.txt").read_text(encoding="utf-8")
+)
 
 def calendar_events(start: str, end: str) -> dict:
     """
@@ -72,16 +74,61 @@ def calendar_events(start: str, end: str) -> dict:
             }
             for event in events
         ],
-    } 
+    }
+
+def computer_find(
+    role: str | None = None,
+    name: str | None = None,
+) -> list[dict]:
+    """
+    Find UI elements in the current desktop interface.
+
+    Args:
+        role: Optional UI role, such as "button", "textbox",
+              "window", or "panel".
+        name: Optional visible name of the element.
+    """
+    return computer_tools.find(role=role, name=name)
+
+
+def computer_click(element_id: str) -> str:
+    """
+    Click a UI element by its ID.
+
+    Args:
+        element_id: ID returned by computer_find.
+    """
+    return computer_tools.click(element_id)
+
+
+def computer_type(element_id: str, text: str) -> str:
+    """
+    Type text into a UI element by its ID.
+
+    Args:
+        element_id: ID returned by computer_find.
+        text: Text to type.
+    """
+    return computer_tools.type(element_id, text)
+
+
+def computer_press(key: str) -> str:
+    """
+    Press a keyboard key.
+
+    Args:
+        key: Key to press, such as ENTER, ESC, TAB, or SPACE.
+    """
+    return computer_tools.press(key)
 
 TOOLS = {
     "calendar_events": calendar_events,
     "weather": weather,
     "web_search": web_search,
-    "computer_find": computer_tools.find,
-    "computer_click": computer_tools.click,
-    "computer_type": computer_tools.type,
-    "computer_press": computer_tools.press,
+    "computer_find": computer_find,
+    "computer_click": computer_click,
+    "computer_type": computer_type,
+    "computer_press": computer_press,
 }
 
 
@@ -176,6 +223,7 @@ class Agent:
             )
 
             messages.append(response.message)
+            print(text)
 
             # El modelo decidió que terminó
             if not response.message.tool_calls:
