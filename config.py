@@ -119,6 +119,9 @@ RESPONSES = {
     "help": "Here's what I can do.",
 }
 
+SCREEN_WIDTH = 1920
+SCREEN_HEIGHT = 1080
+
 TTS_MESSAGES = {
     "greeting": "Hey {name}, what's up?",
     "follow_up": "What can I do for you?",
