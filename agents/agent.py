@@ -24,15 +24,15 @@ computer_tools = ComputerTools(desktop)
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
-"""SYSTEM_PROMPT = (
+SYSTEM_PROMPT = (
     (PROMPTS_DIR / "system.txt").read_text(encoding="utf-8")
     + "\n\n"
     + (PROMPTS_DIR / "personality.txt").read_text(encoding="utf-8")
-)"""
-
-SYSTEM_PROMPT = (
-    (PROMPTS_DIR / "system.txt").read_text(encoding="utf-8")
 )
+
+"""SYSTEM_PROMPT = (
+    (PROMPTS_DIR / "system.txt").read_text(encoding="utf-8")
+)"""
 
 def calendar_events(start: str, end: str) -> dict:
     """
