@@ -87,16 +87,21 @@ def calendar_events(start: str, end: str) -> dict:
 def computer_find(
     role: str | None = None,
     name: str | None = None,
-) -> list[dict]:
-    """
-    Find UI elements in the current desktop interface.
+) -> dict:
 
-    Args:
-        role: Optional UI role, such as "button", "textbox",
-              "window", or "panel".
-        name: Optional visible name of the element.
-    """
-    return computer_tools.find(role=role, name=name)
+    elements = desktop.find(role=role, name=name)
+
+    if not elements:
+        return {
+            "found": False,
+            "elements": [],
+            "next_action": "Use computer_locate for visual search.",
+        }
+
+    return {
+        "found": True,
+        "elements": [element.to_dict() for element in elements],
+    }
 
 
 def computer_click(element_id: str) -> str:
@@ -178,9 +183,7 @@ TOOLS = {
     "weather": weather,
     "web_search": web_search,
     "computer_find": computer_find,
-    "computer_locate": computer_locate,
     "computer_click": computer_click,
-    "computer_click_at": computer_click_at,
     "computer_type": computer_type,
     "computer_press": computer_press,
     "computer_scroll": computer_scroll,
