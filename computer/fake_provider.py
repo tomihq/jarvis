@@ -109,3 +109,6 @@ class FakeUIProvider(UIProvider):
 
     def hotkey(self, *keys: str) -> None:
         print(f"[FAKE] Hotkey: {' + '.join(keys)}")
+
+    def click_at(self, x: int, y: int) -> None:
+        print(f"[FAKE] Clicked at ({x}, {y})")

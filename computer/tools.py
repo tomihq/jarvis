@@ -83,3 +83,7 @@ class ComputerTools:
         """
         self.desktop.hotkey(*keys)
         return f"Pressed hotkey: {' + '.join(keys)}."
+
+    def click_at(self, x: int, y: int) -> str:
+        self.desktop.click_at(x, y)
+        return f"Clicked at ({x}, {y})."

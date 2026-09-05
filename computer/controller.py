@@ -70,3 +70,6 @@ class DesktopController:
 
     def hotkey(self, *keys: str) -> None:
         self.ui.hotkey(*keys)
+
+    def click_at(self, x: int, y: int) -> None:
+        self.ui.click_at(x, y)

@@ -43,3 +43,7 @@ class UIProvider(ABC):
     @abstractmethod
     def hotkey(self, *keys: str) -> None:
         raise NotImplementedError
+    
+    @abstractmethod
+    def click_at(self, x: int, y: int) -> None:
+        raise NotImplementedError
