@@ -160,6 +160,19 @@ def computer_locate(prompt: str) -> dict:
 def computer_click_at(x: int, y: int) -> str:
     return computer_tools.click_at(x, y)
 
+def computer_click_visual(prompt: str) -> str:
+    result = desktop.locate(prompt)
+
+    if not result.get("found"):
+        return f"Could not find '{prompt}'."
+
+    x = result["x"]
+    y = result["y"]
+
+    desktop.click_at(x, y)
+
+    return f"Clicked '{result.get('description', prompt)}' at ({x}, {y})."
+
 TOOLS = {
     "calendar_events": calendar_events,
     "weather": weather,
@@ -172,6 +185,7 @@ TOOLS = {
     "computer_press": computer_press,
     "computer_scroll": computer_scroll,
     "computer_hotkey": computer_hotkey,
+     "computer_click_visual": computer_click_visual,
 }
 
 
