@@ -7,6 +7,8 @@ import ollama
 
 from computer.controller import DesktopController
 from computer.fake_provider import FakeUIProvider
+from computer.ollama_vision import OllamaVisionProvider
+from computer.pyautogui_provider import PyAutoGUIProvider
 from computer.tools import ComputerTools
 from features.session.session_memory import SessionMemory
 from tools.registry import weather
@@ -14,10 +16,12 @@ from tools.calendar import _get_service, _parse_datetime
 from tools.web_search import web_search
 from config import MODEL
 
-ui_provider = FakeUIProvider()
+ui_provider = PyAutoGUIProvider()
+vision_provider = OllamaVisionProvider()
 
 desktop = DesktopController(
     ui_provider=ui_provider,
+    vision_provider=vision_provider,
 )
 
 computer_tools = ComputerTools(desktop)
@@ -150,12 +154,20 @@ def computer_hotkey(keys: str) -> str:
 
     return computer_tools.hotkey(*key_list)
 
+def computer_locate(prompt: str) -> dict:
+    return desktop.locate(prompt)
+
+def computer_click_at(x: int, y: int) -> str:
+    return computer_tools.click_at(x, y)
+
 TOOLS = {
     "calendar_events": calendar_events,
     "weather": weather,
     "web_search": web_search,
     "computer_find": computer_find,
+    "computer_locate": computer_locate,
     "computer_click": computer_click,
+    "computer_click_at": computer_click_at,
     "computer_type": computer_type,
     "computer_press": computer_press,
     "computer_scroll": computer_scroll,

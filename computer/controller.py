@@ -73,3 +73,9 @@ class DesktopController:
 
     def click_at(self, x: int, y: int) -> None:
         self.ui.click_at(x, y)
+
+    def locate(self, prompt: str) -> dict:
+        if self.vision is None:
+            raise RuntimeError("No vision provider configured.")
+
+        return self.vision.locate(prompt)
