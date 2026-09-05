@@ -55,3 +55,12 @@ class DesktopController:
             )
 
         return self.vision.inspect_screen(prompt)
+
+    def find_by_id(self, element_id: str) -> UIElement | None:
+        elements = self.ui.find()
+
+        for element in elements:
+            if element.id == element_id:
+                return element
+
+        return None
