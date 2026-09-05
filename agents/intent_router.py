@@ -41,14 +41,6 @@ INTENT_EXAMPLES = {
         "open the command line",
     ],
 
-    "vscode": [
-        "open visual studio code",
-        "open vscode",
-        "launch visual studio code",
-        "start vscode",
-        "open my code editor",
-    ],
-
     "firefox": [
         "open firefox",
         "launch firefox",

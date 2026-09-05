@@ -40,12 +40,17 @@ class OllamaVisionProvider(VisionProvider):
                 {
                     "role": "user",
                     "content": (
-                        prompt
+                        "Analyze the ENTIRE screenshot.\n"
+                        "Search the whole image, including all edges and corners.\n"
+                        "Do not assume that a small UI element is absent.\n\n"
+                        + prompt
                         + "\n\n"
-                        + "Return ONLY valid JSON in this exact format:"
-                        + '\n{"found": true, "x": 0, "y": 0, "description": ""}'
-                        + "\nIf the element cannot be found, return:"
-                        + '\n{"found": false, "x": 0, "y": 0, "description": ""}'
+                        "The coordinates must refer to the ORIGINAL screenshot "
+                        "(1920x1080), not to a resized or cropped image.\n"
+                        "Return ONLY valid JSON in this exact format:\n"
+                        '{"found": true, "x": 0, "y": 0, "description": ""}\n'
+                        'If the element cannot be found, return:\n'
+                        '{"found": false, "x": 0, "y": 0, "description": ""}'
                     ),
                     "images": [image_path],
                 }

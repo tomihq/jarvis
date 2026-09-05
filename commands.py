@@ -20,13 +20,6 @@ COMMANDS = {
         "dangerous": False
     },
 
-    "vscode": {
-        "argv": ["code"],
-        "background": True,
-        "summary": "Open Visual Studio Code",
-        "dangerous": False
-    },
-
     "firefox": {
         "argv": ["firefox"],
         "background": True,

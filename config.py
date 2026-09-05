@@ -112,7 +112,6 @@ RESPONSES = {
     "unlock": "Welcome back.",
     "lock": "Locking the computer.",
     "terminal": "Opening the terminal.",
-    "vscode": "Opening Visual Studio Code.",
     "firefox": "Opening Firefox.",
     "volume_up": "Turning the volume up.",
     "volume_down": "Turning the volume down.",
