@@ -14,7 +14,9 @@ NVIDIA_LIBS := $(shell $(PYTHON) -c "import os, nvidia.cublas.lib, nvidia.cudnn.
 
 export LD_LIBRARY_PATH := $(NVIDIA_LIBS):$(LD_LIBRARY_PATH)
 
-.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status start stop restart status logs run clean
+UI_URL := http://127.0.0.1:8765
+
+.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status start stop restart status logs run ui clean
 
 
 # ─────────────────────────────────────────────
@@ -143,6 +145,7 @@ start: check-setup check-voice
 		sleep 1; \
 		if kill -0 $$(cat $(PIDFILE)) 2>/dev/null; then \
 			echo "✓ Jarvis iniciado (PID $$(cat $(PIDFILE)))"; \
+			echo "  UI: $(UI_URL)  →  make ui"; \
 		else \
 			echo "✗ Jarvis falló al iniciar. Mirá: make logs"; \
 			rm -f $(PIDFILE); \
@@ -153,6 +156,24 @@ start: check-setup check-voice
 
 run: check-setup check-voice
 	$(PYTHON) -u $(APP) --loop
+
+
+ui:
+	@echo "🪟 Abriendo interfaz Jarvis ($(UI_URL))..."
+	@echo "   Requiere Jarvis corriendo (make start / make run)."
+	@if command -v google-chrome >/dev/null 2>&1; then \
+		google-chrome --app=$(UI_URL) >/dev/null 2>&1 & \
+	elif command -v chromium-browser >/dev/null 2>&1; then \
+		chromium-browser --app=$(UI_URL) >/dev/null 2>&1 & \
+	elif command -v chromium >/dev/null 2>&1; then \
+		chromium --app=$(UI_URL) >/dev/null 2>&1 & \
+	elif command -v xdg-open >/dev/null 2>&1; then \
+		xdg-open $(UI_URL) >/dev/null 2>&1 & \
+	else \
+		echo "No encontré un browser. Abrí manualmente: $(UI_URL)"; \
+		exit 1; \
+	fi
+
 
 
 stop: check-setup

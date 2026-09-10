@@ -141,15 +141,18 @@ def speak(text: str, enabled: bool = True) -> bool:
     text = sanitize_for_tts(text)
 
     if not text:
-        return
+        return False
 
     voice = _load_voice()
     if voice is None:
         print(f"[tts] (sin voz) {text}")
         return False
 
+    from features.ui.events import bus
+
     wav = tempfile.NamedTemporaryFile(prefix="jarvis-tts-", suffix=".wav", delete=False)
     wav.close()
+    bus.begin_speak()
     try:
         print(f"[jarvis] {text}")
         with wave.open(wav.name, "wb") as wf:
@@ -163,6 +166,7 @@ def speak(text: str, enabled: bool = True) -> bool:
         print(f"[tts] Error: {exc}", file=sys.stderr)
         return False
     finally:
+        bus.end_speak()
         try:
             Path(wav.name).unlink(missing_ok=True)
         except OSError:

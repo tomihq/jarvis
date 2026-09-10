@@ -26,3 +26,6 @@ webrtcvad-wheels>=2.0.14
 ddgs
 
 sentence-transformers>=3.0
+
+# Local voice UI (HTTP + WebSocket).
+websockets>=14.0

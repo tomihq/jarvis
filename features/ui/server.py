@@ -1,0 +1,212 @@
+"""Local HTTP + WebSocket server for the Jarvis UI."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+from pathlib import Path
+
+from features.ui.events import bus
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8765
+
+_MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+}
+
+
+class UiServer:
+    def __init__(
+        self,
+        host: str = DEFAULT_HOST,
+        port: int = DEFAULT_PORT,
+    ) -> None:
+        self.host = host
+        self.port = port
+        self._thread: threading.Thread | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._server = None
+        self._clients: set = set()
+        self._clients_lock = threading.Lock()
+        self._unsubscribe = None
+        self._ready = threading.Event()
+
+    @property
+    def url(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+
+        self._unsubscribe = bus.subscribe(self._on_bus_event)
+        self._thread = threading.Thread(
+            target=self._run_thread,
+            name="jarvis-ui-server",
+            daemon=True,
+        )
+        self._thread.start()
+        if not self._ready.wait(timeout=5.0):
+            print("[ui] WebSocket server failed to start in time.")
+
+    def stop(self) -> None:
+        if self._unsubscribe is not None:
+            self._unsubscribe()
+            self._unsubscribe = None
+
+        loop = self._loop
+        if loop is not None and loop.is_running():
+            fut = asyncio.run_coroutine_threadsafe(self._shutdown(), loop)
+            try:
+                fut.result(timeout=3.0)
+            except Exception:
+                pass
+            loop.call_soon_threadsafe(loop.stop)
+
+        if self._thread is not None:
+            self._thread.join(timeout=3.0)
+            self._thread = None
+
+    def _on_bus_event(self, event: dict) -> None:
+        loop = self._loop
+        if loop is None or not loop.is_running():
+            return
+        asyncio.run_coroutine_threadsafe(
+            self._broadcast(event),
+            loop,
+        )
+
+    def _run_thread(self) -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        self._loop = loop
+        try:
+            loop.run_until_complete(self._serve())
+            self._ready.set()
+            loop.run_forever()
+        except Exception as exc:
+            print(f"[ui] Server error: {exc}")
+            self._ready.set()
+        finally:
+            try:
+                pending = asyncio.all_tasks(loop)
+                for task in pending:
+                    task.cancel()
+                if pending:
+                    loop.run_until_complete(
+                        asyncio.gather(*pending, return_exceptions=True)
+                    )
+            except Exception:
+                pass
+            loop.close()
+            if self._loop is loop:
+                self._loop = None
+
+    async def _serve(self) -> None:
+        from websockets.asyncio.server import serve
+
+        self._server = await serve(
+            self._ws_handler,
+            self.host,
+            self.port,
+            process_request=self._process_request,
+        )
+        print(f"[ui] Interface at {self.url}")
+
+    async def _shutdown(self) -> None:
+        with self._clients_lock:
+            clients = list(self._clients)
+            self._clients.clear()
+
+        for ws in clients:
+            try:
+                await ws.close()
+            except Exception:
+                pass
+
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+            self._server = None
+
+    async def _process_request(self, connection, request):
+        path = request.path.split("?", 1)[0]
+        if path == "/ws":
+            return None
+
+        if path == "/":
+            path = "/index.html"
+
+        file_path = (STATIC_DIR / path.lstrip("/")).resolve()
+        if not str(file_path).startswith(str(STATIC_DIR.resolve())):
+            return connection.respond(403, "Forbidden\n")
+
+        if not file_path.is_file():
+            return connection.respond(404, "Not Found\n")
+
+        body = file_path.read_bytes()
+        content_type = _MIME.get(file_path.suffix, "application/octet-stream")
+
+        from websockets.http11 import Response
+        from websockets.datastructures import Headers
+
+        return Response(
+            200,
+            "OK",
+            Headers(
+                [
+                    ("Content-Type", content_type),
+                    ("Content-Length", str(len(body))),
+                    ("Cache-Control", "no-cache"),
+                ]
+            ),
+            body,
+        )
+
+    async def _ws_handler(self, websocket) -> None:
+        path = getattr(websocket, "request", None)
+        request_path = getattr(path, "path", "/ws") if path else "/ws"
+        if request_path.split("?", 1)[0] not in ("/ws", "/"):
+            await websocket.close(1008, "Expected /ws")
+            return
+
+        with self._clients_lock:
+            self._clients.add(websocket)
+
+        try:
+            for event in bus.snapshot():
+                await websocket.send(json.dumps(event))
+
+            async for _ in websocket:
+                # MVP: UI is display-only; ignore inbound messages.
+                pass
+        except Exception:
+            pass
+        finally:
+            with self._clients_lock:
+                self._clients.discard(websocket)
+
+    async def _broadcast(self, event: dict) -> None:
+        payload = json.dumps(event)
+        with self._clients_lock:
+            clients = list(self._clients)
+
+        stale = []
+        for ws in clients:
+            try:
+                await ws.send(payload)
+            except Exception:
+                stale.append(ws)
+
+        if stale:
+            with self._clients_lock:
+                for ws in stale:
+                    self._clients.discard(ws)

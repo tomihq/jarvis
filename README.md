@@ -130,6 +130,19 @@ make status
 make logs
 ```
 
+## Interfaz visual
+
+Con Jarvis corriendo, la UI web local queda en `http://127.0.0.1:8765` (WebSocket en `/ws`).
+
+```bash
+make start
+make ui
+```
+
+Muestra un orbe con estados **Waiting / Listening / Thinking / Speaking** (estilo GPT Voice). Tocá el orbe para expandir el historial de la conversación. El micrófono sigue siendo el del demonio: la UI solo visualiza; no captura audio ni envía comandos.
+
+Para mantenerla siempre visible, usá la opción “always on top” de tu window manager.
+
 ## Wake Word
 
 Jarvis utiliza **openWakeWord 0.4.0** para detectar:

@@ -42,6 +42,8 @@ from features.audio.speaker import speaker_accept_threshold, verify_current_spea
 from features.session.session_memory import SessionMemory
 from features.audio.tts import speak
 from features.session.auth_session import AuthSession
+from features.ui.events import bus
+from features.ui.server import UiServer
 
 try:
     import openwakeword
@@ -332,12 +334,14 @@ def process_one_command(
     router: IntentRouter,
     session: AuthSession,
 ):
+    bus.set_state("listening")
     audio = record_command_until_silence(
         cfg["command_seconds"]
     )
 
     if not has_minimum_audio(audio):
         print("[reject] No se detectó voz clara.")
+        bus.set_state("listening")
         return 2, greeted
 
     audio = normalize_audio(audio)
@@ -348,6 +352,7 @@ def process_one_command(
         # Speech-to-text
         # ─────────────────────────────────────────
 
+        bus.set_state("thinking")
         start = time.perf_counter()
 
         text = transcribe(
@@ -362,6 +367,8 @@ def process_one_command(
         )
 
         print(f"[Tom] '{text}'")
+        if text:
+            bus.add_transcript("user", text)
 
         # ─────────────────────────────────────────
         # Session control
@@ -370,8 +377,10 @@ def process_one_command(
         if is_goodbye(text):
             print("[jarvis] Goodbye detected.")
 
+            goodbye = TTS_MESSAGES["goodbye"]
+            bus.add_transcript("assistant", goodbye)
             speak(
-                TTS_MESSAGES["goodbye"],
+                goodbye,
                 enabled=tts_enabled(cfg, dry_run),
             )
 
@@ -391,11 +400,14 @@ def process_one_command(
                     "[reject] La voz no coincide suficientemente."
                 )
 
+                rejected = TTS_MESSAGES["voice_rejected"]
+                bus.add_transcript("assistant", rejected)
                 speak(
-                    TTS_MESSAGES["voice_rejected"],
+                    rejected,
                     enabled=tts_enabled(cfg, dry_run),
                 )
 
+                bus.set_state("listening")
                 return 3, greeted
 
             session.refresh()
@@ -411,11 +423,13 @@ def process_one_command(
                 else greeting_message(cfg)
             )
 
+            bus.add_transcript("assistant", message)
             speak(
                 message,
                 enabled=tts_enabled(cfg, dry_run),
             )
 
+            bus.set_state("listening")
             return 0, True
 
         # ─────────────────────────────────────────
@@ -453,11 +467,13 @@ def process_one_command(
                 response = TTS_MESSAGES["action_failed"]
 
             if not dry_run:
+                bus.add_transcript("assistant", response)
                 speak(
                     response,
                     enabled=tts_enabled(cfg, dry_run),
                 )
 
+            bus.set_state("listening")
             return result, greeted
 
         # ─────────────────────────────────────────
@@ -474,6 +490,7 @@ def process_one_command(
             print(
                 f"[dry-run] Would send to agent: {text!r}"
             )
+            bus.set_state("listening")
             return 0, greeted
 
         try:
@@ -482,28 +499,36 @@ def process_one_command(
         except Exception as exc:
             print(f"[agent:error] {exc}")
 
+            fallback = "I couldn't process that request."
+            bus.add_transcript("assistant", fallback)
             speak(
-                "I couldn't process that request.",
+                fallback,
                 enabled=tts_enabled(cfg, dry_run),
             )
 
+            bus.set_state("listening")
             return 2, greeted
 
         if not response:
             print("[agent] Empty response.")
 
+            unknown = TTS_MESSAGES["command_unknown"]
+            bus.add_transcript("assistant", unknown)
             speak(
-                TTS_MESSAGES["command_unknown"],
+                unknown,
                 enabled=tts_enabled(cfg, dry_run),
             )
 
+            bus.set_state("listening")
             return 2, greeted
 
+        bus.add_transcript("assistant", response)
         speak(
             response,
             enabled=tts_enabled(cfg, dry_run),
         )
 
+        bus.set_state("listening")
         return 0, greeted
 
     finally:
@@ -519,6 +544,9 @@ def run(args):
     # Application startup
     # ─────────────────────────────────────────
 
+    ui = UiServer()
+    ui.start()
+
     wake = load_wakeword_model()
     whisper = load_whisper(cfg)
 
@@ -533,75 +561,85 @@ def run(args):
 
     print("[jarvis] Ready.")
     print("[jarvis] Waiting for wake word...")
+    print(f"[jarvis] UI: {ui.url}  (make ui)")
 
     # ─────────────────────────────────────────
     # Main loop
     # ─────────────────────────────────────────
 
-    while True:
-
-        # Esperamos "Hey Jarvis"
-        wait_for_jarvis(
-            wake,
-            cfg["wake_threshold"],
-        )
-
-        print("[jarvis] ✓ Session active")
-
-        # ─────────────────────────────────────
-        # New session
-        # ─────────────────────────────────────
-
-        memory = SessionMemory()
-        agent = Agent(cfg, memory)
-        session = AuthSession()
-
-        if tts_enabled(cfg, args.dry_run):
-            message = greeting_message(cfg)
-            speak(message)
-
-            greeted = True
-        else:
-            greeted = False
-
-        time.sleep(0.15)
-
-        # ─────────────────────────────────────
-        # Session loop
-        # ─────────────────────────────────────
-
+    try:
         while True:
+            bus.set_state("idle")
+            bus.set_session(False)
 
-            result, greeted = process_one_command(
-                cfg,
-                whisper,
-                verifier,
-                args.dry_run,
-                greeted,
-                agent,
-                memory,
-                router,
-                session,
+            # Esperamos "Hey Jarvis"
+            wait_for_jarvis(
+                wake,
+                cfg["wake_threshold"],
             )
 
-            if result == "goodbye":
-                print("[jarvis] Sleeping...")
+            print("[jarvis] ✓ Session active")
+            bus.set_session(True)
+            bus.set_state("listening")
 
-                memory.reset()
+            # ─────────────────────────────────────
+            # New session
+            # ─────────────────────────────────────
 
-                time.sleep(1.0)
+            memory = SessionMemory()
+            agent = Agent(cfg, memory)
+            session = AuthSession()
 
-                break
+            if tts_enabled(cfg, args.dry_run):
+                message = greeting_message(cfg)
+                bus.add_transcript("assistant", message)
+                speak(message)
 
-            time.sleep(0.10)
+                greeted = True
+            else:
+                greeted = False
 
-        # --once termina después de una sesión
-        if args.once:
-            return 0
+            time.sleep(0.15)
 
-        time.sleep(
-            cfg["cooldown_seconds"]
-        )
+            # ─────────────────────────────────────
+            # Session loop
+            # ─────────────────────────────────────
+
+            while True:
+
+                result, greeted = process_one_command(
+                    cfg,
+                    whisper,
+                    verifier,
+                    args.dry_run,
+                    greeted,
+                    agent,
+                    memory,
+                    router,
+                    session,
+                )
+
+                if result == "goodbye":
+                    print("[jarvis] Sleeping...")
+
+                    memory.reset()
+                    bus.set_session(False)
+
+                    time.sleep(1.0)
+
+                    break
+
+                time.sleep(0.10)
+
+            # --once termina después de una sesión
+            if args.once:
+                return 0
+
+            time.sleep(
+                cfg["cooldown_seconds"]
+            )
+    finally:
+        ui.stop()
 
 
 def main():

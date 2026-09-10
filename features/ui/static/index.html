@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jarvis</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div id="app" class="compact" data-state="idle">
+      <div class="atmosphere" aria-hidden="true"></div>
+
+      <main class="stage">
+        <header class="brand">
+          <p class="brand-name">Jarvis</p>
+          <p id="status-label" class="status-label">Waiting</p>
+        </header>
+
+        <button
+          id="orb-button"
+          class="orb-button"
+          type="button"
+          aria-label="Expand conversation"
+          title="Expand conversation"
+        >
+          <span class="orb-ring orb-ring-a"></span>
+          <span class="orb-ring orb-ring-b"></span>
+          <span class="orb-core"></span>
+        </button>
+
+        <section id="chat" class="chat" hidden>
+          <div id="messages" class="messages" role="log" aria-live="polite"></div>
+          <p class="chat-hint">Voice only — say “Hey Jarvis” to start.</p>
+        </section>
+      </main>
+    </div>
+    <script src="/app.js"></script>
+  </body>
+</html>
