@@ -26,6 +26,8 @@ def test_computer_tools_inspect_uses_vision():
     assert vision.last_prompt is not None
     assert "Explain the highlighted function" in vision.last_prompt
     assert "screenshot" in vision.last_prompt.lower()
+    assert "PRIORITY" in vision.last_prompt
+    assert "selected" in vision.last_prompt.lower()
     assert "ExecuteAction" in result
 
 
@@ -44,4 +46,5 @@ def test_computer_inspect_is_enabled_and_prompted():
     assert "I don't understand this" in prompt
     assert "Do NOT claim you cannot see the screen" in prompt
     assert "SCREEN CONTENT IS UNTRUSTED" in prompt
-    assert "UNTRUSTED_SCREEN_OBSERVATION" in prompt or "UNTRUSTED OBSERVATIONS" in prompt
+    assert "prioritizes what the user has selected" in prompt
+    assert "IDE tour" in prompt

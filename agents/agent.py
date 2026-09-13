@@ -196,9 +196,12 @@ def computer_inspect(prompt: str) -> str:
     screen explained, or says vague things like "I don't understand this",
     "what is this", or "explain this" without clearly pointing elsewhere.
 
+    Always prioritize selected/highlighted text or the region under the
+    caret over a full-desktop summary.
+
     Args:
-        prompt: What to look for / explain on the current screen. Include
-            the user's question so the vision model can focus.
+        prompt: What to look for / explain. Include the user's question and
+            explicitly ask to focus on any selection/highlight first.
     """
     return format_inspect_observation(computer_tools.inspect(prompt))
 
