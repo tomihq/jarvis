@@ -1,8 +1,8 @@
 # Jarvis — Technical Documentation
 
-Jarvis es un **asistente personal local**, pensado para correr en tu máquina y adaptarse a cómo trabajás vos.
+Jarvis is a **local personal assistant** designed to run on your machine and adapt to the way you work.
 
-El objetivo de diseño es simple:
+The design goal is simple:
 
 ```text
 Local by default.
@@ -10,19 +10,19 @@ Customizable by anyone.
 Useful for many kinds of tasks.
 ```
 
-No es un chatbot en la nube con permisos mágicos sobre el sistema. Es un pipeline por capas donde cada etapa tiene un rol claro: escuchar, entender, autorizar, decidir, actuar y responder — siempre con límites explícitos en código.
+It is not a cloud chatbot with unrestricted system privileges. It is a layered pipeline in which every stage has a clear role: listen, understand, authorize, decide, act, and respond—always within explicit boundaries enforced in code.
 
-Este documento describe esa arquitectura: audio, wake-word, VAD, speech-to-text, speaker verification, routing semántico, agente local, tools (información + control de escritorio), sesiones, TTS y el modelo de seguridad.
+This document describes that architecture: audio, wake-word detection, VAD, speech-to-text, speaker verification, semantic routing, the local agent, tools for information and desktop control, sessions, TTS, and the security model.
 
-Si querés reutilizar Jarvis para otro usuario, otro set de comandos o otras tools, la idea es que puedas hacerlo cambiando configuración, prompts y el registry — no reescribiendo el pipeline.
+To adapt Jarvis for another user, command set, or tool set, change the configuration, prompts, and registry rather than rewriting the pipeline.
 
 ---
 
-# 1. Arquitectura
+# 1. Architecture
 
-Jarvis utiliza una arquitectura por capas.
+Jarvis uses a layered architecture.
 
-El pipeline principal es:
+The main pipeline is:
 
 ```text
 Microphone
@@ -108,41 +108,41 @@ Transcription         Speaker embedding
                                     Speaker
 ```
 
-El sistema separa deliberadamente:
+The system deliberately separates:
 
-1. detección de activación;
-2. detección de habla humana;
-3. reconocimiento del contenido;
-4. reconocimiento de identidad;
-5. sesión autenticada (evitar re-verificar en cada frase);
-6. interpretación determinística / semántica rápida;
-7. interpretación mediante LLM;
-8. selección controlada de tools;
-9. autorización y ejecución;
-10. generación de respuesta;
-11. síntesis de voz.
+1. activation detection;
+2. human speech detection;
+3. content recognition;
+4. identity recognition;
+5. authenticated sessions, avoiding verification on every utterance;
+6. fast deterministic and semantic interpretation;
+7. LLM-based interpretation;
+8. controlled tool selection;
+9. authorization and execution;
+10. response generation;
+11. speech synthesis.
 
-Esta separación permite que cada capa tenga una responsabilidad específica, y que alguien pueda extender Jarvis (nuevos comandos, nuevas tools, otra personalidad) sin mezclar voz, identidad y ejecución.
+This separation gives each layer a specific responsibility and allows Jarvis to be extended with new commands, tools, or personalities without coupling voice processing, identity, and execution.
 
 ---
 
 # 2. Audio
 
-Jarvis captura audio mono a:
+Jarvis captures mono audio at:
 
 ```text
 16 kHz
 ```
 
-El audio se representa como una secuencia discreta de muestras:
+Audio is represented as a discrete sequence of samples:
 
 \[
 x = (x_1,x_2,\ldots,x_n)
 \]
 
-Las muestras se procesan en bloques pequeños para permitir detección de actividad en tiempo real.
+Samples are processed in small blocks to support real-time activity detection.
 
-Durante la captura se calcula la energía RMS:
+RMS energy is calculated during capture:
 
 \[
 RMS =
@@ -152,31 +152,31 @@ RMS =
 }
 \]
 
-El RMS permite estimar cuánta energía acústica existe en un bloque.
+RMS estimates the acoustic energy in a block.
 
-Sin embargo:
+However:
 
 ```text
 high RMS ≠ human speech
 ```
 
-Un teclado, un golpe sobre el escritorio o ruido ambiente pueden producir valores altos.
+A keyboard, an impact on the desk, or ambient noise can produce high values.
 
-Por este motivo, RMS se utiliza únicamente como un filtro acústico inicial.
+For this reason, RMS is used only as an initial acoustic filter.
 
 ---
 
 # 3. Adaptive Noise Floor
 
-Antes de escuchar un comando, Jarvis toma una pequeña muestra del ambiente.
+Before listening for a command, Jarvis samples the ambient environment.
 
-A partir de esos bloques calcula aproximadamente:
+It uses those blocks to estimate:
 
 ```text
 noise_floor = median(RMS samples)
 ```
 
-Luego construye dinámicamente un threshold:
+It then constructs a dynamic threshold:
 
 ```text
 threshold = max(
@@ -186,9 +186,9 @@ threshold = max(
 )
 ```
 
-Esto permite adaptar la sensibilidad del micrófono al ambiente actual.
+This adapts microphone sensitivity to the current environment.
 
-Conceptualmente:
+Conceptually:
 
 ```text
 Quiet room
@@ -204,17 +204,17 @@ Higher noise floor
 Higher threshold
 ```
 
-Este threshold no determina por sí mismo que exista habla.
+This threshold alone does not determine whether speech is present.
 
-Solamente determina si existe suficiente energía como para consultar la siguiente capa.
+It only determines whether there is enough energy to invoke the next layer.
 
 ---
 
 # 4. Voice Activity Detection
 
-Jarvis utiliza WebRTC VAD para distinguir habla humana de otros sonidos.
+Jarvis uses WebRTC VAD to distinguish human speech from other sounds.
 
-El pipeline es:
+The pipeline is:
 
 ```text
 Audio frame
@@ -233,34 +233,34 @@ WebRTC VAD
 speech
 ```
 
-WebRTC VAD procesa pequeños frames de audio PCM.
+WebRTC VAD processes small PCM audio frames.
 
-Actualmente Jarvis utiliza frames compatibles con WebRTC VAD, por ejemplo:
+Jarvis currently uses WebRTC VAD-compatible frames, for example:
 
 ```text
 30 ms
 ```
 
-Para considerar que comenzó una frase no alcanza con detectar un único frame positivo.
+One positive frame is not enough to mark the start of an utterance.
 
-Jarvis requiere varios frames consecutivos clasificados como habla.
+Jarvis requires several consecutive frames classified as speech.
 
-Por ejemplo, con:
+For example, with:
 
 ```text
 onset_seconds = 0.15
 frame = 0.03 s
 ```
 
-se necesitan aproximadamente:
+this requires approximately:
 
 \[
 \frac{0.15}{0.03}=5
 \]
 
-frames consecutivos.
+consecutive frames.
 
-Conceptualmente:
+Conceptually:
 
 ```text
 Keyboard:
@@ -283,20 +283,20 @@ speech
 → speech started
 ```
 
-Esto reduce considerablemente activaciones accidentales producidas por teclado, golpes u otros sonidos.
+This substantially reduces accidental activations caused by keyboards, impacts, or other sounds.
 
 ---
 
 # 5. End-of-Speech Detection
 
-Una vez iniciada una frase, Jarvis continúa analizando frames con WebRTC VAD.
+After an utterance begins, Jarvis continues analyzing frames with WebRTC VAD.
 
 ## Adaptive endpointing (default)
 
-Con `endpointing_enabled: true` (default), la grabación usa dos umbrales de silencio más un chequeo semántico:
+With `endpointing_enabled: true` (the default), recording uses two silence thresholds and a semantic check:
 
 ```text
-soft_silence_seconds   (~0.9s)  → Whisper partial sobre el buffer acumulado
+soft_silence_seconds   (~0.9s)  → Whisper partial over the accumulated buffer
                                    → seems_complete(text)?
                                         yes → end turn early (semantic)
                                         no  → keep listening
@@ -304,9 +304,9 @@ soft_silence_seconds   (~0.9s)  → Whisper partial sobre el buffer acumulado
 hard_silence_seconds   (~2.2s)  → end turn anyway (hard timeout)
 ```
 
-`seems_complete()` es **conservador**: solo cierra en soft gap ante señales fuertes (comandos cortos / preguntas claras). Habla conversacional o con duda (`...`, fillers) espera el hard gap.
+`seems_complete()` is **conservative**: it ends the turn at the soft gap only when there are strong signals, such as short commands or clear questions. Conversational or hesitant speech (`...`, fillers) waits for the hard gap.
 
-Conceptualmente:
+Conceptually:
 
 ```text
 speech
@@ -339,13 +339,13 @@ seems_complete = false
 keep listening / wait for more speech or hard gap
 ```
 
-El audio se acumula en un solo buffer. En cada soft gap se re-transcribe el buffer completo (no se concatenan textos de segmentos).
+Audio accumulates in a single buffer. At each soft gap, the entire buffer is transcribed again; text from separate segments is not concatenated.
 
-Si el cierre semántico ya produjo un partial útil, Jarvis reutiliza ese texto y evita un segundo Whisper.
+If semantic endpointing has already produced a useful partial transcript, Jarvis reuses it and avoids a second Whisper pass.
 
 ## Fixed silence (enrollment / fallback)
 
-Enrollment de voz y `endpointing_enabled: false` siguen usando silencio fijo:
+Voice enrollment and `endpointing_enabled: false` continue to use fixed silence:
 
 ```text
 minimum speech duration reached
@@ -353,35 +353,35 @@ AND
 silence duration >= silence_seconds
 ```
 
-Esto permite capturar frases completas sin utilizar una duración fija de grabación, pero sin chequeo semántico.
+This captures complete utterances without a fixed recording duration, but without a semantic check.
 
 ---
 
 # 6. Wake Word
 
-Jarvis utiliza `openWakeWord` para detectar:
+Jarvis uses `openWakeWord` to detect:
 
 ```text
 Hey Jarvis
 ```
 
-El micrófono se procesa continuamente en pequeños bloques.
+Microphone input is processed continuously in small blocks.
 
-El modelo produce un score de activación:
+The model produces an activation score:
 
 \[
 s_{wake}\in[0,1]
 \]
 
-Cuando:
+When:
 
 \[
 s_{wake}\geq\tau_{wake}
 \]
 
-Jarvis inicia una sesión activa.
+Jarvis starts an active session.
 
-Conceptualmente:
+Conceptually:
 
 ```text
 Idle
@@ -394,21 +394,21 @@ Wake-word detected
 Session active
 ```
 
-Durante una sesión activa no es necesario repetir constantemente la wake word.
+The wake word does not need to be repeated during an active session.
 
 ---
 
 # 7. Speech-to-Text
 
-Después de detectar habla válida, Jarvis utiliza `faster-whisper`.
+After detecting valid speech, Jarvis uses `faster-whisper`.
 
-Whisper transforma:
+Whisper transforms:
 
 \[
 Audio \rightarrow Text
 \]
 
-Ejemplo:
+Example:
 
 ```text
 audio waveform
@@ -418,41 +418,41 @@ faster-whisper
 "open visual studio code"
 ```
 
-El modelo se ejecuta localmente.
+The model runs locally.
 
-La transcripción resultante no se ejecuta directamente.
+The resulting transcription is never executed directly.
 
-Primero atraviesa las capas de identidad e interpretación.
+It first passes through the identity and interpretation layers.
 
 ---
 
 # 8. Speaker Recognition
 
-Jarvis utiliza un modelo ECAPA-TDNN mediante SpeechBrain para obtener representaciones numéricas de identidad vocal.
+Jarvis uses an ECAPA-TDNN model through SpeechBrain to obtain numerical representations of speaker identity.
 
-En lugar de comparar directamente archivos WAV, cada grabación se transforma en un:
+Instead of comparing WAV files directly, each recording is transformed into a:
 
 ```text
 speaker embedding
 ```
 
-Formalmente:
+Formally:
 
 \[
 f(x)=v
 \]
 
-donde:
+where:
 
 \[
 v\in\mathbb{R}^{d}
 \]
 
-y `d` es la dimensión del embedding producido por el modelo.
+and `d` is the dimensionality of the embedding produced by the model.
 
-Dos grabaciones de la misma persona deberían producir embeddings similares aunque el contenido hablado sea diferente.
+Two recordings of the same person should produce similar embeddings even when the spoken content differs.
 
-Esto separa dos problemas:
+This separates two problems:
 
 ```text
 Whisper
@@ -466,15 +466,15 @@ ECAPA
 
 # 9. Voice Enrollment
 
-Jarvis no utiliza una única grabación como identidad.
+Jarvis does not use a single recording as an identity profile.
 
-Durante:
+During:
 
 ```bash
 make voice
 ```
 
-se capturan múltiples muestras:
+multiple samples are captured:
 
 ```text
 sample_01.wav
@@ -484,15 +484,15 @@ sample_03.wav
 sample_n.wav
 ```
 
-Las frases utilizadas durante enrollment son diferentes para evitar construir el perfil alrededor de una única pronunciación.
+Enrollment uses different phrases to prevent the profile from being built around a single utterance.
 
-Cada muestra genera un embedding:
+Each sample produces an embedding:
 
 \[
 v_1,v_2,\ldots,v_n
 \]
 
-Estos vectores se apilan formando una matriz:
+These vectors are stacked into a matrix:
 
 \[
 E=
@@ -504,26 +504,26 @@ v_n^T
 \end{pmatrix}
 \]
 
-por lo tanto:
+therefore:
 
 \[
 E\in\mathbb{R}^{n\times d}
 \]
 
-Cada fila representa una observación independiente de la voz registrada.
+Each row represents an independent observation of the enrolled voice.
 
 ---
 
 # 10. Embedding Normalization
 
-Los embeddings se normalizan utilizando norma L2:
+Embeddings are normalized using the L2 norm:
 
 \[
 \hat v =
 \frac{v}{\|v\|_2}
 \]
 
-donde:
+where:
 
 \[
 \|v\|_2 =
@@ -532,19 +532,19 @@ donde:
 }
 \]
 
-Después de normalizar:
+After normalization:
 
 \[
 \|\hat v\|_2=1
 \]
 
-Esto permite comparar embeddings principalmente por su orientación en el espacio vectorial.
+This allows embeddings to be compared primarily by their orientation in vector space.
 
 ---
 
 # 11. Voice Centroid
 
-A partir de los embeddings registrados se calcula un centroide:
+A centroid is calculated from the enrolled embeddings:
 
 \[
 c=
@@ -552,16 +552,16 @@ c=
 \sum_{i=1}^{n}v_i
 \]
 
-El centroide también se normaliza:
+The centroid is also normalized:
 
 \[
 \hat c=
 \frac{c}{\|c\|}
 \]
 
-Este vector funciona como representación central del perfil vocal.
+This vector serves as the central representation of the voice profile.
 
-Conceptualmente:
+Conceptually:
 
 ```text
               v₂
@@ -573,13 +573,13 @@ Conceptualmente:
         v₄          v₃
 ```
 
-Las muestras forman un cluster y `c` representa su centro.
+The samples form a cluster, and `c` represents its center.
 
 ---
 
 # 12. Cosine Similarity
 
-La similitud entre dos embeddings se mide mediante cosine similarity:
+The similarity between two embeddings is measured using cosine similarity:
 
 \[
 similarity(a,b)=
@@ -587,25 +587,25 @@ similarity(a,b)=
 {\|a\|\|b\|}
 \]
 
-Como los embeddings están normalizados:
+Because the embeddings are normalized:
 
 \[
 \|a\|=\|b\|=1
 \]
 
-entonces:
+then:
 
 \[
 similarity(a,b)=a\cdot b
 \]
 
-Por lo tanto, computacionalmente la comparación puede reducirse a un producto interno.
+The comparison can therefore be reduced computationally to an inner product.
 
 ---
 
 # 13. Speaker Verification
 
-Cuando llega un nuevo comando:
+When a new command arrives:
 
 ```text
 new audio
@@ -615,30 +615,30 @@ ECAPA-TDNN
 embedding x
 ```
 
-se calcula su similitud contra el perfil.
+its similarity to the profile is calculated.
 
-Primero puede compararse contra el centroide:
+It can first be compared with the centroid:
 
 \[
 s_c =
 similarity(x,c)
 \]
 
-También pueden calcularse las similitudes contra cada muestra:
+Similarities against each sample can also be calculated:
 
 \[
 s_i =
 similarity(x,v_i)
 \]
 
-obteniendo:
+producing:
 
 \[
 S=
 (s_1,s_2,\ldots,s_n)
 \]
 
-A partir de estos valores pueden obtenerse:
+These values can be used to calculate:
 
 \[
 \mu =
@@ -646,7 +646,7 @@ A partir de estos valores pueden obtenerse:
 \sum_{i=1}^{n}s_i
 \]
 
-y:
+and:
 
 \[
 \sigma =
@@ -656,19 +656,19 @@ y:
 }
 \]
 
-Estas métricas permiten observar qué tan consistentemente una nueva muestra se parece al perfil completo.
+These metrics indicate how consistently a new sample resembles the complete profile.
 
 ---
 
 # 14. Verification Threshold
 
-La decisión final utiliza un threshold:
+The final decision uses a threshold:
 
 \[
 \tau
 \]
 
-Simplificadamente:
+In simplified form:
 
 \[
 similarity(x,c)\geq\tau
@@ -680,73 +680,73 @@ similarity(x,c)<\tau
 \Rightarrow REJECT
 \]
 
-El threshold no representa una probabilidad.
+The threshold does not represent a probability.
 
-Por ejemplo:
+For example:
 
 ```text
 score = 0.80
 ```
 
-no significa:
+does not mean:
 
 ```text
 80% probability that this is the user
 ```
 
-Es una medida geométrica de similitud entre embeddings.
+It is a geometric measure of similarity between embeddings.
 
-El threshold debe calibrarse experimentalmente utilizando muestras positivas y negativas.
+The threshold must be calibrated experimentally with positive and negative samples.
 
 ---
 
 # 15. Enrollment Quality
 
-Durante enrollment se analiza la consistencia interna del perfil.
+The profile's internal consistency is analyzed during enrollment.
 
-Para cada embedding registrado:
+For each enrolled embedding:
 
 \[
 s_i =
 similarity(v_i,c)
 \]
 
-Se calculan:
+The following metrics are calculated:
 
-- similitud media;
-- similitud mínima;
-- similitud máxima;
-- desviación estándar.
+- mean similarity;
+- minimum similarity;
+- maximum similarity;
+- standard deviation.
 
-Un perfil consistente debería presentar embeddings relativamente próximos entre sí en el espacio vectorial.
+A consistent profile should contain embeddings that are relatively close to one another in vector space.
 
-La barra de progreso del enrollment puede utilizar tanto cantidad de muestras como estabilidad del perfil.
+The enrollment progress bar can account for both sample count and profile stability.
 
-Por lo tanto:
+Therefore:
 
 ```text
 100% enrollment
 ```
 
-no debería interpretarse simplemente como:
+should not be interpreted simply as:
 
 ```text
 10 / 10 WAV files
 ```
 
-sino como la obtención de una cantidad suficiente de muestras con una consistencia aceptable.
+Instead, it indicates that enough samples with acceptable consistency have been collected.
 
 ---
 
 # 16. Voice Profile Storage
 
-El perfil se almacena en:
+The profile is stored in:
 
 ```text
 ~/.local/share/jarvis-assistant/voice/
 ```
 
-Estructura:
+Structure:
 
 ```text
 voice/
@@ -759,13 +759,13 @@ voice/
 └── profile.json
 ```
 
-`embeddings.npy` contiene la matriz:
+`embeddings.npy` contains the matrix:
 
 \[
 E\in\mathbb{R}^{n\times d}
 \]
 
-`profile.json` contiene metadata del perfil, por ejemplo:
+`profile.json` contains profile metadata, for example:
 
 ```json
 {
@@ -778,26 +778,26 @@ E\in\mathbb{R}^{n\times d}
 }
 ```
 
-Los valores mostrados son ilustrativos.
+The values shown are illustrative.
 
 ---
 
 # 17. Semantic Intent Routing
 
-Una vez que Whisper produjo una transcripción (y la identidad / sesión lo permiten), el texto pasa primero por un **router semántico**, no por el LLM.
+After Whisper produces a transcription and the identity or session authorizes it, the text first passes through a **semantic router**, not the LLM.
 
-Implementación actual:
+Current implementation:
 
 ```text
 sentence-transformers/all-MiniLM-L6-v2
 ```
 
-Cada intent conocido tiene ejemplos de frases. Jarvis calcula el embedding de la transcripción, lo compara con el centroide de cada intent (similaridad coseno) y solo acepta un match si:
+Each known intent has example phrases. Jarvis computes the transcription embedding, compares it with each intent centroid using cosine similarity, and accepts a match only if:
 
-1. el score supera un umbral (`INTENT_THRESHOLD`);
-2. el margen respecto del segundo mejor intent es suficiente (`INTENT_MARGIN`).
+1. the score exceeds a threshold (`INTENT_THRESHOLD`);
+2. the margin over the second-best intent is sufficient (`INTENT_MARGIN`).
 
-Conceptualmente:
+Conceptually:
 
 ```text
 "can you lock my computer"
@@ -807,7 +807,7 @@ Conceptualmente:
          lock
 ```
 
-Si la similitud es baja o ambigua, no hay match:
+If similarity is low or ambiguous, there is no match:
 
 ```text
 "what about you bro?"
@@ -817,26 +817,26 @@ Si la similitud es baja o ambigua, no hay match:
       agent path
 ```
 
-La regla de diseño es:
+The design rule is:
 
 ```text
 Only bypass the LLM when confidence
 in a known system command is high.
 ```
 
-Esto evita interpretar conversación casual como comandos del sistema, y mantiene los intents rápidos / predecibles fuera del agente.
+This prevents casual conversation from being interpreted as system commands and keeps fast, predictable intents outside the agent.
 
-Los intents se definen en código (`INTENT_EXAMPLES` + `COMMANDS`). Agregar un comando nuevo para otro usuario o flujo de trabajo es, en la práctica:
+Intents are defined in code (`INTENT_EXAMPLES` + `COMMANDS`). In practice, adding a command for another user or workflow requires:
 
-1. ejemplos de frases en el router;
-2. entrada en la allowlist (`argv` fijo);
-3. respuesta TTS opcional.
+1. example phrases in the router;
+2. an allowlist entry with fixed `argv`;
+3. an optional TTS response.
 
 ---
 
 # 18. Fast Path
 
-Los comandos conocidos utilizan un fast path.
+Known commands use a fast path.
 
 ```text
 Transcription
@@ -850,7 +850,7 @@ Allowlist
 Action executor (subprocess)
 ```
 
-Ejemplos actuales:
+Current examples:
 
 ```text
 lock / unlock computer
@@ -861,24 +861,24 @@ mute
 help
 ```
 
-Estos comandos no necesitan pasar por el LLM.
+These commands do not need to pass through the LLM.
 
-Esto reduce:
+This reduces:
 
-- latencia;
-- consumo energético;
-- uso de GPU;
-- comportamiento no determinístico.
+- latency;
+- energy consumption;
+- GPU usage;
+- nondeterministic behavior.
 
-El LLM funciona como fallback para lenguaje abierto, preguntas y tareas que requieren tools — no como primera capa para cada interacción.
+The LLM serves as a fallback for open-ended language, questions, and tasks that require tools—not as the first layer for every interaction.
 
 ---
 
 # 19. Action Allowlist
 
-Las acciones disponibles se encuentran definidas explícitamente.
+Available actions are defined explicitly.
 
-Conceptualmente:
+Conceptually:
 
 ```python
 COMMANDS = {
@@ -891,9 +891,9 @@ COMMANDS = {
 }
 ```
 
-El texto generado por Whisper nunca se interpola directamente dentro de un shell.
+Text generated by Whisper is never interpolated directly into a shell command.
 
-Jarvis evita una arquitectura insegura como:
+Jarvis avoids unsafe architectures such as:
 
 ```text
 Whisper
@@ -903,7 +903,7 @@ Whisper
 shell
 ```
 
-En cambio:
+Instead:
 
 ```text
 Whisper
@@ -919,15 +919,15 @@ Known argv
 subprocess
 ```
 
-El router produce una intención interna, no un comando shell arbitrario.
+The router produces an internal intent, not an arbitrary shell command.
 
 ---
 
 # 20. Local Agent
 
-Cuando el Intent Router no encuentra un comando con suficiente confianza, Jarvis delega la interpretación a un agente local.
+When the Intent Router cannot identify a command with sufficient confidence, Jarvis delegates interpretation to a local agent.
 
-Actualmente el agente utiliza:
+The agent currently uses:
 
 ```text
 Ollama
@@ -935,19 +935,19 @@ Ollama
 qwen3:4b-instruct
 ```
 
-El modelo **no** controla directamente la computadora ni el shell.
+The model does **not** directly control the computer or shell.
 
-Sus responsabilidades incluyen:
+Its responsibilities include:
 
-- conversación natural;
-- interpretación de lenguaje natural;
-- resolución de referencias en la sesión;
-- selección de tools;
-- estructuración de argumentos;
-- interpretación de resultados;
-- generación de respuestas naturales.
+- natural conversation;
+- natural-language interpretation;
+- reference resolution within the session;
+- tool selection;
+- argument structuring;
+- result interpretation;
+- natural response generation.
 
-Conceptualmente:
+Conceptually:
 
 ```text
 User
@@ -962,7 +962,7 @@ Qwen
 weather(city="Buenos Aires")
 ```
 
-O, para una tarea de escritorio:
+For a desktop task:
 
 ```text
 User
@@ -977,15 +977,15 @@ Qwen
 computer_click_visual(...)
 ```
 
-El modelo selecciona una capacidad conocida. La ejecución real continúa estando controlada por funciones Python registradas.
+The model selects a known capability. Actual execution remains controlled by registered Python functions.
 
 ---
 
 # 21. Agent Prompts
 
-El comportamiento del agente se define mediante prompts externos.
+The agent's behavior is defined through external prompts.
 
-Ejemplo:
+Example:
 
 ```text
 prompts/
@@ -993,33 +993,33 @@ prompts/
 └── personality.txt
 ```
 
-`system.txt` define:
+`system.txt` defines:
 
-- identidad del agente;
-- reglas generales;
-- uso de tools;
-- comportamiento conversacional;
-- restricciones.
+- agent identity;
+- general rules;
+- tool usage;
+- conversational behavior;
+- constraints.
 
-`personality.txt` define:
+`personality.txt` defines:
 
-- tono;
-- estilo conversacional;
+- tone;
+- conversational style;
 - humor;
-- nivel de formalidad;
-- forma de responder.
+- level of formality;
+- response style.
 
-Los prompts se mantienen separados del código para permitir modificar el comportamiento del agente sin cambiar la lógica Python.
+Prompts are kept separate from code so the agent's behavior can be changed without modifying Python logic.
 
 ---
 
 # 22. Tool Calling
 
-El agente puede solicitar la ejecución de tools.
+The agent can request tool execution.
 
-Una tool representa una capacidad externa controlada.
+A tool represents a controlled external capability.
 
-Ejemplo:
+Example:
 
 ```text
 User
@@ -1037,17 +1037,17 @@ Qwen
 }
 ```
 
-Jarvis recibe la solicitud estructurada y busca la función correspondiente en el Tool Registry.
+Jarvis receives the structured request and looks up the corresponding function in the Tool Registry.
 
-El modelo no ejecuta directamente la función.
+The model does not execute the function directly.
 
 ---
 
 # 23. Tool Registry
 
-Las tools disponibles están registradas explícitamente.
+Available tools are registered explicitly.
 
-Conceptualmente (resumen del registry actual):
+Conceptually, the current registry can be summarized as follows:
 
 ```python
 TOOLS = {
@@ -1068,7 +1068,7 @@ TOOLS = {
 }
 ```
 
-El flujo es:
+The flow is:
 
 ```text
 LLM
@@ -1086,7 +1086,7 @@ Known Python function
 External service / desktop action
 ```
 
-Esto evita permitir:
+This prevents:
 
 ```text
 LLM
@@ -1094,7 +1094,7 @@ LLM
 arbitrary Python
 ```
 
-o:
+or:
 
 ```text
 LLM
@@ -1102,15 +1102,15 @@ LLM
 arbitrary shell
 ```
 
-Las capacidades del agente están delimitadas por las funciones registradas. Extender Jarvis para más tareas = agregar una función ahí (y documentarla en el prompt / metadata), no abrirle el sistema al modelo.
+The agent's capabilities are bounded by registered functions. Extending Jarvis to support more tasks means adding a function there and documenting it in the prompt or metadata—not granting the model unrestricted system access.
 
 ---
 
 # 24. Weather Tool
 
-La tool de clima consulta Open-Meteo (sin API key).
+The weather tool queries Open-Meteo without an API key.
 
-Conceptualmente:
+Conceptually:
 
 ```text
 Qwen
@@ -1131,9 +1131,9 @@ Forecast API
 Weather data
 ```
 
-La respuesta estructurada vuelve al agente.
+The structured response is returned to the agent.
 
-Ejemplo:
+Example:
 
 ```text
 {
@@ -1143,23 +1143,23 @@ Ejemplo:
 }
 ```
 
-Luego Qwen transforma el resultado en una respuesta natural:
+Qwen then converts the result into a natural-language response:
 
 ```text
 "It's currently 10 degrees in Buenos Aires and overcast."
 ```
 
-La tool obtiene los datos.
+The tool retrieves the data.
 
-El modelo decide cómo expresarlos.
+The model decides how to present it.
 
 ---
 
 # 25. Calendar Tool
 
-Jarvis puede integrar información proveniente de Google Calendar (OAuth, scope readonly).
+Jarvis can integrate data from Google Calendar using OAuth with a read-only scope.
 
-Conceptualmente:
+Conceptually:
 
 ```text
 User
@@ -1186,7 +1186,7 @@ Qwen
 Natural response
 ```
 
-El agente puede interpretar expresiones naturales como:
+The agent can interpret natural expressions such as:
 
 ```text
 today
@@ -1196,25 +1196,25 @@ this afternoon
 next Monday
 ```
 
-y convertirlas en argumentos estructurados (`start` / `end` en ISO 8601) para la tool.
+and convert them into structured tool arguments (`start` / `end` in ISO 8601).
 
-La interpretación lingüística pertenece al agente.
+Linguistic interpretation belongs to the agent.
 
-La consulta real al calendario pertenece a la tool.
+The actual calendar query belongs to the tool.
 
 ---
 
 # 26. Web Search Tool
 
-Para información actual o desconocida, el agente puede usar búsqueda web.
+For current or unknown information, the agent can use web search.
 
-Implementación actual:
+Current implementation:
 
 ```text
 DuckDuckGo (ddgs)
 ```
 
-Conceptualmente:
+Conceptually:
 
 ```text
 User
@@ -1238,19 +1238,19 @@ Qwen
 Natural response
 ```
 
-La tool no navega el escritorio ni ejecuta acciones: solo recupera resultados. El modelo resume y responde.
+The tool does not navigate the desktop or execute actions; it only retrieves results. The model summarizes them and responds.
 
-Esto complementa weather/calendar cuando la pregunta no cabe en una API fija.
+This complements the weather and calendar tools when a question does not fit a fixed API.
 
 ---
 
 # 27. Computer Control
 
-Además de información, Jarvis puede actuar sobre el escritorio a través de tools de computer control.
+In addition to retrieving information, Jarvis can act on the desktop through computer-control tools.
 
-La idea es cubrir tareas del día a día: abrir apps, clickear UI, tipear, scrollear, atajos — sin darle al LLM acceso libre al sistema.
+These tools cover everyday tasks such as opening applications, clicking UI elements, typing, scrolling, and using shortcuts without giving the LLM unrestricted system access.
 
-## Capas
+## Layers
 
 ```text
 Agent tool call
@@ -1269,13 +1269,13 @@ Accessibility    Vision (VLM)
          (PyAutoGUI)
 ```
 
-1. **Accessibility-first** — `computer_find` busca elementos por rol/nombre en el árbol de UI. Si encuentra un ID, `computer_click` / `computer_type` operan sobre ese elemento.
-2. **Visual fallback** — cuando el árbol no alcanza (íconos del dock, UI sin a11y útil), `computer_click_visual` usa un modelo de visión local (`qwen3-vl`) sobre un screenshot para localizar y clickear.
-3. **Input helpers** — `computer_press`, `computer_scroll`, `computer_hotkey`, `computer_type_focused` cubren teclado y foco sin reinventar cada interacción.
+1. **Accessibility first** — `computer_find` searches the UI tree for elements by role and name. When it finds an ID, `computer_click` and `computer_type` operate on that element.
+2. **Visual fallback** — when the tree is insufficient, such as for dock icons or UIs without useful accessibility data, `computer_click_visual` uses a local vision model (`qwen3-vl`) and a screenshot to locate and click the target.
+3. **Input helpers** — `computer_press`, `computer_scroll`, `computer_hotkey`, and `computer_type_focused` handle keyboard input and focus without reimplementing each interaction.
 
-## Preferencia del prompt
+## Prompt Preference
 
-El system prompt empuja este orden:
+The system prompt enforces this order:
 
 ```text
 Prefer computer_find → computer_click / computer_type
@@ -1284,21 +1284,21 @@ If not found and the target is visual:
   computer_click_visual(...)
 ```
 
-Para un click visual simple no se espera que el modelo arme manualmente `locate` + `click_at`: `computer_click_visual` encapsula ese flujo.
+For a simple visual click, the model is not expected to compose `locate` and `click_at` manually; `computer_click_visual` encapsulates that flow.
 
-## Por qué existe esta capa
+## Why This Layer Exists
 
-El fast path (Intent Router + allowlist) es ideal para acciones fijas y seguras (`lock`, volumen, abrir terminal).
+The fast path (Intent Router and allowlist) is ideal for fixed, safe actions such as `lock`, volume control, and opening a terminal.
 
-El computer control es para el resto: interactuar con apps concretas, UI dinámica y flujos multi-paso que no caben en un `argv` estático — manteniendo la ejecución detrás del registry.
+Computer control handles the rest: interacting with specific applications, dynamic UIs, and multistep workflows that do not fit a static `argv`, while keeping execution behind the registry.
 
 ---
 
 # 28. Tool Result Loop
 
-Una llamada a una tool normalmente requiere dos inferencias.
+A tool call normally requires two inference passes.
 
-Primera inferencia:
+First inference:
 
 ```text
 User
@@ -1308,7 +1308,7 @@ Qwen
 Tool selection
 ```
 
-Luego:
+Then:
 
 ```text
 Tool
@@ -1316,7 +1316,7 @@ Tool
 Result
 ```
 
-Finalmente:
+Finally:
 
 ```text
 Result
@@ -1326,7 +1326,7 @@ Qwen
 Natural response
 ```
 
-Pipeline completo:
+Complete pipeline:
 
 ```text
 User
@@ -1360,9 +1360,9 @@ Final response
 
 # 29. Conversation Sessions
 
-Jarvis funciona mediante sesiones de conversación después del wake word.
+Jarvis uses conversation sessions after the wake word.
 
-Conceptualmente:
+Conceptually:
 
 ```text
 "Hey Jarvis"
@@ -1384,7 +1384,7 @@ conversation
 Session ends
 ```
 
-Además de la sesión conversacional, existe una **AuthSession** basada en speaker verification:
+In addition to the conversation session, Jarvis maintains an **AuthSession** based on speaker verification:
 
 ```text
 First accepted voice check
@@ -1396,13 +1396,13 @@ Later turns in the timeout window
 Skip re-verification (unless dangerous)
 ```
 
-- Timeout típico: unos minutos de inactividad.
-- Acciones marcadas como `dangerous` (p. ej. unlock/lock) pueden forzar una re-verificación de voz aunque la sesión siga abierta.
-- Decir goodbye cierra la sesión conversacional.
+- Typical timeout: several minutes of inactivity.
+- Actions marked as `dangerous`, such as unlock or lock, can force voice re-verification even while the session remains active.
+- Saying goodbye ends the conversation session.
 
-La arquitectura permite mantener estado conversacional durante una sesión.
+The architecture maintains conversational state during a session.
 
-Esto permite resolver referencias como:
+This makes it possible to resolve references such as:
 
 ```text
 User:
@@ -1415,9 +1415,9 @@ User:
 "And tomorrow?"
 ```
 
-El segundo mensaje puede interpretarse utilizando el contexto del primero.
+The second message can be interpreted using context from the first.
 
-La memoria de sesión es diferente de una memoria persistente.
+Session memory is distinct from persistent memory.
 
 ```text
 Session memory
@@ -1430,13 +1430,13 @@ Persistent memory
 information stored between sessions
 ```
 
-Hoy la memoria útil es de sesión (sliding window de mensajes + eventos recientes). La memoria persistente entre sesiones no es el foco actual.
+Current memory is session-scoped: a sliding window of messages and recent events. Persistent memory across sessions is not a current focus.
 
 ---
 
 # 30. Conversation Context
 
-El contexto conversacional puede representarse como una secuencia de mensajes:
+Conversation context can be represented as a sequence of messages:
 
 ```text
 SYSTEM
@@ -1447,7 +1447,7 @@ ASSISTANT
 ...
 ```
 
-Ejemplo:
+Example:
 
 ```text
 USER:
@@ -1463,21 +1463,21 @@ ASSISTANT:
 You said you were tired today.
 ```
 
-El historial no debería crecer indefinidamente.
+History should not grow indefinitely.
 
-Una estrategia posible es mantener solamente los últimos `N` mensajes:
+One strategy is to retain only the last `N` messages:
 
 ```text
 Sliding Window
 ```
 
-Por ejemplo:
+For example:
 
 ```text
 last 6-10 interactions
 ```
 
-Para conversaciones más largas puede utilizarse posteriormente:
+Longer conversations could later use:
 
 ```text
 summary
@@ -1485,13 +1485,13 @@ summary
 recent messages
 ```
 
-Esto limita el tamaño del contexto enviado al modelo.
+This limits the size of the context sent to the model.
 
 ---
 
 # 31. Text-to-Speech
 
-Las respuestas de Jarvis se sintetizan utilizando Piper.
+Jarvis responses are synthesized using Piper.
 
 Pipeline:
 
@@ -1507,15 +1507,15 @@ Audio
 Speaker
 ```
 
-El TTS se ejecuta localmente.
+TTS runs locally.
 
-Esto permite que el agente responda verbalmente sin utilizar servicios externos de síntesis de voz.
+This allows the agent to respond verbally without external speech-synthesis services.
 
 ---
 
 # 32. TTS Sanitization
 
-El texto generado por un LLM puede contener elementos que no deberían pronunciarse:
+Text generated by an LLM can contain elements that should not be spoken:
 
 ```text
 emoji
@@ -1523,29 +1523,29 @@ Markdown
 formatting symbols
 ```
 
-Ejemplo:
+Example:
 
 ```text
 "I'm fine! 😊"
 ```
 
-La interfaz puede conservar la respuesta original:
+The interface can preserve the original response:
 
 ```text
 [jarvis] I'm fine! 😊
 ```
 
-mientras Piper recibe:
+while Piper receives:
 
 ```text
 I'm fine!
 ```
 
-La sanitización pertenece a la capa TTS.
+Sanitization belongs to the TTS layer.
 
-No debería modificar la respuesta original almacenada por el agente.
+It should not modify the original response stored by the agent.
 
-Conceptualmente:
+Conceptually:
 
 ```text
 Agent response
@@ -1563,19 +1563,19 @@ Piper
 
 # 33. Process Management
 
-Jarvis puede ejecutarse en background mediante:
+Jarvis can run in the background with:
 
 ```bash
 make start
 ```
 
-El PID se almacena en:
+The PID is stored in:
 
 ```text
 .jarvis.pid
 ```
 
-Esto permite implementar:
+This supports:
 
 ```bash
 make status
@@ -1583,15 +1583,15 @@ make stop
 make restart
 ```
 
-sin buscar arbitrariamente procesos del sistema.
+without searching arbitrarily through system processes.
 
-Los logs se almacenan en:
+Logs are stored in:
 
 ```text
 jarvis.log
 ```
 
-y pueden observarse mediante:
+and can be viewed with:
 
 ```bash
 make logs
@@ -1601,7 +1601,7 @@ make logs
 
 # 34. Makefile Lifecycle
 
-El Makefile define el lifecycle del proyecto.
+The Makefile defines the project lifecycle.
 
 ```text
                  make setup
@@ -1622,17 +1622,17 @@ El Makefile define el lifecycle del proyecto.
                     Jarvis
 ```
 
-`check-setup` impide ejecutar comandos que requieren el entorno antes de completar la instalación.
+`check-setup` prevents commands that require the environment from running before installation is complete.
 
-`check-voice` impide iniciar Jarvis sin una identidad configurada.
+`check-voice` prevents Jarvis from starting without a configured identity.
 
-Esto permite que el usuario normalmente no necesite manejar manualmente el virtualenv.
+As a result, users normally do not need to manage the virtual environment manually.
 
 ---
 
 # 35. Security Model
 
-Jarvis utiliza múltiples capas independientes.
+Jarvis uses multiple independent layers.
 
 ```text
                     Audio
@@ -1672,7 +1672,7 @@ Jarvis utiliza múltiples capas independientes.
                     (APIs / computer)
 ```
 
-La arquitectura mantiene una propiedad importante:
+The architecture preserves an important property:
 
 ```text
 Whisper does not control the shell.
@@ -1681,15 +1681,15 @@ Qwen does not control the shell.
 Qwen does not move the mouse directly.
 ```
 
-Los modelos producen información o intenciones estructuradas.
+Models produce information or structured intents.
 
-El código determinístico (allowlist + tool registry) controla qué operaciones pueden ejecutarse.
+Deterministic code—the allowlist and tool registry—controls which operations can execute.
 
 ---
 
 # 36. Security Boundaries
 
-Existen diferentes niveles de confianza:
+The system defines several trust levels:
 
 ```text
 Audio
@@ -1713,9 +1713,9 @@ Known implementation
 Execution
 ```
 
-Esto significa que una salida del modelo nunca debería interpretarse automáticamente como código ejecutable.
+This means model output must never be interpreted automatically as executable code.
 
-Ejemplo inseguro:
+Unsafe example:
 
 ```text
 LLM
@@ -1725,7 +1725,7 @@ LLM
 shell
 ```
 
-Ejemplo esperado:
+Expected example:
 
 ```text
 LLM
@@ -1741,20 +1741,20 @@ known weather()
 
 # 37. Speaker Verification Security
 
-Speaker verification reduce la posibilidad de aceptar comandos de otras personas.
+Speaker verification reduces the risk of accepting commands from other people.
 
-Sin embargo, no debe considerarse un mecanismo criptográfico de autenticación.
+However, it must not be treated as a cryptographic authentication mechanism.
 
-Ataques posibles incluyen:
+Possible attacks include:
 
-- grabaciones;
-- reproducción de audio;
+- recordings;
+- audio playback;
 - voice cloning;
-- modelos generativos de voz.
+- generative voice models.
 
-Por este motivo, operaciones especialmente sensibles pueden requerir mecanismos adicionales.
+Particularly sensitive operations may therefore require additional safeguards.
 
-Conceptualmente:
+Conceptually:
 
 ```text
 normal action
@@ -1777,9 +1777,9 @@ execute
 
 # 38. Performance Strategy
 
-Jarvis intenta evitar utilizar modelos pesados cuando no son necesarios.
+Jarvis avoids running heavyweight models when they are unnecessary.
 
-El pipeline utiliza capas progresivamente más costosas.
+The pipeline uses progressively more expensive layers.
 
 ```text
 RMS
@@ -1815,9 +1815,9 @@ External tools
 network dependent
 ```
 
-Esto permite evitar inferencias innecesarias.
+This avoids unnecessary inference.
 
-Ejemplo:
+Example:
 
 ```text
 keyboard noise
@@ -1827,7 +1827,7 @@ VAD rejects
 STOP
 ```
 
-No se ejecutan:
+The following do not run:
 
 ```text
 Whisper
@@ -1835,7 +1835,7 @@ ECAPA
 Qwen
 ```
 
-Para un comando conocido:
+For a known command:
 
 ```text
 "lock my computer"
@@ -1849,13 +1849,13 @@ Intent Router
 Allowlist action
 ```
 
-Qwen tampoco es necesario.
+Qwen is not required either.
 
 ---
 
 # 39. Fast Path vs Slow Path
 
-Jarvis tiene dos caminos principales.
+Jarvis has two primary paths.
 
 ## Fast Path
 
@@ -1871,7 +1871,7 @@ Semantic Intent Router
 Allowlist action
 ```
 
-Características:
+Characteristics:
 
 ```text
 deterministic
@@ -1899,7 +1899,7 @@ Conversation / Tools
 Response
 ```
 
-Características:
+Characteristics:
 
 ```text
 flexible
@@ -1908,7 +1908,7 @@ tool capable
 more computationally expensive
 ```
 
-Esta separación permite utilizar un LLM local como última capa de interpretación sin depender de él para todas las acciones.
+This separation makes it possible to use a local LLM as the final interpretation layer without depending on it for every action.
 
 ---
 
@@ -1937,7 +1937,7 @@ Orchestration          Python / Make
 
 # 41. Current Architecture Summary
 
-La arquitectura actual puede resumirse como:
+The current architecture can be summarized as follows:
 
 ```text
                          ┌───────────────┐
@@ -2008,36 +2008,36 @@ La arquitectura actual puede resumirse como:
 
 # 42. Customization
 
-Jarvis está pensado para que otra persona lo haga propio sin rearmar el pipeline.
+Jarvis is designed so that another person can adapt it without rebuilding the pipeline.
 
-Los puntos de extensión naturales:
+The natural extension points are:
 
 ```text
 config.json
-  → nombre, ciudad, umbrales, voz TTS, modelo Whisper, timezone
+  → name, city, thresholds, TTS voice, Whisper model, timezone
 
 prompts/system.txt + personality.txt
-  → comportamiento, estilo, reglas de tools
+  → behavior, style, tool rules
 
 INTENT_EXAMPLES + COMMANDS
-  → comandos rápidos del sistema (allowlist)
+  → fast system commands (allowlist)
 
 TOOLS registry
-  → nuevas capacidades del agente
+  → new agent capabilities
 
 Voice enrollment
-  → identidad del usuario dueño
+  → owner identity
 ```
 
-Ejemplos de personalización típica:
+Typical customization examples:
 
-- cambiar personalidad / idioma de respuesta;
-- agregar un comando fijo (`open my IDE`) al fast path;
-- registrar una tool nueva (notas, home automation, API propia);
-- ajustar umbrales de wake word / speaker / intent a tu ambiente;
-- conectar (o no) Google Calendar.
+- change the personality or response language;
+- add a fixed command (`open my IDE`) to the fast path;
+- register a new tool for notes, home automation, or a custom API;
+- tune wake-word, speaker, and intent thresholds for the environment;
+- connect Google Calendar, or leave it disabled.
 
-La regla que se mantiene al customizar:
+The rule that applies to every customization is:
 
 ```text
 New capability → explicit registry / allowlist entry
@@ -2048,7 +2048,7 @@ Never → free-form shell or arbitrary code from the model
 
 # 43. Design Principle
 
-La idea central de Jarvis es:
+Jarvis's core principle is:
 
 ```text
 Use the cheapest deterministic layer capable of solving the request.
@@ -2056,7 +2056,7 @@ Use the cheapest deterministic layer capable of solving the request.
 Escalate to intelligence only when necessary.
 ```
 
-Por lo tanto:
+Therefore:
 
 ```text
 Noise
@@ -2081,20 +2081,20 @@ Speech output
 → Piper
 ```
 
-El LLM funciona como una capa de razonamiento e interpretación.
+The LLM serves as a reasoning and interpretation layer.
 
-No reemplaza las capas determinísticas de seguridad, autorización y ejecución.
+It does not replace the deterministic security, authorization, and execution layers.
 
-Esto permite mantener Jarvis:
+This keeps Jarvis:
 
 - local;
 - personal;
 - customizable;
-- útil para muchas tareas;
-- relativamente eficiente;
-- controlado;
-- conversacional.
+- useful for many tasks;
+- relatively efficient;
+- controlled;
+- conversational.
 
 
-# 44. Tests Execution
+# 44. Running Tests
 python3 -m tests.[file]
