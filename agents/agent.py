@@ -15,6 +15,7 @@ from tools.registry import weather
 from tools.calendar import _get_service, _parse_datetime
 from tools.web_search import web_search
 from tools import spotify as spotify_api
+from tools import tv as tv_api
 from config import CTX_LENGTH, MODEL
 from agents.prompt_builder import (
     build_system_prompt,
@@ -284,6 +285,57 @@ def spotify_play(query: str) -> dict:
     return spotify_api.play_search(query)
 
 
+def tv_launch_app(app: str) -> dict:
+    """
+    Open an app on the paired Google TV / Android TV.
+
+    Use when the user asks to open or launch something ON THE TV
+    (e.g. "open Stremio on the TV", "put Netflix on the television").
+    Do NOT use desktop execute / computer tools for the TV.
+
+    Args:
+        app: Friendly alias (stremio, youtube, netflix, spotify, …)
+            or an Android package name / deep link.
+    """
+    return tv_api.launch_app(app)
+
+
+def tv_home() -> dict:
+    """
+    Press Home on the paired Google TV.
+
+    Use when the user wants the TV home screen / launcher.
+    """
+    return tv_api.home()
+
+
+def tv_back() -> dict:
+    """
+    Press Back on the paired Google TV.
+
+    Use when the user wants to go back one screen on the TV.
+    """
+    return tv_api.back()
+
+
+def tv_power() -> dict:
+    """
+    Toggle power on the paired Google TV (same as the remote power key).
+
+    Use when the user asks to turn the TV on or off.
+    """
+    return tv_api.power()
+
+
+def tv_status() -> dict:
+    """
+    Get whether the paired Google TV is on and which app is current.
+
+    Use when the user asks what is on the TV or if the TV is on.
+    """
+    return tv_api.status()
+
+
 def system_info() -> dict:
     """
     Get basic information about the host operating system.
@@ -351,6 +403,11 @@ TOOLS = {
     "spotify_next": spotify_next,
     "spotify_previous": spotify_previous,
     "spotify_play": spotify_play,
+    "tv_launch_app": tv_launch_app,
+    "tv_home": tv_home,
+    "tv_back": tv_back,
+    "tv_power": tv_power,
+    "tv_status": tv_status,
     "system_info": system_info,
     "execute_readonly": execute_readonly,
     "execute": execute,
@@ -422,6 +479,26 @@ TOOL_METADATA = {
     "spotify_play": {
         "summary": "Search Spotify and play a named track/artist",
         "example": "Play Instant Crush by Daft Punk",
+    },
+    "tv_launch_app": {
+        "summary": "Open an app on the paired Google TV",
+        "example": "Open Stremio on the TV",
+    },
+    "tv_home": {
+        "summary": "Press Home on the Google TV",
+        "example": "Go to the TV home screen",
+    },
+    "tv_back": {
+        "summary": "Press Back on the Google TV",
+        "example": "Go back on the TV",
+    },
+    "tv_power": {
+        "summary": "Toggle Google TV power",
+        "example": "Turn off the TV",
+    },
+    "tv_status": {
+        "summary": "Check Google TV power / current app",
+        "example": "Is the TV on?",
     },
     "computer_find": {
         "summary": "Find an element in the current desktop interface.",

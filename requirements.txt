@@ -32,3 +32,6 @@ websockets>=14.0
 
 # Spotify playback control for HUD + voice tools.
 spotipy>=2.24.0
+
+# Google TV / Android TV Remote protocol v2.
+androidtvremote2>=0.1.0

@@ -26,6 +26,12 @@ def _spotify_enabled() -> bool:
     return spotify_api.is_configured() and SPOTIFY_TOKEN_CACHE.exists()
 
 
+def _tv_enabled() -> bool:
+    from tools import tv as tv_api
+
+    return tv_api.is_configured()
+
+
 def _calendar_enabled() -> bool:
     from tools import calendar as calendar_api
 
@@ -73,6 +79,18 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
         ),
         prompt_file="tools/spotify.txt",
         enabled=_spotify_enabled,
+    ),
+    ToolPromptPack(
+        id="tv",
+        tools=(
+            "tv_launch_app",
+            "tv_home",
+            "tv_back",
+            "tv_power",
+            "tv_status",
+        ),
+        prompt_file="tools/tv.txt",
+        enabled=_tv_enabled,
     ),
     ToolPromptPack(
         id="calendar",

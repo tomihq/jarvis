@@ -788,6 +788,14 @@ def main():
         action="store_true",
         help="conectar Spotify (OAuth)",
     )
+    parser.add_argument(
+        "--tv-pair",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="HOST",
+        help="emparejar Google TV (PIN en la tele; HOST opcional)",
+    )
     args = parser.parse_args()
 
     if args.calendar_auth:
@@ -799,6 +807,11 @@ def main():
         from tools.spotify import authenticate
 
         authenticate()
+        return 0
+    if args.tv_pair is not None:
+        from tools.tv import pair
+
+        pair(host=args.tv_pair or None)
         return 0
     if args.show_config:
         print(CONFIG_PATH)

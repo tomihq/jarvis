@@ -63,6 +63,7 @@ def test_after_inspect_no_tools_exposed():
 def test_side_effect_set_still_documents_dangerous_tools():
     assert "execute" in SIDE_EFFECT_TOOLS
     assert "computer_click" in SIDE_EFFECT_TOOLS
+    assert "tv_launch_app" in SIDE_EFFECT_TOOLS
     assert "computer_inspect" not in SIDE_EFFECT_TOOLS
 
 

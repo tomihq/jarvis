@@ -111,6 +111,13 @@ def spotify_play_confirmation(result: dict) -> str:
     return f'Playing "{title}".'
 
 
+def tv_launch_confirmation(result: dict) -> str:
+    if result.get("error"):
+        return f"Couldn't open that on the TV: {result['error']}"
+    app = result.get("app") or result.get("target") or "the app"
+    return f"Opened {app} on the TV."
+
+
 SPOTIFY_RULE = ActionGroundingRule(
     name="spotify",
     tools=frozenset(
@@ -151,7 +158,43 @@ SPOTIFY_RULE = ActionGroundingRule(
     confirmers={"spotify_play": spotify_play_confirmation},
 )
 
-DEFAULT_RULES: list[ActionGroundingRule] = [SPOTIFY_RULE]
+TV_RULE = ActionGroundingRule(
+    name="tv",
+    tools=frozenset(
+        {
+            "tv_launch_app",
+            "tv_home",
+            "tv_back",
+            "tv_power",
+            "tv_status",
+        }
+    ),
+    # Scoped to TV/television wording so Spotify "Playing …" never matches.
+    claim_pattern=re.compile(
+        r"("
+        r"\b(opened|launched|starting)\b.{0,40}\b(tv|television|google\s*tv)\b|"
+        r"\b(on\s+the\s+(tv|television))\b|"
+        r"(^|\n)\s*Home\.\s*($|\n)|"
+        r"(^|\n)\s*Back\.\s*($|\n)|"
+        r"\b(turned\s+(the\s+)?(tv|television)\s+(on|off)|"
+        r"tv\s+(is\s+)?(on|off))\b"
+        r")",
+        re.IGNORECASE,
+    ),
+    nudge=(
+        "[Jarvis runtime] You claimed a Google TV action without calling a "
+        "tv_* tool this turn. Call the correct tool now "
+        "(tv_launch_app / tv_home / tv_back / tv_power / tv_status), then "
+        "confirm using only that tool's result."
+    ),
+    fallback=(
+        "I didn't actually control the TV yet — I need to call the TV tool "
+        "first. Say the command again and I'll do it."
+    ),
+    confirmers={"tv_launch_app": tv_launch_confirmation},
+)
+
+DEFAULT_RULES: list[ActionGroundingRule] = [SPOTIFY_RULE, TV_RULE]
 
 
 def default_grounding(active_tool_names: set[str]) -> ToolGrounding:

@@ -16,7 +16,7 @@ export LD_LIBRARY_PATH := $(NVIDIA_LIBS):$(LD_LIBRARY_PATH)
 
 UI_URL := http://127.0.0.1:8765
 
-.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status start stop restart status logs run ui clean
+.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start stop restart status logs run ui clean
 
 
 # ─────────────────────────────────────────────
@@ -111,6 +111,8 @@ CALENDAR_CREDENTIALS := $(HOME)/.config/jarvis-assistant/google-credentials.json
 CALENDAR_TOKEN := $(HOME)/.config/jarvis-assistant/google-calendar-token.json
 SPOTIFY_CREDENTIALS := $(HOME)/.config/jarvis-assistant/spotify-credentials.json
 SPOTIFY_TOKEN := $(HOME)/.config/jarvis-assistant/.spotify-token-cache
+TV_CONFIG := $(HOME)/.config/jarvis-assistant/tv.json
+TV_CERT := $(HOME)/.config/jarvis-assistant/tv-cert.pem
 
 
 calendar-auth: check-setup
@@ -155,6 +157,16 @@ spotify-status: check-setup
 		echo "  4. Ejecutá: make spotify-auth"; \
 		echo "  (Requiere Spotify Premium para controlar playback)"; \
 	fi
+
+
+tv-pair: check-setup
+	@echo "📺 Emparejando Google TV..."
+	@echo "  PC y tele en la misma LAN (Ethernet o Wi‑Fi da igual)."
+	@$(PYTHON) $(APP) --tv-pair $(HOST)
+
+
+tv-status: check-setup
+	@$(PYTHON) -c "from tools.tv import print_status; print_status()"
 
 
 # ─────────────────────────────────────────────

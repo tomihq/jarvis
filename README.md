@@ -147,6 +147,24 @@ make spotify-status
 
 Playback defaults to this PC's Spotify desktop app (launched automatically if needed). A registered device is still required for the Web API.
 
+## Google TV
+
+Control a Google TV / Android TV on the same LAN (Ethernet or Wi‑Fi — both fine) via the Android TV Remote protocol. No ADB or developer mode. Voice can: open apps (`tv_launch_app`, e.g. “open Stremio on the TV”), Home, Back, power toggle, and status.
+
+1. Note the TV IP (Settings → Network) while this PC is on the **same network**.
+2. Install deps if needed: `make install`
+3. Pair once (PIN appears on the TV):
+
+```bash
+make tv-pair
+# or: make tv-pair HOST=192.168.1.50
+make tv-status
+```
+
+Certs and host are stored under `~/.config/jarvis-assistant/` (`tv.json`, `tv-cert.pem`, `tv-key.pem`). Restart Jarvis after pairing so TV tools load.
+
+Known app aliases include `stremio`, `youtube`, `netflix`, `spotify`, `disney`, `prime` (deep links — package IDs alone are unreliable on Google TV). You can also pass a raw deep link or package name.
+
 ## Speech stack
 
 | Stage | Stack |

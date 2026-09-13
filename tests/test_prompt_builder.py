@@ -17,6 +17,7 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     # Packs declare their own enable hooks; just sanity-check structure.
     ids = {pack.id for pack in TOOL_PROMPT_PACKS}
     assert "spotify" in ids
+    assert "tv" in ids
     assert "computer" in ids
     assert "system" in ids
 
@@ -28,6 +29,10 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     spotify = next(p for p in TOOL_PROMPT_PACKS if p.id == "spotify")
     assert "spotify_play" in spotify.tools
     assert spotify.prompt_file == "tools/spotify.txt"
+
+    tv = next(p for p in TOOL_PROMPT_PACKS if p.id == "tv")
+    assert "tv_launch_app" in tv.tools
+    assert tv.prompt_file == "tools/tv.txt"
 
 
 def test_filter_tools_respects_enabled_packs():

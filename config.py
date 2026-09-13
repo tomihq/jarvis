@@ -108,6 +108,16 @@ SPOTIFY_POLL_INTERVAL_SEC = 2.5
 
 
 # ─────────────────────────────────────────────
+# Google TV (Android TV Remote v2)
+# ─────────────────────────────────────────────
+
+TV_CONFIG = CONFIG_PATH.parent / "tv.json"
+TV_CERT = CONFIG_PATH.parent / "tv-cert.pem"
+TV_KEY = CONFIG_PATH.parent / "tv-key.pem"
+TV_CLIENT_NAME = "Jarvis"
+
+
+# ─────────────────────────────────────────────
 # Voice enrollment
 # ─────────────────────────────────────────────
 

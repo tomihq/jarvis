@@ -1,0 +1,43 @@
+from agents.tool_grounding import (
+    TV_RULE,
+    ToolGrounding,
+    default_grounding,
+    tv_launch_confirmation,
+)
+
+
+def test_claims_tv_actions():
+    assert TV_RULE.claims("Opened Stremio on the TV.")
+    assert TV_RULE.claims("I launched Netflix on the television.")
+    assert TV_RULE.claims("Home.")
+    assert TV_RULE.claims("Back.")
+    assert TV_RULE.claims("Turned the TV off.")
+    assert not TV_RULE.claims('Playing "Instant Crush" by Daft Punk.')
+    assert not TV_RULE.claims("What can I help with?")
+
+
+def test_tv_launch_confirmation():
+    assert (
+        tv_launch_confirmation({"ok": True, "app": "stremio"})
+        == "Opened stremio on the TV."
+    )
+    assert "Couldn't open" in tv_launch_confirmation({"error": "offline"})
+
+
+def test_ungrounded_tv_claim_retries():
+    grounding = default_grounding(set(TV_RULE.tools))
+    first = grounding.review("Opened Stremio on the TV.", tools_used=set())
+    assert first.retry
+    second = grounding.review("Opened Stremio on the TV.", tools_used=set())
+    assert not second.retry
+    assert "didn't actually control the TV" in second.answer
+
+
+def test_tv_result_rewrites_final_answer():
+    grounding = ToolGrounding([TV_RULE], set(TV_RULE.tools))
+    grounding.observe(
+        "tv_launch_app",
+        {"ok": True, "app": "stremio", "target": "com.stremio.one"},
+    )
+    verdict = grounding.review("Sure.", tools_used={"tv_launch_app"})
+    assert verdict.answer == "Opened stremio on the TV."
