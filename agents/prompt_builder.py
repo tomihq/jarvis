@@ -34,6 +34,17 @@ def _calendar_enabled() -> bool:
 
 TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
     ToolPromptPack(
+        id="system",
+        tools=(
+            "system_info",
+            "execute_readonly",
+            "execute",
+            "processes",
+        ),
+        prompt_file="tools/system.txt",
+        enabled=lambda: True,
+    ),
+    ToolPromptPack(
         id="computer",
         tools=(
             "computer_find",

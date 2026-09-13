@@ -81,31 +81,26 @@ Transcription         Speaker embedding
                        │
                        ▼
                   Tool Registry
-           ┌───────┼────────┬──────────┐
-           │       │        │          │
-           ▼       ▼        ▼          ▼
-        Weather Calendar Web search  Computer
-                                       │
-                           ┌───────────┴───────────┐
-                           ▼                       ▼
-                     Accessibility              Vision
-                     / UI actions             (screenshot)
-                           │                       │
-                           └───────────┬───────────┘
-                                       ▼
-                                  Tool Result
-                                       │
-                                       ▼
-                                  Local Agent
-                                       │
-                                       ▼
-                                   Response
-                                       │
-                                       ▼
-                                  TTS / Piper
-                                       │
-                                       ▼
-                                    Speaker
+     ┌───────┬───────┬─────────┬────────┬──────────┐
+     │       │       │         │        │          │
+     ▼       ▼       ▼         ▼        ▼          ▼
+  Weather Calendar Web    System   Computer   Spotify
+                       (open apps) (UI / vision)
+                           │
+                           ▼
+                      Tool Result
+                           │
+                           ▼
+                      Local Agent
+                           │
+                           ▼
+                       Response
+                           │
+                           ▼
+                      TTS / Piper
+                           │
+                           ▼
+                        Speaker
 ```
 
 The system deliberately separates:
@@ -1056,7 +1051,13 @@ TOOLS = {
     "calendar_events": calendar_events,
     "web_search": web_search,
 
-    # Desktop control
+    # Host / OS control (open apps by discovery)
+    "system_info": system_info,
+    "execute_readonly": execute_readonly,
+    "execute": execute,
+    "processes": processes,
+
+    # Desktop UI control
     "computer_find": computer_find,
     "computer_click": computer_click,
     "computer_type": computer_type,
@@ -1065,6 +1066,10 @@ TOOLS = {
     "computer_hotkey": computer_hotkey,
     "computer_click_visual": computer_click_visual,
     "computer_type_focused": computer_type_focused,
+
+    # Spotify (when configured)
+    # spotify_now_playing, spotify_pause, spotify_resume,
+    # spotify_next, spotify_previous, spotify_play
 }
 ```
 
@@ -1248,7 +1253,9 @@ This complements the weather and calendar tools when a question does not fit a f
 
 In addition to retrieving information, Jarvis can act on the desktop through computer-control tools.
 
-These tools cover everyday tasks such as opening applications, clicking UI elements, typing, scrolling, and using shortcuts without giving the LLM unrestricted system access.
+These tools cover interacting with UI inside applications that are already open: clicking elements, typing, scrolling, and shortcuts — without giving the LLM unrestricted system access.
+
+**Opening an application by name** is handled by the OS Control tools (§28), not by clicking dock icons with vision.
 
 ## Layers
 
@@ -1290,11 +1297,67 @@ For a simple visual click, the model is not expected to compose `locate` and `cl
 
 The fast path (Intent Router and allowlist) is ideal for fixed, safe actions such as `lock`, volume control, and opening a terminal.
 
-Computer control handles the rest: interacting with specific applications, dynamic UIs, and multistep workflows that do not fit a static `argv`, while keeping execution behind the registry.
+Computer control handles interacting with specific applications, dynamic UIs, and multistep workflows that do not fit a static `argv`, while keeping execution behind the registry.
 
 ---
 
-# 28. Tool Result Loop
+# 28. OS Control / System Tools
+
+Jarvis can open applications by name without hardcoded per-app launchers (`open_spotify()`, `open_brave()`, etc.).
+
+The agent receives **host primitives**, researches the machine when needed, discovers how to launch the app, executes it, and verifies the result.
+
+```text
+User: "Open Brave"
+        ↓
+Agent
+        ↓
+system_info → processes → execute_readonly → execute → processes
+        ↓
+Brief confirmation (or "not installed")
+```
+
+## Layers
+
+```text
+Agent
+  ↓
+System tools (agnostic)
+  ↓
+OperatingSystem ABC
+  ↓
+LinuxOperatingSystem (V1)
+```
+
+Registered tools:
+
+| Tool | Role |
+|------|------|
+| `system_info` | OS / distribution / version / architecture |
+| `execute_readonly` | Inspection-only commands (discover apps / paths) |
+| `execute` | Launch an application (detached) |
+| `processes` | List / filter running processes (verify / already-open) |
+
+`web_search` remains available as a fallback when local discovery fails.
+
+## Security
+
+These tools are **not** a free shell:
+
+- Commands are parsed with `shlex` and run with `shell=False` (argv only).
+- `execute_readonly` allows only an inspection binary allowlist (`which`, `find`, `ls`, `cat`, `ps`, `flatpak list`, …).
+- `execute` is launch-oriented: denylist for destructive binaries; no `bash -c` / interpreter code flags; `flatpak run` / `snap run` allowed as launch wrappers.
+- No per-app knowledge lives in this layer — only OS capabilities.
+
+## Platform
+
+V1 implements Linux only (`system/linux.py`). The ABC and factory leave room for other OS backends later. Unsupported hosts return `unsupported_os`.
+
+Fast-path allowlist entries such as `firefox` / `terminal` remain as latency optimizations; unknown “open \<app\>” requests use this agent loop.
+
+---
+
+# 29. Tool Result Loop
 
 A tool call normally requires two inference passes.
 
@@ -1358,7 +1421,7 @@ Final response
 
 ---
 
-# 29. Conversation Sessions
+# 30. Conversation Sessions
 
 Jarvis uses conversation sessions after the wake word.
 
@@ -1434,7 +1497,7 @@ Current memory is session-scoped: a sliding window of messages and recent events
 
 ---
 
-# 30. Conversation Context
+# 31. Conversation Context
 
 Conversation context can be represented as a sequence of messages:
 
@@ -1489,7 +1552,7 @@ This limits the size of the context sent to the model.
 
 ---
 
-# 31. Text-to-Speech
+# 32. Text-to-Speech
 
 Jarvis responses are synthesized using Piper.
 
@@ -1513,7 +1576,7 @@ This allows the agent to respond verbally without external speech-synthesis serv
 
 ---
 
-# 32. TTS Sanitization
+# 33. TTS Sanitization
 
 Text generated by an LLM can contain elements that should not be spoken:
 
@@ -1561,7 +1624,7 @@ Piper
 
 ---
 
-# 33. Process Management
+# 34. Process Management
 
 Jarvis can run in the background with:
 
@@ -1599,7 +1662,7 @@ make logs
 
 ---
 
-# 34. Makefile Lifecycle
+# 35. Makefile Lifecycle
 
 The Makefile defines the project lifecycle.
 
@@ -1630,7 +1693,7 @@ As a result, users normally do not need to manage the virtual environment manual
 
 ---
 
-# 35. Security Model
+# 36. Security Model
 
 Jarvis uses multiple independent layers.
 
@@ -1669,7 +1732,7 @@ Jarvis uses multiple independent layers.
                                │
                                ▼
                     Known functions
-                    (APIs / computer)
+                    (APIs / system / computer)
 ```
 
 The architecture preserves an important property:
@@ -1679,6 +1742,8 @@ Whisper does not control the shell.
 
 Qwen does not control the shell.
 Qwen does not move the mouse directly.
+OS tools accept command strings, but trusted code parses them into argv
+and enforces allowlists / denylists (`shell=False`).
 ```
 
 Models produce information or structured intents.
@@ -1687,7 +1752,7 @@ Deterministic code—the allowlist and tool registry—controls which operations
 
 ---
 
-# 36. Security Boundaries
+# 37. Security Boundaries
 
 The system defines several trust levels:
 
@@ -1739,7 +1804,7 @@ known weather()
 
 ---
 
-# 37. Speaker Verification Security
+# 38. Speaker Verification Security
 
 Speaker verification reduces the risk of accepting commands from other people.
 
@@ -1775,7 +1840,7 @@ execute
 
 ---
 
-# 38. Performance Strategy
+# 39. Performance Strategy
 
 Jarvis avoids running heavyweight models when they are unnecessary.
 
@@ -1853,7 +1918,7 @@ Qwen is not required either.
 
 ---
 
-# 39. Fast Path vs Slow Path
+# 40. Fast Path vs Slow Path
 
 Jarvis has two primary paths.
 
@@ -1912,7 +1977,7 @@ This separation makes it possible to use a local LLM as the final interpretation
 
 ---
 
-# 40. Current Stack
+# 41. Current Stack
 
 ```text
 Audio capture          sounddevice / soundfile
@@ -1928,14 +1993,15 @@ Weather                Open-Meteo
 Web search             DuckDuckGo (ddgs)
 Calendar               Google Calendar API (optional)
 Desktop input          PyAutoGUI
+OS control             system/ (Linux V1; argv allowlists)
 Numerical ops          NumPy
-Process execution      subprocess (allowlist only)
+Process execution      subprocess (allowlist / typed tools only)
 Orchestration          Python / Make
 ```
 
 ---
 
-# 41. Current Architecture Summary
+# 42. Current Architecture Summary
 
 The current architecture can be summarized as follows:
 
@@ -1986,9 +2052,9 @@ The current architecture can be summarized as follows:
                       ▼              ┌──────┴───────┐
                ┌─────────────┐       │              │
                │   System    │       ▼              ▼
-               │   Action    │   Info APIs     Computer
-               └─────────────┘   (weather /    (a11y /
-                                  calendar /    vision)
+               │   Action    │   Info APIs     System + Computer
+               └─────────────┘   (weather /    (open apps /
+                                  calendar /    a11y / vision)
                                   search)
                                         │
                                         ▼
@@ -2006,7 +2072,7 @@ The current architecture can be summarized as follows:
 
 ---
 
-# 42. Customization
+# 43. Customization
 
 Jarvis is designed so that another person can adapt it without rebuilding the pipeline.
 
@@ -2042,11 +2108,12 @@ The rule that applies to every customization is:
 ```text
 New capability → explicit registry / allowlist entry
 Never → free-form shell or arbitrary code from the model
+(OS tools parse to argv + allowlists; still not a free shell)
 ```
 
 ---
 
-# 43. Design Principle
+# 44. Design Principle
 
 Jarvis's core principle is:
 
@@ -2096,5 +2163,5 @@ This keeps Jarvis:
 - conversational.
 
 
-# 44. Running Tests
+# 45. Running Tests
 python3 -m tests.[file]

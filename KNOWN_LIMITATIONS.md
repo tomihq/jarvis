@@ -12,3 +12,9 @@ If the user starts speaking again in that window, those frames may not enter the
 - With `base.en` on GPU the pause is usually hundreds of milliseconds, not seconds.
 - Soft / hard semantic endpointing already covers the main product goal: wait mid-thought, answer quickly on short complete commands.
 - If real use shows clipped continuations after pauses, the next step is running partial Whisper on a thread without pausing the InputStream — an optimization, not a blocker for validating the semantic design.
+
+## OS Control V1 is Linux-only and launch-oriented
+
+`system/` implements host primitives (`system_info`, `execute_readonly`, `execute`, `processes`) with a Linux backend only. Other platforms return `unsupported_os`.
+
+Opening an app by name works via agent discovery — there is no portable `focus_application` yet. "Open X" always launches a new instance via `execute` even if X is already running; it does not focus an existing window. The readonly command allowlist may not cover every obscure inspection binary; launch does not install software or modify the system.

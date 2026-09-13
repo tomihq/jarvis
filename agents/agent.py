@@ -11,6 +11,7 @@ from computer.ollama_vision import OllamaVisionProvider
 from computer.pyautogui_provider import PyAutoGUIProvider
 from computer.tools import ComputerTools
 from features.session.session_memory import SessionMemory
+from system.tools import SystemTools
 from tools.registry import weather
 from tools.calendar import _get_service, _parse_datetime
 from tools.web_search import web_search
@@ -31,6 +32,7 @@ desktop = DesktopController(
 )
 
 computer_tools = ComputerTools(desktop)
+system_tools = SystemTools()
 
 # Final replies that claim Spotify did something — only valid after a real tool call.
 _SPOTIFY_CLAIM_RE = re.compile(
@@ -302,6 +304,60 @@ def spotify_play(query: str) -> dict:
     return spotify_api.play_search(query)
 
 
+def system_info() -> dict:
+    """
+    Get basic information about the host operating system.
+
+    Use at the start of OS tasks (especially opening applications) so you
+    know whether this machine is Linux and which distribution it runs.
+    """
+    return system_tools.system_info()
+
+
+def execute_readonly(command: str) -> dict:
+    """
+    Run an inspection-only command to discover how the host is set up.
+
+    Use to find applications and launch paths (e.g. "which brave-browser",
+    "flatpak list", "ls /usr/share/applications"). Does not modify the
+    system. Destructive or write commands are rejected.
+
+    Args:
+        command: A single inspection command as a string (no shell pipes).
+    """
+    return system_tools.execute_readonly(command)
+
+
+def execute(command: str) -> dict:
+    """
+    Launch an application or host action discovered via research.
+
+    V1 is for starting apps (e.g. "brave-browser", "/usr/bin/firefox",
+    "flatpak run com.spotify.Client"). Not for installs, file changes,
+    or free-form shell scripts.
+
+    Args:
+        command: Launch argv as a single string (no shell pipes).
+    """
+    return system_tools.execute(command)
+
+
+def processes(name_contains: str | None = None) -> dict:
+    """
+    List running processes, optionally filtered by a name substring.
+
+    Use to verify that an app started after execute, or when the user
+    asks what is running. Do NOT use this to refuse launching: if the
+    user asked to open/launch/start an app, always call execute even
+    when processes already show it running.
+
+    Args:
+        name_contains: Optional case-insensitive substring to filter by
+            process name or command line (e.g. "spotify", "brave").
+    """
+    return system_tools.processes(name_contains=name_contains)
+
+
 TOOLS = {
     "calendar_events": calendar_events,
     "weather": weather,
@@ -312,6 +368,10 @@ TOOLS = {
     "spotify_next": spotify_next,
     "spotify_previous": spotify_previous,
     "spotify_play": spotify_play,
+    "system_info": system_info,
+    "execute_readonly": execute_readonly,
+    "execute": execute,
+    "processes": processes,
     "computer_find": computer_find,
     "computer_click": computer_click,
     "computer_type": computer_type,
@@ -338,6 +398,22 @@ TOOL_METADATA = {
     "web_search": {
         "summary": "Search the internet",
         "example": "What's Emma Stone doing lately?",
+    },
+    "system_info": {
+        "summary": "Get the host OS / distribution info",
+        "example": "What operating system is this?",
+    },
+    "execute_readonly": {
+        "summary": "Inspect the system with a readonly command",
+        "example": "which brave-browser",
+    },
+    "execute": {
+        "summary": "Launch an application on the host",
+        "example": "Open Brave",
+    },
+    "processes": {
+        "summary": "List or filter running processes (verify after launch)",
+        "example": "Did Brave start?",
     },
     "spotify_now_playing": {
         "summary": "Show the current Spotify track",

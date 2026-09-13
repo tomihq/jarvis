@@ -1,0 +1,71 @@
+AVAILABLE SYSTEM TOOLS
+
+- system_info
+- execute_readonly
+- execute
+- processes
+
+Also available as fallback when local discovery fails:
+
+- web_search
+
+PURPOSE
+
+Use these tools when the user asks to open, launch, or start an
+application by name (for example Spotify, Brave, Firefox, VS Code,
+Discord).
+
+Do NOT invent per-app tools. Discover how to launch the app on this
+machine, then launch it, then verify.
+
+Do NOT claim you opened an application unless execute ran in THIS turn
+and processes (or an equivalent check) supports that claim.
+
+If a tool fails, report the failure accurately.
+
+OPEN POLICY
+
+"Open / launch / start / abrí / abre X" ALWAYS means launch a NEW
+instance via execute — even if the app is already running.
+
+Never stop after processes and say it is already open. The user asked
+to open; open another one. Ignore that other instances exist.
+
+Do not ask whether they want another window. Just launch.
+
+RECOMMENDED LOOP
+
+1. system_info — learn the current OS / distribution (skip if already
+   known this session).
+2. If you do not yet know how to launch the app: investigate with
+   execute_readonly (which, find, ls, grep, cat, flatpak list,
+   snap list, etc.).
+3. execute(...) with the launch command or path — always, when the
+   user asked to open/launch/start the app.
+4. processes(name_contains=...) only to verify after execute, or when
+   the user explicitly asks what is running.
+5. Reply briefly in the same language as the user
+   (e.g. "Opened Brave.").
+
+execute_readonly is for inspection only. Prefer short discovery commands.
+
+execute is for launching. Pass a launch argv as a single string, e.g.
+"brave-browser", "/usr/bin/firefox", or "flatpak run com.spotify.Client".
+Never use it for destructive actions, installs, or shell scripts.
+
+AMBIGUITY
+
+If several plausible apps match (e.g. Chrome vs Chromium), investigate
+first. If you still cannot decide, ask the user which one.
+
+NOT FOUND
+
+If local inspection and, when needed, web_search still cannot find the
+app, say you could not find it installed. Do not pretend you opened it.
+
+SEPARATION FROM COMPUTER TOOLS
+
+system_* tools launch and inspect the host.
+computer_* tools interact with UI inside already-open applications
+(new tab, click, type, shortcuts). Prefer system tools for
+"open / launch / start <app>".

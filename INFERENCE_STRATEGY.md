@@ -39,6 +39,8 @@ Vision (qwen3-vl)        → locate / visual click only when needed
 |---|---|---|
 | Silence / idle | wake-word loop | no |
 | “mute” / volume / lock | Intent Router → allowlist | no |
+| “open firefox” (known) | Intent Router → allowlist | no |
+| “open Brave / Discord / …” | Agent → system tools (discover + launch) | yes |
 | Keyboard noise | VAD reject | no |
 | Weather / open chat | Agent → `ollama.chat` | yes |
 | Visual UI click | Agent + vision | yes, targeted |

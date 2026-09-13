@@ -18,6 +18,12 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     ids = {pack.id for pack in TOOL_PROMPT_PACKS}
     assert "spotify" in ids
     assert "computer" in ids
+    assert "system" in ids
+
+    system = next(p for p in TOOL_PROMPT_PACKS if p.id == "system")
+    assert "execute" in system.tools
+    assert "execute_readonly" in system.tools
+    assert system.prompt_file == "tools/system.txt"
 
     spotify = next(p for p in TOOL_PROMPT_PACKS if p.id == "spotify")
     assert "spotify_play" in spotify.tools
@@ -29,12 +35,16 @@ def test_filter_tools_respects_enabled_packs():
         "weather": lambda: None,
         "spotify_play": lambda q: None,
         "computer_find": lambda: None,
+        "system_info": lambda: None,
+        "execute": lambda c: None,
         "calendar_events": lambda a, b: None,
     }
     filtered = filter_tools(fake)
-    # Always-on packs should keep weather + computer.
+    # Always-on packs should keep weather + computer + system.
     assert "weather" in filtered
     assert "computer_find" in filtered
+    assert "system_info" in filtered
+    assert "execute" in filtered
     # Spotify / calendar only if configured on this machine.
     enabled = {p.id for p in enabled_packs()}
     if "spotify" in enabled:

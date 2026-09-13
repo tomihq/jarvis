@@ -164,7 +164,7 @@ List allowlisted actions:
 .venv/bin/python jarvis.py --list-actions
 ```
 
-Examples: unlock / lock session, open apps, volume / mute, shutdown, end session, Spotify controls, plus agent tools (weather, calendar, web search, computer control).
+Examples: unlock / lock session, open apps (fast-path for a few known ones; otherwise agent discovery via system tools), volume / mute, Spotify controls, plus agent tools (weather, calendar, web search, OS control, computer control).
 
 ## Process model
 
@@ -178,6 +178,7 @@ Examples: unlock / lock session, open apps, volume / mute, shutdown, end session
 - Wake word, STT, and speaker verification run **locally**.
 - Transcription never becomes arbitrary shell.
 - Dangerous actions can require a fresh voice check even inside an open session.
+- OS control opens apps via discovered launch commands behind argv allowlists (`shell=False`) — not a free shell agent.
 - Computer control prefers accessibility / UI trees; vision (`qwen3-vl`) is a fallback, not the default.
 
 ```text
