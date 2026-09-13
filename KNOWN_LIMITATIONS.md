@@ -18,3 +18,13 @@ If the user starts speaking again in that window, those frames may not enter the
 `system/` implements host primitives (`system_info`, `execute_readonly`, `execute`, `processes`) with a Linux backend only. Other platforms return `unsupported_os`.
 
 Opening an app by name works via agent discovery — there is no portable `focus_application` tool yet. On X11, `execute` launches the app and then tries to raise the matching window on the **primary** monitor (keeps size; does not force fullscreen). Wayland / failed window match still leave focus to the compositor. The readonly command allowlist may not cover every obscure inspection binary; launch does not install software or modify the system.
+
+## Action grounding assumes a single “play” domain (Spotify)
+
+`agents/tool_grounding.py` retries or replaces final replies that look like playback claims (“Playing…”, “Paused.”, etc.) when no Spotify tool ran in that turn. It does **not** infer user intent: if Spotify tools are enabled, a generic “play” confirmation without a Spotify call is treated as an ungrounded Spotify claim.
+
+### Why we accept this for now
+
+- Today Spotify is the only real-world player Jarvis controls; the failure mode (voice says it played, nothing happened) is worse than over-nudging toward Spotify tools.
+- Prompt-only rules already say “don’t claim play without a tool”; the runtime guard is defense in depth for a local LLM that still invents success.
+- If a second play target appears (YouTube, local media, games, etc.), this rule becomes a bias: claims must be scoped per domain or gated on intent, not a single playback regex pointed at Spotify.
