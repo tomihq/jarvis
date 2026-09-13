@@ -2,8 +2,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 
-MAX_MESSAGES = 10
-MAX_EVENTS = 20
+# Keep only the last couple of turns. Enough for short follow-ups
+# ("play something" → offer → "yes"), not long chat persistence.
+MAX_MESSAGES = 4
+MAX_EVENTS = 8
 
 
 @dataclass

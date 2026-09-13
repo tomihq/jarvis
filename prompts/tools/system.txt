@@ -33,6 +33,10 @@ to open; open another one. Ignore that other instances exist.
 
 Do not ask whether they want another window. Just launch.
 
+After execute, the host brings the new window to the front on the
+primary monitor when possible (X11). Do not use computer tools just to
+raise the window you just launched.
+
 RECOMMENDED LOOP
 
 1. system_info — learn the current OS / distribution (skip if already

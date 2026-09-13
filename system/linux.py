@@ -153,6 +153,15 @@ class LinuxOperatingSystem(OperatingSystem):
         except CommandValidationError as exc:
             return {"error": str(exc), "ok": False}
 
+        before_ids: set[int] = set()
+        try:
+            from .window_x11 import X11Presenter, session_is_x11
+
+            if session_is_x11():
+                before_ids = X11Presenter().client_window_ids()
+        except Exception:
+            before_ids = set()
+
         try:
             proc = subprocess.Popen(
                 argv,
@@ -170,11 +179,24 @@ class LinuxOperatingSystem(OperatingSystem):
         except OSError as exc:
             return {"ok": False, "error": str(exc), "argv": argv}
 
+        presented: dict = {"ok": False, "skipped": True, "reason": "not_attempted"}
+        try:
+            from .window_x11 import present_launched_app
+
+            presented = present_launched_app(
+                proc.pid,
+                argv,
+                before_ids=before_ids,
+            )
+        except Exception as exc:
+            presented = {"ok": False, "error": str(exc)}
+
         return {
             "ok": True,
             "argv": argv,
             "pid": proc.pid,
             "launched": True,
+            "presented": presented,
         }
 
     def processes(self, name_contains: str | None = None) -> dict:

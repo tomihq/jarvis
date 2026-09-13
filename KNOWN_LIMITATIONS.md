@@ -17,4 +17,4 @@ If the user starts speaking again in that window, those frames may not enter the
 
 `system/` implements host primitives (`system_info`, `execute_readonly`, `execute`, `processes`) with a Linux backend only. Other platforms return `unsupported_os`.
 
-Opening an app by name works via agent discovery — there is no portable `focus_application` yet. "Open X" always launches a new instance via `execute` even if X is already running; it does not focus an existing window. The readonly command allowlist may not cover every obscure inspection binary; launch does not install software or modify the system.
+Opening an app by name works via agent discovery — there is no portable `focus_application` tool yet. On X11, `execute` launches the app and then tries to raise the matching window on the **primary** monitor (keeps size; does not force fullscreen). Wayland / failed window match still leave focus to the compositor. The readonly command allowlist may not cover every obscure inspection binary; launch does not install software or modify the system.

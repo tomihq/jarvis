@@ -336,6 +336,9 @@ def execute(command: str) -> dict:
     "flatpak run com.spotify.Client"). Not for installs, file changes,
     or free-form shell scripts.
 
+    On X11, after launch the host raises the new window on the primary
+    monitor (keeps size; does not force fullscreen).
+
     Args:
         command: Launch argv as a single string (no shell pipes).
     """
@@ -517,6 +520,7 @@ class Agent:
                 model=MODEL,
                 messages=messages,
                 tools=list(active_tools.values()),
+                options={"num_ctx": 8192},
                 keep_alive="5m",
             )
 
