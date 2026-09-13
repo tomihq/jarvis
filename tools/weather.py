@@ -110,5 +110,7 @@ def get_weather(city: str, country: str | None = None) -> dict:
         "detail": "\n".join(detail_lines),
         "location": place,
         "temperature_c": temp,
+        "feels_like_c": feels,
+        "humidity_pct": humidity,
         "conditions": conditions,
     }

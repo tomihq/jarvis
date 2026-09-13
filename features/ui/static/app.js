@@ -19,6 +19,14 @@
   const sessionStatus = document.getElementById("session-status");
   const waveCanvas = document.getElementById("wave");
   const waveCtx = waveCanvas.getContext("2d");
+  const atmoPanel = document.querySelector(".atmo-panel");
+  const atmoTemp = document.getElementById("atmo-temp");
+  const atmoPlace = document.getElementById("atmo-place");
+  const atmoConditions = document.getElementById("atmo-conditions");
+  const atmoFeels = document.getElementById("atmo-feels");
+  const atmoHumidity = document.getElementById("atmo-humidity");
+
+  const WEATHER_REFRESH_MS = 5 * 60 * 1000;
 
   let expanded = false;
   let ws = null;
@@ -152,6 +160,53 @@
     clockEl.textContent = `${h}:${m}:${s}.${ms}`;
   }
 
+  function formatTemp(value) {
+    if (value == null || Number.isNaN(Number(value))) return "--°";
+    return `${Math.round(Number(value))}°`;
+  }
+
+  function shortPlace(location) {
+    if (!location) return "CABA · LOCAL";
+    const parts = String(location).split(",").map((p) => p.trim());
+    if (parts[0].toLowerCase().includes("buenos aires")) {
+      return "CABA · AR";
+    }
+    return parts.slice(0, 2).join(" · ").toUpperCase();
+  }
+
+  function renderWeather(data) {
+    atmoPanel.dataset.status = "live";
+    atmoTemp.textContent = formatTemp(data.temperature_c);
+    atmoPlace.textContent = shortPlace(data.location);
+    atmoConditions.textContent = data.conditions || "—";
+    atmoFeels.textContent = formatTemp(data.feels_like_c);
+    atmoHumidity.textContent =
+      data.humidity_pct == null ? "--%" : `${Math.round(Number(data.humidity_pct))}%`;
+  }
+
+  function renderWeatherError() {
+    atmoPanel.dataset.status = "error";
+    atmoTemp.textContent = "--°";
+    atmoPlace.textContent = "CABA · OFFLINE";
+    atmoConditions.textContent = "SIGNAL LOST";
+    atmoFeels.textContent = "--°";
+    atmoHumidity.textContent = "--%";
+  }
+
+  async function fetchWeather() {
+    try {
+      const res = await fetch("/api/weather", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      renderWeather(data);
+      pushLog(`ATMO · ${formatTemp(data.temperature_c)} ${data.conditions || ""}`.trim());
+    } catch (_) {
+      renderWeatherError();
+      pushLog("ATMO · UPLINK FAILED");
+    }
+  }
+
   function updateCoords() {
     // Decorative local readout — not real GPS.
     const lat = (-34.6 + Math.sin(Date.now() / 90000) * 0.01).toFixed(4);
@@ -230,9 +285,11 @@
   setExpanded(false);
   pushLog("HUD ONLINE");
   connect();
+  fetchWeather();
   tickClock();
   updateCoords();
   setInterval(tickClock, 40);
   setInterval(updateCoords, 1500);
+  setInterval(fetchWeather, WEATHER_REFRESH_MS);
   drawWave();
 })();

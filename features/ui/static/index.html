@@ -29,6 +29,31 @@
       </header>
 
       <aside class="hud-left" aria-hidden="true">
+        <div class="panel atmo-panel">
+          <p class="panel-label">ATMO // LOCAL</p>
+          <div class="atmo-core">
+            <p id="atmo-temp" class="atmo-temp">--°</p>
+            <div class="atmo-meta">
+              <p id="atmo-place" class="atmo-place">CABA · SCANNING</p>
+              <p id="atmo-conditions" class="atmo-conditions">—</p>
+            </div>
+          </div>
+          <div class="atmo-stats">
+            <div class="atmo-stat">
+              <span class="atmo-stat-label">FEELS</span>
+              <span id="atmo-feels" class="atmo-stat-value">--°</span>
+            </div>
+            <div class="atmo-stat">
+              <span class="atmo-stat-label">RH</span>
+              <span id="atmo-humidity" class="atmo-stat-value">--%</span>
+            </div>
+            <div class="atmo-stat">
+              <span class="atmo-stat-label">SRC</span>
+              <span class="atmo-stat-value">OM</span>
+            </div>
+          </div>
+          <div class="atmo-scan" aria-hidden="true"></div>
+        </div>
         <div class="panel bars-panel">
           <p class="panel-label">SYS // LOAD</p>
           <div class="bars">

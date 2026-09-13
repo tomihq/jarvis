@@ -1,6 +1,20 @@
 # Jarvis — Technical Documentation
 
-Este documento describe la arquitectura interna de Jarvis, incluyendo procesamiento de audio, wake-word detection, voice activity detection, speech-to-text, speaker verification, perfiles de voz, routing determinístico, agente local, tools, text-to-speech y ejecución segura de acciones.
+Jarvis es un **asistente personal local**, pensado para correr en tu máquina y adaptarse a cómo trabajás vos.
+
+El objetivo de diseño es simple:
+
+```text
+Local by default.
+Customizable by anyone.
+Useful for many kinds of tasks.
+```
+
+No es un chatbot en la nube con permisos mágicos sobre el sistema. Es un pipeline por capas donde cada etapa tiene un rol claro: escuchar, entender, autorizar, decidir, actuar y responder — siempre con límites explícitos en código.
+
+Este documento describe esa arquitectura: audio, wake-word, VAD, speech-to-text, speaker verification, routing semántico, agente local, tools (información + control de escritorio), sesiones, TTS y el modelo de seguridad.
+
+Si querés reutilizar Jarvis para otro usuario, otro set de comandos o otras tools, la idea es que puedas hacerlo cambiando configuración, prompts y el registry — no reescribiendo el pipeline.
 
 ---
 
@@ -45,10 +59,13 @@ Transcription         Speaker embedding
     │                      ▼
     │                Voice verification
     │                      │
+    │                      ▼
+    │                Auth session
+    │                      │
     └──────────┬───────────┘
                │
                ▼
-      Deterministic Router
+      Semantic Intent Router
                │
         ┌──────┴───────┐
         │              │
@@ -64,25 +81,31 @@ Transcription         Speaker embedding
                        │
                        ▼
                   Tool Registry
-                  ┌────┼─────┐
-                  │    │     │
-                  ▼    ▼     ▼
-               Weather Calendar ...
-                  │
-                  ▼
-               Tool Result
-                  │
-                  ▼
-               Local Agent
-                  │
-                  ▼
-               Response
-                  │
-                  ▼
-              TTS / Piper
-                  │
-                  ▼
-               Speaker
+           ┌───────┼────────┬──────────┐
+           │       │        │          │
+           ▼       ▼        ▼          ▼
+        Weather Calendar Web search  Computer
+                                       │
+                           ┌───────────┴───────────┐
+                           ▼                       ▼
+                     Accessibility              Vision
+                     / UI actions             (screenshot)
+                           │                       │
+                           └───────────┬───────────┘
+                                       ▼
+                                  Tool Result
+                                       │
+                                       ▼
+                                  Local Agent
+                                       │
+                                       ▼
+                                   Response
+                                       │
+                                       ▼
+                                  TTS / Piper
+                                       │
+                                       ▼
+                                    Speaker
 ```
 
 El sistema separa deliberadamente:
@@ -91,15 +114,15 @@ El sistema separa deliberadamente:
 2. detección de habla humana;
 3. reconocimiento del contenido;
 4. reconocimiento de identidad;
-5. interpretación determinística;
-6. interpretación mediante LLM;
-7. selección controlada de tools;
-8. autorización;
-9. ejecución;
+5. sesión autenticada (evitar re-verificar en cada frase);
+6. interpretación determinística / semántica rápida;
+7. interpretación mediante LLM;
+8. selección controlada de tools;
+9. autorización y ejecución;
 10. generación de respuesta;
 11. síntesis de voz.
 
-Esta separación permite que cada capa tenga una responsabilidad específica.
+Esta separación permite que cada capa tenga una responsabilidad específica, y que alguien pueda extender Jarvis (nuevos comandos, nuevas tools, otra personalidad) sin mezclar voz, identidad y ejecución.
 
 ---
 
@@ -728,69 +751,55 @@ Los valores mostrados son ilustrativos.
 
 ---
 
-# 17. Deterministic Routing
+# 17. Semantic Intent Routing
 
-Una vez que:
+Una vez que Whisper produjo una transcripción (y la identidad / sesión lo permiten), el texto pasa primero por un **router semántico**, no por el LLM.
 
-1. Whisper produjo una transcripción;
-2. speaker verification aceptó la identidad;
+Implementación actual:
 
-la transcripción pasa primero por el router determinístico.
+```text
+sentence-transformers/all-MiniLM-L6-v2
+```
+
+Cada intent conocido tiene ejemplos de frases. Jarvis calcula el embedding de la transcripción, lo compara con el centroide de cada intent (similaridad coseno) y solo acepta un match si:
+
+1. el score supera un umbral (`INTENT_THRESHOLD`);
+2. el margen respecto del segundo mejor intent es suficiente (`INTENT_MARGIN`).
 
 Conceptualmente:
 
 ```text
-"open visual studio code"
+"can you lock my computer"
           ↓
-    parse_command()
+    IntentRouter.detect()
           ↓
-       vscode
+         lock
 ```
 
-El parser intenta asociar la transcripción con acciones conocidas.
-
-Puede utilizar:
-
-- coincidencias exactas;
-- aliases;
-- fuzzy matching.
-
-Sin embargo, desde la incorporación del agente local, el fuzzy matching tiene una función más conservadora.
-
-Antes:
-
-```text
-Try to understand almost anything
-using fuzzy matching.
-```
-
-Ahora:
-
-```text
-Only bypass the LLM when confidence
-in a deterministic command is high.
-```
-
-Por ejemplo:
-
-```text
-"open visual studio code"
-
-→ vscode
-→ high confidence
-→ deterministic path
-```
-
-Mientras que:
+Si la similitud es baja o ambigua, no hay match:
 
 ```text
 "what about you bro?"
-
-→ low confidence
-→ agent path
+          ↓
+    no local action
+          ↓
+      agent path
 ```
 
-Esto evita interpretar conversación casual como comandos del sistema.
+La regla de diseño es:
+
+```text
+Only bypass the LLM when confidence
+in a known system command is high.
+```
+
+Esto evita interpretar conversación casual como comandos del sistema, y mantiene los intents rápidos / predecibles fuera del agente.
+
+Los intents se definen en código (`INTENT_EXAMPLES` + `COMMANDS`). Agregar un comando nuevo para otro usuario o flujo de trabajo es, en la práctica:
+
+1. ejemplos de frases en el router;
+2. entrada en la allowlist (`argv` fijo);
+3. respuesta TTS opcional.
 
 ---
 
@@ -801,23 +810,24 @@ Los comandos conocidos utilizan un fast path.
 ```text
 Transcription
       ↓
-Deterministic parser
+Semantic Intent Router
       ↓
 Known action
       ↓
 Allowlist
       ↓
-Action executor
+Action executor (subprocess)
 ```
 
-Ejemplos:
+Ejemplos actuales:
 
 ```text
-open vscode
-lock computer
-volume up
-mute
+lock / unlock computer
 open terminal
+open firefox
+volume up / down
+mute
+help
 ```
 
 Estos comandos no necesitan pasar por el LLM.
@@ -829,7 +839,7 @@ Esto reduce:
 - uso de GPU;
 - comportamiento no determinístico.
 
-El LLM funciona como fallback, no como primera capa para cada interacción.
+El LLM funciona como fallback para lenguaje abierto, preguntas y tareas que requieren tools — no como primera capa para cada interacción.
 
 ---
 
@@ -841,9 +851,12 @@ Conceptualmente:
 
 ```python
 COMMANDS = {
-    "vscode": {...},
-    "terminal": {...},
-    "volume_up": {...},
+    "unlock": {"argv": ["loginctl", "unlock-session"], "dangerous": True},
+    "lock": {"argv": ["loginctl", "lock-session"], "dangerous": True},
+    "terminal": {"argv": ["gnome-terminal"], "background": True},
+    "firefox": {"argv": ["firefox"], "background": True},
+    "volume_up": {"argv": ["wpctl", "set-volume", ...]},
+    # ...
 }
 ```
 
@@ -864,7 +877,7 @@ En cambio:
 ```text
 Whisper
    ↓
-Parser
+Intent Router
    ↓
 Known intent
    ↓
@@ -875,29 +888,29 @@ Known argv
 subprocess
 ```
 
-El parser produce una intención interna, no un comando shell arbitrario.
+El router produce una intención interna, no un comando shell arbitrario.
 
 ---
 
 # 20. Local Agent
 
-Cuando el router determinístico no encuentra un comando con suficiente confianza, Jarvis delega la interpretación a un agente local.
+Cuando el Intent Router no encuentra un comando con suficiente confianza, Jarvis delega la interpretación a un agente local.
 
 Actualmente el agente utiliza:
 
 ```text
 Ollama
    +
-Qwen3 0.6B
+qwen3:4b-instruct
 ```
 
-El objetivo del modelo no es controlar directamente la computadora.
+El modelo **no** controla directamente la computadora ni el shell.
 
 Sus responsabilidades incluyen:
 
 - conversación natural;
 - interpretación de lenguaje natural;
-- resolución de referencias;
+- resolución de referencias en la sesión;
 - selección de tools;
 - estructuración de argumentos;
 - interpretación de resultados;
@@ -918,7 +931,22 @@ Qwen
 weather(city="Buenos Aires")
 ```
 
-El modelo selecciona una capacidad conocida, pero la ejecución real continúa estando controlada por código Python.
+O, para una tarea de escritorio:
+
+```text
+User
+ │
+ ▼
+"Click the Spotify icon"
+ │
+ ▼
+Qwen
+ │
+ ▼
+computer_click_visual(...)
+```
+
+El modelo selecciona una capacidad conocida. La ejecución real continúa estando controlada por funciones Python registradas.
 
 ---
 
@@ -988,12 +1016,24 @@ El modelo no ejecuta directamente la función.
 
 Las tools disponibles están registradas explícitamente.
 
-Conceptualmente:
+Conceptualmente (resumen del registry actual):
 
 ```python
 TOOLS = {
+    # Information
     "weather": weather,
     "calendar_events": calendar_events,
+    "web_search": web_search,
+
+    # Desktop control
+    "computer_find": computer_find,
+    "computer_click": computer_click,
+    "computer_type": computer_type,
+    "computer_press": computer_press,
+    "computer_scroll": computer_scroll,
+    "computer_hotkey": computer_hotkey,
+    "computer_click_visual": computer_click_visual,
+    "computer_type_focused": computer_type_focused,
 }
 ```
 
@@ -1012,7 +1052,7 @@ Tool Registry
 Known Python function
  │
  ▼
-External service
+External service / desktop action
 ```
 
 Esto evita permitir:
@@ -1031,13 +1071,13 @@ LLM
 arbitrary shell
 ```
 
-Las capacidades del agente están delimitadas por las funciones registradas.
+Las capacidades del agente están delimitadas por las funciones registradas. Extender Jarvis para más tareas = agregar una función ahí (y documentarla en el prompt / metadata), no abrirle el sistema al modelo.
 
 ---
 
 # 24. Weather Tool
 
-La tool de clima consulta Open-Meteo.
+La tool de clima consulta Open-Meteo (sin API key).
 
 Conceptualmente:
 
@@ -1086,7 +1126,7 @@ El modelo decide cómo expresarlos.
 
 # 25. Calendar Tool
 
-Jarvis puede integrar información proveniente de Google Calendar.
+Jarvis puede integrar información proveniente de Google Calendar (OAuth, scope readonly).
 
 Conceptualmente:
 
@@ -1125,7 +1165,7 @@ this afternoon
 next Monday
 ```
 
-y convertirlas en argumentos estructurados para la tool.
+y convertirlas en argumentos estructurados (`start` / `end` en ISO 8601) para la tool.
 
 La interpretación lingüística pertenece al agente.
 
@@ -1133,7 +1173,97 @@ La consulta real al calendario pertenece a la tool.
 
 ---
 
-# 26. Tool Result Loop
+# 26. Web Search Tool
+
+Para información actual o desconocida, el agente puede usar búsqueda web.
+
+Implementación actual:
+
+```text
+DuckDuckGo (ddgs)
+```
+
+Conceptualmente:
+
+```text
+User
+ │
+ ▼
+"What's Emma Stone doing lately?"
+ │
+ ▼
+Qwen
+ │
+ ▼
+web_search(query="...")
+ │
+ ▼
+title / url / snippet results
+ │
+ ▼
+Qwen
+ │
+ ▼
+Natural response
+```
+
+La tool no navega el escritorio ni ejecuta acciones: solo recupera resultados. El modelo resume y responde.
+
+Esto complementa weather/calendar cuando la pregunta no cabe en una API fija.
+
+---
+
+# 27. Computer Control
+
+Además de información, Jarvis puede actuar sobre el escritorio a través de tools de computer control.
+
+La idea es cubrir tareas del día a día: abrir apps, clickear UI, tipear, scrollear, atajos — sin darle al LLM acceso libre al sistema.
+
+## Capas
+
+```text
+Agent tool call
+      │
+      ▼
+DesktopController
+      │
+      ├──────────────┐
+      ▼              ▼
+Accessibility    Vision (VLM)
+(UI tree)        screenshot + locate
+      │              │
+      └──────┬───────┘
+             ▼
+        Mouse / keyboard
+         (PyAutoGUI)
+```
+
+1. **Accessibility-first** — `computer_find` busca elementos por rol/nombre en el árbol de UI. Si encuentra un ID, `computer_click` / `computer_type` operan sobre ese elemento.
+2. **Visual fallback** — cuando el árbol no alcanza (íconos del dock, UI sin a11y útil), `computer_click_visual` usa un modelo de visión local (`qwen3-vl`) sobre un screenshot para localizar y clickear.
+3. **Input helpers** — `computer_press`, `computer_scroll`, `computer_hotkey`, `computer_type_focused` cubren teclado y foco sin reinventar cada interacción.
+
+## Preferencia del prompt
+
+El system prompt empuja este orden:
+
+```text
+Prefer computer_find → computer_click / computer_type
+
+If not found and the target is visual:
+  computer_click_visual(...)
+```
+
+Para un click visual simple no se espera que el modelo arme manualmente `locate` + `click_at`: `computer_click_visual` encapsula ese flujo.
+
+## Por qué existe esta capa
+
+El fast path (Intent Router + allowlist) es ideal para acciones fijas y seguras (`lock`, volumen, abrir terminal).
+
+El computer control es para el resto: interactuar con apps concretas, UI dinámica y flujos multi-paso que no caben en un `argv` estático — manteniendo la ejecución detrás del registry.
+
+---
+
+# 28. Tool Result Loop
 
 Una llamada a una tool normalmente requiere dos inferencias.
 
@@ -1197,9 +1327,9 @@ Final response
 
 ---
 
-# 27. Conversation Sessions
+# 29. Conversation Sessions
 
-Jarvis funciona mediante sesiones.
+Jarvis funciona mediante sesiones de conversación después del wake word.
 
 Conceptualmente:
 
@@ -1222,6 +1352,22 @@ conversation
       ↓
 Session ends
 ```
+
+Además de la sesión conversacional, existe una **AuthSession** basada en speaker verification:
+
+```text
+First accepted voice check
+      ↓
+AuthSession refreshed
+      ↓
+Later turns in the timeout window
+      ↓
+Skip re-verification (unless dangerous)
+```
+
+- Timeout típico: unos minutos de inactividad.
+- Acciones marcadas como `dangerous` (p. ej. unlock/lock) pueden forzar una re-verificación de voz aunque la sesión siga abierta.
+- Decir goodbye cierra la sesión conversacional.
 
 La arquitectura permite mantener estado conversacional durante una sesión.
 
@@ -1246,17 +1392,18 @@ La memoria de sesión es diferente de una memoria persistente.
 Session memory
     ↓
 temporary conversational context
+(+ recent actions / events)
 
 Persistent memory
     ↓
 information stored between sessions
 ```
 
-La memoria persistente no es necesaria para mantener una conversación dentro de una única sesión.
+Hoy la memoria útil es de sesión (sliding window de mensajes + eventos recientes). La memoria persistente entre sesiones no es el foco actual.
 
 ---
 
-# 28. Conversation Context
+# 30. Conversation Context
 
 El contexto conversacional puede representarse como una secuencia de mensajes:
 
@@ -1311,7 +1458,7 @@ Esto limita el tamaño del contexto enviado al modelo.
 
 ---
 
-# 29. Text-to-Speech
+# 31. Text-to-Speech
 
 Las respuestas de Jarvis se sintetizan utilizando Piper.
 
@@ -1335,7 +1482,7 @@ Esto permite que el agente responda verbalmente sin utilizar servicios externos 
 
 ---
 
-# 30. TTS Sanitization
+# 32. TTS Sanitization
 
 El texto generado por un LLM puede contener elementos que no deberían pronunciarse:
 
@@ -1383,7 +1530,7 @@ Piper
 
 ---
 
-# 31. Process Management
+# 33. Process Management
 
 Jarvis puede ejecutarse en background mediante:
 
@@ -1421,7 +1568,7 @@ make logs
 
 ---
 
-# 32. Makefile Lifecycle
+# 34. Makefile Lifecycle
 
 El Makefile define el lifecycle del proyecto.
 
@@ -1452,7 +1599,7 @@ Esto permite que el usuario normalmente no necesite manejar manualmente el virtu
 
 ---
 
-# 33. Security Model
+# 35. Security Model
 
 Jarvis utiliza múltiples capas independientes.
 
@@ -1473,9 +1620,10 @@ Jarvis utiliza múltiples capas independientes.
                       │
                       ▼
              Speaker verification
+             (+ AuthSession)
                       │
                       ▼
-            Deterministic router
+            Semantic Intent Router
                       │
               ┌───────┴────────┐
               │                │
@@ -1489,7 +1637,8 @@ Jarvis utiliza múltiples capas independientes.
           subprocess       Tool Registry
                                │
                                ▼
-                         Known functions
+                    Known functions
+                    (APIs / computer)
 ```
 
 La arquitectura mantiene una propiedad importante:
@@ -1498,15 +1647,16 @@ La arquitectura mantiene una propiedad importante:
 Whisper does not control the shell.
 
 Qwen does not control the shell.
+Qwen does not move the mouse directly.
 ```
 
-Los modelos producen información o intenciones.
+Los modelos producen información o intenciones estructuradas.
 
-El código determinístico controla qué operaciones pueden ejecutarse.
+El código determinístico (allowlist + tool registry) controla qué operaciones pueden ejecutarse.
 
 ---
 
-# 34. Security Boundaries
+# 36. Security Boundaries
 
 Existen diferentes niveles de confianza:
 
@@ -1558,7 +1708,7 @@ known weather()
 
 ---
 
-# 35. Speaker Verification Security
+# 37. Speaker Verification Security
 
 Speaker verification reduce la posibilidad de aceptar comandos de otras personas.
 
@@ -1594,7 +1744,7 @@ execute
 
 ---
 
-# 36. Performance Strategy
+# 38. Performance Strategy
 
 Jarvis intenta evitar utilizar modelos pesados cuando no son necesarios.
 
@@ -1615,15 +1765,19 @@ more expensive
 
 ECAPA
  ↓
-more expensive
+more expensive (often skipped inside AuthSession)
 
-Deterministic parser
+Semantic Intent Router (MiniLM)
  ↓
-very cheap
+cheap relative to LLM
 
 Qwen
  ↓
-expensive relative to parser
+expensive relative to router
+
+Vision (computer locate)
+ ↓
+expensive, only when needed
 
 External tools
  ↓
@@ -1653,22 +1807,22 @@ Qwen
 Para un comando conocido:
 
 ```text
-"open vscode"
+"lock my computer"
      ↓
 Whisper
      ↓
-ECAPA
+ECAPA (if needed)
      ↓
-Parser
+Intent Router
      ↓
-Action
+Allowlist action
 ```
 
 Qwen tampoco es necesario.
 
 ---
 
-# 37. Fast Path vs Slow Path
+# 39. Fast Path vs Slow Path
 
 Jarvis tiene dos caminos principales.
 
@@ -1679,11 +1833,11 @@ Speech
  ↓
 Whisper
  ↓
-Identity
+Identity / AuthSession
  ↓
-Known command
+Semantic Intent Router
  ↓
-Action
+Allowlist action
 ```
 
 Características:
@@ -1702,13 +1856,14 @@ Speech
  ↓
 Whisper
  ↓
-Identity
+Identity / AuthSession
  ↓
-No deterministic match
+No intent match
  ↓
 Qwen
  ↓
-Conversation / Tool
+Conversation / Tools
+ (weather, calendar, search, computer)
  ↓
 Response
 ```
@@ -1722,30 +1877,34 @@ tool capable
 more computationally expensive
 ```
 
-Esta separación permite utilizar un LLM pequeño como última capa de interpretación sin depender de él para todas las acciones.
+Esta separación permite utilizar un LLM local como última capa de interpretación sin depender de él para todas las acciones.
 
 ---
 
-# 38. Current Stack
+# 40. Current Stack
 
 ```text
-Audio capture          sounddevice
-Audio files            soundfile
+Audio capture          sounddevice / soundfile
 Wake word              openWakeWord
 Voice activity         WebRTC VAD
 Speech-to-text         faster-whisper
 Speaker recognition    SpeechBrain / ECAPA-TDNN
-Local LLM              Ollama / Qwen3 0.6B
+Intent routing         sentence-transformers (MiniLM)
+Local LLM              Ollama / qwen3:4b-instruct
+Local vision           Ollama / qwen3-vl (computer locate)
 Text-to-speech         Piper
-Weather                 Open-Meteo
-Numerical operations   NumPy
-Process execution      subprocess
+Weather                Open-Meteo
+Web search             DuckDuckGo (ddgs)
+Calendar               Google Calendar API (optional)
+Desktop input          PyAutoGUI
+Numerical ops          NumPy
+Process execution      subprocess (allowlist only)
 Orchestration          Python / Make
 ```
 
 ---
 
-# 39. Current Architecture Summary
+# 41. Current Architecture Summary
 
 La arquitectura actual puede resumirse como:
 
@@ -1772,13 +1931,13 @@ La arquitectura actual puede resumirse como:
                                  │
                                  ▼
                          ┌───────────────┐
-                         │     ECAPA     │
-                         │   Identity    │
+                         │ ECAPA + Auth  │
+                         │    Session    │
                          └───────┬───────┘
                                  │
                                  ▼
                      ┌───────────────────────┐
-                     │ Deterministic Router  │
+                     │ Semantic Intent Router│
                      └───────────┬───────────┘
                                  │
                       ┌──────────┴──────────┐
@@ -1793,27 +1952,70 @@ La arquitectura actual puede resumirse como:
                │  Allowlist  │       │Tool Registry│
                └──────┬──────┘       └──────┬──────┘
                       │                     │
-                      ▼                     ▼
-               ┌─────────────┐       ┌─────────────┐
-               │   System    │       │External APIs│
-               │   Action    │       └──────┬──────┘
-               └─────────────┘              │
-                                            ▼
-                                      ┌─────────────┐
-                                      │    Qwen     │
-                                      │  Response   │
-                                      └──────┬──────┘
-                                             │
-                                             ▼
-                                      ┌─────────────┐
-                                      │    Piper    │
-                                      │     TTS     │
-                                      └─────────────┘
+                      ▼              ┌──────┴───────┐
+               ┌─────────────┐       │              │
+               │   System    │       ▼              ▼
+               │   Action    │   Info APIs     Computer
+               └─────────────┘   (weather /    (a11y /
+                                  calendar /    vision)
+                                  search)
+                                        │
+                                        ▼
+                                  ┌─────────────┐
+                                  │    Qwen     │
+                                  │  Response   │
+                                  └──────┬──────┘
+                                         │
+                                         ▼
+                                  ┌─────────────┐
+                                  │    Piper    │
+                                  │     TTS     │
+                                  └─────────────┘
 ```
 
 ---
 
-# 40. Design Principle
+# 42. Customization
+
+Jarvis está pensado para que otra persona lo haga propio sin rearmar el pipeline.
+
+Los puntos de extensión naturales:
+
+```text
+config.json
+  → nombre, ciudad, umbrales, voz TTS, modelo Whisper, timezone
+
+prompts/system.txt + personality.txt
+  → comportamiento, estilo, reglas de tools
+
+INTENT_EXAMPLES + COMMANDS
+  → comandos rápidos del sistema (allowlist)
+
+TOOLS registry
+  → nuevas capacidades del agente
+
+Voice enrollment
+  → identidad del usuario dueño
+```
+
+Ejemplos de personalización típica:
+
+- cambiar personalidad / idioma de respuesta;
+- agregar un comando fijo (`open my IDE`) al fast path;
+- registrar una tool nueva (notas, home automation, API propia);
+- ajustar umbrales de wake word / speaker / intent a tu ambiente;
+- conectar (o no) Google Calendar.
+
+La regla que se mantiene al customizar:
+
+```text
+New capability → explicit registry / allowlist entry
+Never → free-form shell or arbitrary code from the model
+```
+
+---
+
+# 43. Design Principle
 
 La idea central de Jarvis es:
 
@@ -1830,13 +2032,16 @@ Noise
 → VAD
 
 Known system command
-→ deterministic parser
+→ semantic intent router + allowlist
 
 Natural language / ambiguity
 → local LLM
 
 External information
-→ tool
+→ tool (weather / calendar / search)
+
+Desktop interaction
+→ computer tools (a11y, then vision)
 
 Natural response
 → local LLM
@@ -1852,12 +2057,13 @@ No reemplaza las capas determinísticas de seguridad, autorización y ejecución
 Esto permite mantener Jarvis:
 
 - local;
-- rápido;
-- extensible;
+- personal;
+- customizable;
+- útil para muchas tareas;
 - relativamente eficiente;
 - controlado;
 - conversacional.
 
 
-# 41. Tests Execution
+# 44. Tests Execution
 python3 -m tests.[file]

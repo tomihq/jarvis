@@ -167,6 +167,109 @@ body {
   text-shadow: 0 0 8px rgba(79, 210, 255, 0.4);
 }
 
+.atmo-panel {
+  position: relative;
+  overflow: hidden;
+}
+
+.atmo-core {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.atmo-temp {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: var(--cyan-bright);
+  text-shadow:
+    0 0 18px rgba(79, 210, 255, 0.55),
+    0 0 40px rgba(26, 108, 255, 0.35);
+  min-width: 3.2ch;
+}
+
+.atmo-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.atmo-place {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 0.58rem;
+  letter-spacing: 0.14em;
+  color: var(--cyan);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.atmo-conditions {
+  margin: 0.25rem 0 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  text-transform: uppercase;
+}
+
+.atmo-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem;
+  margin-top: 0.7rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid rgba(79, 210, 255, 0.18);
+}
+
+.atmo-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.atmo-stat-label {
+  font-family: var(--font-ui);
+  font-size: 0.48rem;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+
+.atmo-stat-value {
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  color: var(--cyan-bright);
+}
+
+.atmo-scan {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(79, 210, 255, 0.06) 50%,
+    transparent 100%
+  );
+  background-size: 100% 220%;
+  animation: atmo-scan 4.5s ease-in-out infinite;
+  opacity: 0.7;
+}
+
+.atmo-panel[data-status="live"] .atmo-temp {
+  animation: atmo-pulse 3.2s ease-in-out infinite;
+}
+
+.atmo-panel[data-status="error"] .atmo-temp,
+.atmo-panel[data-status="error"] .atmo-stat-value {
+  color: #7a9bb8;
+  text-shadow: none;
+  animation: none;
+}
+
 .bars {
   display: flex;
   flex-direction: column;
@@ -587,6 +690,26 @@ body {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes atmo-scan {
+  0%,
+  100% { background-position: 0% -40%; }
+  50% { background-position: 0% 140%; }
+}
+
+@keyframes atmo-pulse {
+  0%,
+  100% {
+    text-shadow:
+      0 0 18px rgba(79, 210, 255, 0.55),
+      0 0 40px rgba(26, 108, 255, 0.35);
+  }
+  50% {
+    text-shadow:
+      0 0 26px rgba(154, 238, 255, 0.75),
+      0 0 52px rgba(79, 210, 255, 0.45);
   }
 }
 

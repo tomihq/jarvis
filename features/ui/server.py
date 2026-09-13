@@ -142,6 +142,9 @@ class UiServer:
         if path == "/ws":
             return None
 
+        if path == "/api/weather":
+            return await self._weather_response(connection)
+
         if path == "/":
             path = "/index.html"
 
@@ -164,6 +167,51 @@ class UiServer:
             Headers(
                 [
                     ("Content-Type", content_type),
+                    ("Content-Length", str(len(body))),
+                    ("Cache-Control", "no-cache"),
+                ]
+            ),
+            body,
+        )
+
+    async def _weather_response(self, connection):
+        """Same Open-Meteo path as the chat weather tool."""
+        from websockets.http11 import Response
+        from websockets.datastructures import Headers
+
+        from config import DEFAULT_HOME_CITY, DEFAULT_HOME_COUNTRY
+        from tools.weather import get_weather
+
+        loop = asyncio.get_running_loop()
+        try:
+            data = await loop.run_in_executor(
+                None,
+                lambda: get_weather(DEFAULT_HOME_CITY, DEFAULT_HOME_COUNTRY),
+            )
+            payload = {
+                "location": data.get("location"),
+                "temperature_c": data.get("temperature_c"),
+                "feels_like_c": data.get("feels_like_c"),
+                "humidity_pct": data.get("humidity_pct"),
+                "conditions": data.get("conditions"),
+                "source": "Open-Meteo",
+            }
+            body = json.dumps(payload).encode("utf-8")
+            status = 200
+            reason = "OK"
+        except Exception as exc:
+            body = json.dumps(
+                {"error": str(exc) or "Weather unavailable"}
+            ).encode("utf-8")
+            status = 502
+            reason = "Bad Gateway"
+
+        return Response(
+            status,
+            reason,
+            Headers(
+                [
+                    ("Content-Type", "application/json; charset=utf-8"),
                     ("Content-Length", str(len(body))),
                     ("Cache-Control", "no-cache"),
                 ]
