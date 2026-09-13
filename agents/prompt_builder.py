@@ -88,6 +88,7 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
             "tv_back",
             "tv_power",
             "tv_status",
+            "tv_stremio_play",
         ),
         prompt_file="tools/tv.txt",
         enabled=_tv_enabled,

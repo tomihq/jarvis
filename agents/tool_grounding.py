@@ -118,6 +118,21 @@ def tv_launch_confirmation(result: dict) -> str:
     return f"Opened {app} on the TV."
 
 
+def tv_stremio_confirmation(result: dict) -> str:
+    if result.get("error") or result.get("ok") is False:
+        err = result.get("error") or "unknown error"
+        return f"Couldn't open that in Stremio: {err}"
+    title = result.get("matched_title") or result.get("query") or "that"
+    year = result.get("matched_year")
+    kind = result.get("matched_type")
+    label = f'"{title}"'
+    if year:
+        label += f" ({year})"
+    if kind:
+        return f"Opening {label} on Stremio."
+    return f"Opening {label} on Stremio."
+
+
 SPOTIFY_RULE = ActionGroundingRule(
     name="spotify",
     tools=frozenset(
@@ -163,6 +178,7 @@ TV_RULE = ActionGroundingRule(
     tools=frozenset(
         {
             "tv_launch_app",
+            "tv_stremio_play",
             "tv_home",
             "tv_back",
             "tv_power",
@@ -172,8 +188,9 @@ TV_RULE = ActionGroundingRule(
     # Scoped to TV/television wording so Spotify "Playing …" never matches.
     claim_pattern=re.compile(
         r"("
-        r"\b(opened|launched|starting)\b.{0,40}\b(tv|television|google\s*tv)\b|"
-        r"\b(on\s+the\s+(tv|television))\b|"
+        r"\b(opened|launched|starting|opening)\b.{0,60}\b"
+        r"(tv|television|google\s*tv|stremio)\b|"
+        r"\b(on\s+the\s+(tv|television)|on\s+stremio)\b|"
         r"(^|\n)\s*Home\.\s*($|\n)|"
         r"(^|\n)\s*Back\.\s*($|\n)|"
         r"\b(turned\s+(the\s+)?(tv|television)\s+(on|off)|"
@@ -182,16 +199,19 @@ TV_RULE = ActionGroundingRule(
         re.IGNORECASE,
     ),
     nudge=(
-        "[Jarvis runtime] You claimed a Google TV action without calling a "
-        "tv_* tool this turn. Call the correct tool now "
-        "(tv_launch_app / tv_home / tv_back / tv_power / tv_status), then "
-        "confirm using only that tool's result."
+        "[Jarvis runtime] You claimed a Google TV / Stremio action without "
+        "calling a tv_* tool this turn. Call the correct tool now "
+        "(tv_stremio_play / tv_launch_app / tv_home / tv_back / tv_power / "
+        "tv_status), then confirm using only that tool's result."
     ),
     fallback=(
         "I didn't actually control the TV yet — I need to call the TV tool "
         "first. Say the command again and I'll do it."
     ),
-    confirmers={"tv_launch_app": tv_launch_confirmation},
+    confirmers={
+        "tv_launch_app": tv_launch_confirmation,
+        "tv_stremio_play": tv_stremio_confirmation,
+    },
 )
 
 DEFAULT_RULES: list[ActionGroundingRule] = [SPOTIFY_RULE, TV_RULE]

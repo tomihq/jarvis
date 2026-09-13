@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from tools.tv import APP_ALIASES, is_configured, resolve_app
+from tools.tv import (
+    APP_ALIASES,
+    build_stremio_deep_link,
+    is_configured,
+    resolve_app,
+    _title_score,
+)
 
 
 def test_resolve_stremio_alias():
@@ -96,9 +102,64 @@ def test_launch_app_uses_resolved_target(tmp_path, monkeypatch):
         return action(FakeRemote())
 
     monkeypatch.setattr(tv_mod, "_with_remote", fake_with_remote)
-    monkeypatch.setattr(tv_mod, "_run", lambda coro: __import__("asyncio").run(coro))
+    monkeypatch.setattr(
+        tv_mod, "_run", lambda coro: __import__("asyncio").run(coro)
+    )
 
     result = tv_mod.launch_app("stremio")
     assert result["ok"] is True
     assert result["target"] == "stremio://"
     assert captured["target"] == "stremio://"
+
+
+def test_build_stremio_movie_link():
+    assert build_stremio_deep_link("tt1375666", "movie") == (
+        "stremio:///detail/movie/tt1375666/tt1375666?autoPlay=true"
+    )
+
+
+def test_build_stremio_series_episode_link():
+    link = build_stremio_deep_link(
+        "tt0903747", "series", season=2, episode=3
+    )
+    assert link == (
+        "stremio:///detail/series/tt0903747/tt0903747:2:3?autoPlay=true"
+    )
+
+
+def test_title_score_prefers_exact():
+    assert _title_score("Breaking Bad", "Breaking Bad") == 1.0
+    assert _title_score("Breaking Bad", "Breaking Bad: The Movie") >= 0.7
+    assert _title_score("Breaking Bad", "Unrelated Show") < 0.35
+
+
+def test_stremio_play_uses_catalog_and_launches(monkeypatch):
+    import tools.tv as tv_mod
+
+    monkeypatch.setattr(
+        tv_mod,
+        "search_stremio_catalog",
+        lambda query, media_type=None: [
+            {
+                "id": "tt0903747",
+                "type": "series",
+                "name": "Breaking Bad",
+                "releaseInfo": "2008-2013",
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        tv_mod,
+        "launch_app",
+        lambda target: {
+            "ok": True,
+            "action": "launch",
+            "app": target,
+            "target": target,
+        },
+    )
+    result = tv_mod.stremio_play("Breaking Bad", media_type="series")
+    assert result["ok"] is True
+    assert result["matched_id"] == "tt0903747"
+    assert "tt0903747" in result["target"]
+    assert result["target"].startswith("stremio:///detail/series/")

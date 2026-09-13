@@ -336,6 +336,38 @@ def tv_status() -> dict:
     return tv_api.status()
 
 
+def tv_stremio_play(
+    query: str,
+    media_type: str | None = None,
+    season: int | None = None,
+    episode: int | None = None,
+) -> dict:
+    """
+    Find a movie/series by title and open it in Stremio on the Google TV.
+
+    Use when the user wants to watch a named title on the TV / Stremio
+    (e.g. "put on Breaking Bad", "open Inception on the TV",
+    "play season 2 episode 3 of The Office on Stremio").
+
+    Resolves the IMDb id via Stremio's catalog, then opens the Stremio
+    detail deep link. Choosing which stream to play still happens in
+    Stremio. Do NOT use this just to open the Stremio app — use
+    tv_launch_app("stremio") for that.
+
+    Args:
+        query: Movie or series title (or an IMDb id like tt0903747).
+        media_type: Optional "movie" or "series" when known.
+        season: Optional season number for a series episode.
+        episode: Optional episode number (use with season).
+    """
+    return tv_api.stremio_play(
+        query,
+        media_type=media_type,
+        season=season,
+        episode=episode,
+    )
+
+
 def system_info() -> dict:
     """
     Get basic information about the host operating system.
@@ -408,6 +440,7 @@ TOOLS = {
     "tv_back": tv_back,
     "tv_power": tv_power,
     "tv_status": tv_status,
+    "tv_stremio_play": tv_stremio_play,
     "system_info": system_info,
     "execute_readonly": execute_readonly,
     "execute": execute,
@@ -499,6 +532,10 @@ TOOL_METADATA = {
     "tv_status": {
         "summary": "Check Google TV power / current app",
         "example": "Is the TV on?",
+    },
+    "tv_stremio_play": {
+        "summary": "Open a movie/series in Stremio on the Google TV",
+        "example": "Put Breaking Bad on the TV",
     },
     "computer_find": {
         "summary": "Find an element in the current desktop interface.",

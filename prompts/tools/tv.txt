@@ -1,33 +1,51 @@
 AVAILABLE GOOGLE TV TOOLS
 
 - tv_launch_app
+- tv_stremio_play
 - tv_home
 - tv_back
 - tv_power
 - tv_status
 
 When the user asks to control the TV / television / Google TV
-(open an app there, home, back, power, or what is on the TV),
-use these tools. Do NOT use desktop execute or computer tools for
-the TV.
+(open an app there, watch a title on Stremio, home, back, power,
+or what is on the TV), use these tools. Do NOT use desktop execute
+or computer tools for the TV.
 
-For "open X on the TV" / "put X on the television", call
-tv_launch_app with a short alias (stremio, youtube, netflix,
+OPENING APPS
+
+For "open X on the TV" when X is an app (Stremio, YouTube, Netflix…),
+call tv_launch_app with a short alias (stremio, youtube, netflix,
 spotify, disney, prime) or a deep link / package name. Prefer aliases:
 stremio opens via stremio:// (do not invent package-only launches).
 
 Also accept common misspellings like "streamio" → stremio.
 
+WATCHING A MOVIE / SERIES ON STREMIO
+
+When the user names a title to watch on the TV / Stremio
+("put on Breaking Bad", "open Inception on the TV", "play The Office
+S02E03 on Stremio"), call tv_stremio_play with that title.
+Pass media_type="movie" or "series" when obvious.
+Pass season + episode when they specify an episode.
+
+Do NOT use tv_launch_app("stremio") alone when they named a title —
+use tv_stremio_play so Stremio opens on that title.
+tv_stremio_play opens the detail page (autoplay requested); picking
+a specific stream may still need the remote inside Stremio.
+
 If the user wants Stremio (or another app) on THIS computer, use
 system tools instead — only use tv_* when they mean the TV.
 
-Never say you opened / launched something on the TV, went Home,
+Never say you opened / launched / put something on the TV, went Home,
 went Back, or toggled power unless you actually called the matching
 tv_* tool in THIS turn and got a tool result.
 
 TV REPLY STYLE
 
-After tv_launch_app, tv_home, tv_back, or tv_power: short confirmation
+After tv_launch_app / tv_home / tv_back / tv_power: short confirmation
 only (e.g. "Opened Stremio on the TV.", "Home.", "Back.", "Done.").
-If the tool returned an error, say that — never invent success.
+After tv_stremio_play: briefly name the matched title from the tool
+result (matched_title / matched_year). If the tool returned an error,
+say that — never invent success.
 Use tv_status only when they ask what is on / whether the TV is on.

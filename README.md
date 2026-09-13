@@ -149,7 +149,7 @@ Playback defaults to this PC's Spotify desktop app (launched automatically if ne
 
 ## Google TV
 
-Control a Google TV / Android TV on the same LAN (Ethernet or Wi‑Fi — both fine) via the Android TV Remote protocol. No ADB or developer mode. Voice can: open apps (`tv_launch_app`, e.g. “open Stremio on the TV”), Home, Back, power toggle, and status.
+Control a Google TV / Android TV on the same LAN (Ethernet or Wi‑Fi — both fine) via the Android TV Remote protocol. No ADB or developer mode. Voice can: open apps (`tv_launch_app`), open a movie/series in Stremio by title (`tv_stremio_play`, resolves IMDb via Cinemeta), Home, Back, power toggle, and status.
 
 1. Note the TV IP (Settings → Network) while this PC is on the **same network**.
 2. Install deps if needed: `make install`

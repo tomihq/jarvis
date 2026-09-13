@@ -34,6 +34,7 @@ SIDE_EFFECT_TOOLS: frozenset[str] = frozenset(
         "tv_back",
         "tv_power",
         "tv_status",
+        "tv_stremio_play",
         "weather",
         "web_search",
         "calendar_events",

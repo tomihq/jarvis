@@ -37,6 +37,11 @@ APP_ALIASES: dict[str, str] = {
 }
 
 _PACKAGE_RE = re.compile(r"^[a-zA-Z][\w]*(\.[a-zA-Z][\w]*)+$")
+_IMDB_RE = re.compile(r"^tt\d+$", re.IGNORECASE)
+
+CINEMETA_BASE = "https://v3-cinemeta.strem.io/catalog"
+_CINEMETA_TIMEOUT_SEC = 8.0
+_MATCH_MIN_SCORE = 0.35
 
 
 def _require_lib():
@@ -249,6 +254,216 @@ def launch_app(app: str) -> dict:
         }
 
     return _run(_with_remote(_launch))
+
+
+def _normalize_title(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
+
+
+def _title_score(query: str, name: str) -> float:
+    q = _normalize_title(query)
+    n = _normalize_title(name)
+    if not q or not n:
+        return 0.0
+    if q == n:
+        return 1.0
+    if n.startswith(q) or q.startswith(n):
+        return 0.85
+    if q in n or n in q:
+        return 0.7
+    q_tokens = set(q.split())
+    n_tokens = set(n.split())
+    if not q_tokens:
+        return 0.0
+    overlap = len(q_tokens & n_tokens) / len(q_tokens)
+    return overlap * 0.65
+
+
+def _fetch_cinemeta(media_type: str, query: str) -> list[dict]:
+    import urllib.parse
+    import urllib.request
+
+    encoded = urllib.parse.quote(query.strip())
+    url = f"{CINEMETA_BASE}/{media_type}/top/search={encoded}.json"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "jarvis-assistant/1.0"},
+    )
+    with urllib.request.urlopen(req, timeout=_CINEMETA_TIMEOUT_SEC) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    metas = data.get("metas") or []
+    out: list[dict] = []
+    for meta in metas:
+        if not isinstance(meta, dict):
+            continue
+        mid = str(meta.get("imdb_id") or meta.get("id") or "").strip()
+        if not mid:
+            continue
+        out.append(
+            {
+                "id": mid,
+                "type": str(meta.get("type") or media_type),
+                "name": str(meta.get("name") or ""),
+                "releaseInfo": str(meta.get("releaseInfo") or ""),
+                "poster": meta.get("poster"),
+            }
+        )
+    return out
+
+
+def search_stremio_catalog(
+    query: str,
+    media_type: str | None = None,
+) -> list[dict]:
+    """Search Cinemeta (Stremio catalog) for movies/series by title."""
+    q = (query or "").strip()
+    if not q:
+        raise ValueError("Search query is empty.")
+
+    types: list[str]
+    if media_type in ("movie", "series"):
+        types = [media_type]
+    else:
+        types = ["movie", "series"]
+
+    results: list[dict] = []
+    errors: list[str] = []
+    for t in types:
+        try:
+            results.extend(_fetch_cinemeta(t, q))
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{t}: {exc}")
+
+    if not results and errors:
+        raise RuntimeError(
+            "Stremio catalog search failed: " + "; ".join(errors)
+        )
+
+    ranked = sorted(
+        results,
+        key=lambda m: _title_score(q, m.get("name", "")),
+        reverse=True,
+    )
+    # Dedupe by id keeping best score order
+    seen: set[str] = set()
+    unique: list[dict] = []
+    for meta in ranked:
+        mid = meta["id"]
+        if mid in seen:
+            continue
+        seen.add(mid)
+        unique.append(meta)
+    return unique
+
+
+def build_stremio_deep_link(
+    meta_id: str,
+    media_type: str,
+    *,
+    season: int | None = None,
+    episode: int | None = None,
+    autoplay: bool = True,
+) -> str:
+    """Build a stremio:// detail deep link for Android TV."""
+    mid = (meta_id or "").strip()
+    if not mid:
+        raise ValueError("Missing IMDb / meta id.")
+    kind = (media_type or "").strip().lower()
+    if kind not in ("movie", "series"):
+        raise ValueError(f"Unsupported media type: {media_type!r}")
+
+    if kind == "series" and season is not None and episode is not None:
+        video_id = f"{mid}:{int(season)}:{int(episode)}"
+    else:
+        video_id = mid
+
+    link = f"stremio:///detail/{kind}/{mid}/{video_id}"
+    if autoplay:
+        link += "?autoPlay=true"
+    return link
+
+
+def stremio_play(
+    query: str,
+    media_type: str | None = None,
+    season: int | None = None,
+    episode: int | None = None,
+) -> dict:
+    """
+    Resolve a movie/series title via Cinemeta and open it in Stremio on the TV.
+
+    Opens the Stremio detail page (and requests autoplay when supported).
+    Choosing a stream / torrent still happens inside Stremio.
+    """
+    q = (query or "").strip()
+    if not q:
+        raise ValueError("Title query is empty.")
+
+    # Allow raw IMDb ids.
+    if _IMDB_RE.match(q):
+        kind = media_type if media_type in ("movie", "series") else "movie"
+        target = build_stremio_deep_link(
+            q, kind, season=season, episode=episode, autoplay=True
+        )
+        result = launch_app(target)
+        result.update(
+            {
+                "action": "stremio_play",
+                "query": q,
+                "matched_id": q,
+                "matched_type": kind,
+                "matched_title": q,
+                "target": target,
+            }
+        )
+        return result
+
+    matches = search_stremio_catalog(q, media_type=media_type)
+    if not matches:
+        return {
+            "ok": False,
+            "error": f"No Stremio catalog match for {q!r}.",
+            "query": q,
+        }
+
+    best = matches[0]
+    score = _title_score(q, best.get("name", ""))
+    if score < _MATCH_MIN_SCORE:
+        return {
+            "ok": False,
+            "error": (
+                f"Best match {best.get('name')!r} looks too weak "
+                f"for {q!r} (score={score:.2f})."
+            ),
+            "query": q,
+            "candidates": matches[:5],
+        }
+
+    kind = best.get("type") or "movie"
+    if kind not in ("movie", "series"):
+        kind = "movie"
+    target = build_stremio_deep_link(
+        best["id"],
+        kind,
+        season=season,
+        episode=episode,
+        autoplay=True,
+    )
+    launched = launch_app(target)
+    return {
+        "ok": True,
+        "action": "stremio_play",
+        "query": q,
+        "matched_title": best.get("name"),
+        "matched_id": best["id"],
+        "matched_type": kind,
+        "matched_year": best.get("releaseInfo") or None,
+        "match_score": round(score, 3),
+        "season": season,
+        "episode": episode,
+        "target": target,
+        "app": launched.get("app"),
+    }
 
 
 def home() -> dict:
