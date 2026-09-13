@@ -3,25 +3,71 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Jarvis</title>
+    <title>JARVIS</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700&family=Share+Tech+Mono&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
     <div id="app" class="compact" data-state="idle">
-      <div class="atmosphere" aria-hidden="true"></div>
+      <div class="grid-bg" aria-hidden="true"></div>
+      <div class="vignette" aria-hidden="true"></div>
 
-      <main class="stage">
-        <header class="brand">
-          <p class="brand-name">Jarvis</p>
-          <p id="status-label" class="status-label">Waiting</p>
-        </header>
+      <header class="hud-top">
+        <div class="sys-id">
+          <p class="sys-name">J.A.R.V.I.S</p>
+          <p class="sys-sub">Just A Rather Very Intelligent System</p>
+        </div>
+        <div class="sys-clock">
+          <p id="clock" class="clock">00:00:00.00</p>
+          <p id="coords" class="coords">LAT — · LON — · ALT —</p>
+        </div>
+      </header>
 
+      <aside class="hud-left" aria-hidden="true">
+        <div class="panel bars-panel">
+          <p class="panel-label">SYS // LOAD</p>
+          <div class="bars">
+            <div class="bar" style="--w: 78%"><span></span></div>
+            <div class="bar" style="--w: 54%"><span></span></div>
+            <div class="bar" style="--w: 91%"><span></span></div>
+            <div class="bar" style="--w: 37%"><span></span></div>
+            <div class="bar" style="--w: 66%"><span></span></div>
+            <div class="bar" style="--w: 48%"><span></span></div>
+          </div>
+        </div>
+        <div class="panel log-panel">
+          <p class="panel-label">COMMS // LOG</p>
+          <pre id="sys-log" class="sys-log"></pre>
+        </div>
+      </aside>
+
+      <aside class="hud-right" aria-hidden="true">
+        <div class="panel radar-panel">
+          <p class="panel-label">SCAN // FIELD</p>
+          <div class="radar">
+            <span class="radar-sweep"></span>
+            <span class="radar-ring"></span>
+            <span class="radar-ring r2"></span>
+            <span class="radar-dot"></span>
+          </div>
+        </div>
+        <div class="panel wave-panel">
+          <p class="panel-label">AUDIO // OUT</p>
+          <canvas id="wave" class="wave" width="280" height="64"></canvas>
+        </div>
+        <div class="panel meta-panel">
+          <p class="panel-label">LINK // STATUS</p>
+          <p id="link-status" class="meta-line">WS · CONNECTING</p>
+          <p id="session-status" class="meta-line">SESSION · STANDBY</p>
+        </div>
+      </aside>
+
+      <main class="core-stage">
         <button
           id="orb-button"
           class="orb-button"
@@ -29,16 +75,139 @@
           aria-label="Expand conversation"
           title="Expand conversation"
         >
-          <span class="orb-ring orb-ring-a"></span>
-          <span class="orb-ring orb-ring-b"></span>
-          <span class="orb-core"></span>
+          <svg class="orb-svg" viewBox="0 0 400 400" aria-hidden="true">
+            <defs>
+              <radialGradient id="coreGlow" cx="50%" cy="45%" r="50%">
+                <stop offset="0%" stop-color="#eafcff" />
+                <stop offset="35%" stop-color="#4fd2ff" />
+                <stop offset="70%" stop-color="#1a6cff" />
+                <stop offset="100%" stop-color="#04102a" stop-opacity="0" />
+              </radialGradient>
+              <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="4" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+
+            <!-- outer tick ring -->
+            <g class="ring ring-ticks" filter="url(#softGlow)">
+              <circle cx="200" cy="200" r="168" fill="none" stroke="rgba(79,210,255,0.35)" stroke-width="1.2" />
+              <g class="ticks" stroke="rgba(120,220,255,0.75)" stroke-width="1.4">
+                <!-- generated ticks via repeated lines around circle -->
+                <g transform="rotate(0 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(10 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(20 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(30 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(40 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(50 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(60 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(70 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(80 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(90 200 200)"><line x1="200" y1="26" x2="200" y2="42" stroke-width="2" /></g>
+                <g transform="rotate(100 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(110 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(120 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(130 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(140 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(150 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(160 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(170 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(180 200 200)"><line x1="200" y1="26" x2="200" y2="42" stroke-width="2" /></g>
+                <g transform="rotate(190 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(200 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(210 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(220 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(230 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(240 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(250 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(260 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(270 200 200)"><line x1="200" y1="26" x2="200" y2="42" stroke-width="2" /></g>
+                <g transform="rotate(280 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(290 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(300 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(310 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(320 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(330 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+                <g transform="rotate(340 200 200)"><line x1="200" y1="30" x2="200" y2="38" /></g>
+                <g transform="rotate(350 200 200)"><line x1="200" y1="28" x2="200" y2="40" /></g>
+              </g>
+              <polygon points="200,18 205,28 195,28" fill="rgba(120,220,255,0.9)" />
+            </g>
+
+            <!-- dashed mid ring -->
+            <circle
+              class="ring ring-dash"
+              cx="200"
+              cy="200"
+              r="138"
+              fill="none"
+              stroke="rgba(79,210,255,0.55)"
+              stroke-width="1.5"
+              stroke-dasharray="8 10"
+              filter="url(#softGlow)"
+            />
+
+            <!-- solid inner ring -->
+            <circle
+              class="ring ring-solid"
+              cx="200"
+              cy="200"
+              r="112"
+              fill="none"
+              stroke="rgba(160,230,255,0.7)"
+              stroke-width="1.2"
+              filter="url(#softGlow)"
+            />
+
+            <!-- segmented arc ring -->
+            <circle
+              class="ring ring-arc"
+              cx="200"
+              cy="200"
+              r="96"
+              fill="none"
+              stroke="rgba(40,140,255,0.85)"
+              stroke-width="3"
+              stroke-dasharray="40 180"
+              stroke-linecap="round"
+              filter="url(#softGlow)"
+            />
+
+            <!-- core -->
+            <circle class="core-halo" cx="200" cy="200" r="70" fill="url(#coreGlow)" />
+            <circle class="core-ball" cx="200" cy="200" r="42" fill="url(#coreGlow)" filter="url(#softGlow)" />
+          </svg>
+          <span id="status-label" class="status-label">STANDBY</span>
         </button>
 
         <section id="chat" class="chat" hidden>
-          <div id="messages" class="messages" role="log" aria-live="polite"></div>
-          <p class="chat-hint">Voice only — say “Hey Jarvis” to start.</p>
+          <div class="chat-frame">
+            <p class="panel-label">DIALOGUE // FEED</p>
+            <div id="messages" class="messages" role="log" aria-live="polite"></div>
+            <p class="chat-hint">VOICE CHANNEL ONLY — SAY “HEY JARVIS”</p>
+          </div>
         </section>
       </main>
+
+      <footer class="hud-bottom" aria-hidden="true">
+        <div class="panel metric-panel">
+          <div class="metric">
+            <span class="metric-label">STATE</span>
+            <span id="metric-state" class="metric-value">IDLE</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">MODE</span>
+            <span class="metric-value">VOICE</span>
+          </div>
+          <div class="metric-wave">
+            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+      </footer>
     </div>
     <script src="/app.js"></script>
   </body>
