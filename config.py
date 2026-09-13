@@ -5,6 +5,13 @@ SAMPLE_RATE = 16000
 
 WAKE_BLOCK_SAMPLES = 1280  # 80 ms @ 16 kHz
 
+# Ignore wake hits while the mic/model settle after TTS / session end
+# (echo of "Goodbye." and stale openWakeWord features both false-trigger).
+WAKE_WARMUP_SECONDS = 1.5
+
+# Require consecutive frames above threshold before accepting a wake.
+WAKE_CONFIRM_FRAMES = 2
+
 
 # ─────────────────────────────────────────────
 # Base paths
