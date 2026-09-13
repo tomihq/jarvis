@@ -11,6 +11,9 @@ def test_claims_spotify_playing():
     assert SPOTIFY_RULE.claims("Paused.")
     assert not SPOTIFY_RULE.claims("What can I help with?")
     assert not SPOTIFY_RULE.claims("It's raining in Buenos Aires.")
+    assert not SPOTIFY_RULE.claims(
+        "This project lets you perform tasks like playing music."
+    )
 
 
 def test_play_confirmation_from_tool():

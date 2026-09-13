@@ -32,6 +32,7 @@ DATA_DIR = (
 )
 
 MODEL = "qwen3:4b-instruct"
+CTX_LENGTH = 8192
 
 
 # ─────────────────────────────────────────────

@@ -63,6 +63,11 @@ class ToolGrounding:
                 self._confirmations[rule.name] = text
 
     def review(self, answer: str, tools_used: set[str]) -> GroundingVerdict:
+        # Vision/explain turns never authorize actions — do not nudge or
+        # rewrite toward any action tools.
+        if "computer_inspect" in tools_used:
+            return GroundingVerdict(answer=answer)
+
         for rule in self._rules:
             used = bool(tools_used & rule.tools)
             if not (rule.claims(answer) and not used):
@@ -119,11 +124,16 @@ SPOTIFY_RULE = ActionGroundingRule(
         }
     ),
     claim_pattern=re.compile(
-        r"\b("
-        r"playing|paused\.?|resumed\.?|skipped|"
-        r"next\.|previous\.|"
-        r"(i('m| am)|now)\s+playing|"
-        r"(i('ve| have)\s+)?(paused|resumed|skipped|played)\b"
+        r"("
+        r'Playing\s+"|'
+        r"(^|\n)\s*Paused\.?\s*($|\n)|"
+        r"(^|\n)\s*Resumed\.?\s*($|\n)|"
+        r"(^|\n)\s*Skipped\.?\s*($|\n)|"
+        r"(^|\n)\s*Next\.\s*($|\n)|"
+        r"(^|\n)\s*Previous\.\s*($|\n)|"
+        r"\b(I('m| am)|Now)\s+playing\b|"
+        r"\b(I('ve| have)\s+)?(paused|resumed|skipped)\b|"
+        r"\bI\s+played\b"
         r")",
         re.IGNORECASE,
     ),
