@@ -7,7 +7,7 @@ import sounddevice as sd
 import webrtcvad
 
 from config import SAMPLE_RATE
-from features.audio.endpointing import looks_truncated, seems_complete
+from features.audio.endpointing import seems_complete
 
 
 def _seconds_to_blocks(seconds: float, block_seconds: float) -> int:
@@ -225,12 +225,9 @@ def record_command_adaptive(
     """
     Record until soft/hard silence endpointing.
 
-    On soft silence, optionally run ``transcribe_partial`` on the accumulated
-    buffer and end early when ``seems_complete`` is true.
-
-    Hard silence ends the turn only when the partial looks complete (or Whisper
-    returned empty). Incomplete / hesitant speech keeps listening until
-    ``max_seconds``.
+    Soft silence may end early when ``seems_complete`` is true (fast path).
+    Hard silence always ends the turn — never waits for max timeout just
+    because the partial looks incomplete.
 
     Returns ``(audio, partial_text)``. ``partial_text`` may be empty.
     """
@@ -275,7 +272,6 @@ def record_command_adaptive(
     total_blocks = 0
 
     soft_checked_this_silence = False
-    hard_checked_this_silence = False
     partial_text = ""
     close_reason = "max_seconds"
 
@@ -339,7 +335,6 @@ def record_command_adaptive(
                 onset_blocks_seen += 1
                 silence_blocks = 0
                 soft_checked_this_silence = False
-                hard_checked_this_silence = False
 
                 if (
                     not speech_started
@@ -365,7 +360,17 @@ def record_command_adaptive(
                 if speech_started:
                     silence_blocks += 1
 
+                    # False onset (noise blip): wait a short silence,
+                    # then abort instead of running until max_seconds.
                     if speech_blocks < min_speech_blocks:
+                        if silence_blocks >= hard_silence_blocks:
+                            close_reason = "false_onset"
+                            print(
+                                "[endpoint] close reason="
+                                f"{close_reason}"
+                            )
+                            speech_started = False
+                            break
                         total_blocks += 1
                         continue
 
@@ -392,48 +397,37 @@ def record_command_adaptive(
 
                     if silence_blocks >= hard_silence_blocks:
                         if (
-                            not hard_checked_this_silence
-                            and transcribe_partial is not None
+                            transcribe_partial is not None
+                            and not soft_checked_this_silence
                         ):
-                            hard_checked_this_silence = True
-                            if not soft_checked_this_silence:
-                                elapsed_ms = _run_partial()
-                                soft_checked_this_silence = True
-                            else:
-                                elapsed_ms = 0.0
-
-                            complete = seems_complete(partial_text)
-                            truncated = looks_truncated(partial_text)
+                            elapsed_ms = _run_partial()
+                            soft_checked_this_silence = True
                             print(
                                 f"[endpoint] hard_gap "
                                 f"partial={partial_text!r} "
-                                f"complete={complete} "
-                                f"truncated={truncated} "
                                 f"whisper={elapsed_ms:.1f}ms"
                             )
-
-                            # Hard close for finished speech (even chatty),
-                            # or empty Whisper. Keep waiting if truncated.
-                            if not truncated or not partial_text:
-                                close_reason = "hard_silence"
-                                print("[command] Fin de voz detectado.")
-                                break
-
+                        else:
                             print(
-                                "[endpoint] still incomplete — "
-                                "waiting (max timeout only)"
+                                f"[endpoint] hard_gap "
+                                f"partial={partial_text!r} "
+                                f"(closing)"
                             )
-                        elif transcribe_partial is None:
-                            close_reason = "hard_silence"
-                            print("[command] Fin de voz detectado.")
-                            break
+
+                        close_reason = "hard_silence"
+                        print("[command] Fin de voz detectado.")
+                        break
 
             total_blocks += 1
 
     if speech_started:
         print(f"[endpoint] close reason={close_reason}")
 
-    if not speech_started or not chunks:
+    if (
+        not speech_started
+        or not chunks
+        or speech_blocks < min_speech_blocks
+    ):
         return (
             np.array([], dtype=np.float32),
             "",

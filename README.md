@@ -149,6 +149,9 @@ Para mantenerla siempre visible, usá la opción “always on top” de tu windo
 
 Jarvis controla playback vía Spotify Web API (Premium requerido).
 
+Por voz puede: qué está sonando, pausar/reanudar, siguiente/anterior, y
+**buscar y reproducir** una canción (`spotify_play`, p.ej. “play Instant Crush”).
+
 1. Creá una app en [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
 2. Redirect URI: `http://127.0.0.1:8080/callback`
 3. Guardá las credenciales:
@@ -176,6 +179,8 @@ Estado:
 make spotify-status
 ```
 
+Tiene que haber un dispositivo Spotify activo (app abierta / algo reproduciendo
+al menos una vez); si no, la API no puede arrancar playback.
 ## Wake Word
 
 Jarvis utiliza **openWakeWord 0.4.0** para detectar:

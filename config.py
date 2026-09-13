@@ -131,6 +131,10 @@ RESPONSES = {
     "volume_up": "Turning the volume up.",
     "volume_down": "Turning the volume down.",
     "mute": "Toggling mute.",
+    "spotify_pause": "Paused.",
+    "spotify_resume": "Resumed.",
+    "spotify_next": "Next.",
+    "spotify_previous": "Previous.",
     "help": "Here's what I can do.",
 }
 

@@ -19,7 +19,6 @@ from features.audio.audio import (
     has_minimum_audio,
 )
 from features.audio.config import load_speaker_model
-from features.audio.endpointing import looks_truncated
 from features.audio.recording import (
     normalize_audio,
     record_command_adaptive,
@@ -41,7 +40,7 @@ from config import (
     ensure_dirs,
     DATA_DIR,
 )
-from agents.agent import Agent
+from agents.agent import Agent, TOOLS
 from agents.intent_router import IntentRouter
 from features.audio.speaker import speaker_accept_threshold, verify_current_speaker, verify_speaker_profile
 from features.session.session_memory import SessionMemory
@@ -158,6 +157,23 @@ def execute_action(action: str, dry_run: bool):
         print(f"[action] {action}: info")
         print_capabilities()
         return 0
+
+    if spec.get("call"):
+        tool_name = spec["call"]
+        print(f"[action] {action}: tool {tool_name}")
+        if dry_run:
+            print("[dry-run] No ejecuto nada.")
+            return 0
+        tool = TOOLS.get(tool_name)
+        if tool is None:
+            print(f"[error] Unknown tool: {tool_name}", file=sys.stderr)
+            return 127
+        try:
+            tool()
+            return 0
+        except Exception as exc:
+            print(f"[error] {tool_name} failed: {exc}", file=sys.stderr)
+            return 1
 
     argv = spec["argv"]
     print(f"[action] {action}: {' '.join(argv)}")
@@ -433,17 +449,13 @@ def process_one_command(
             )
 
         print(f"[Tom] '{text}'")
-        if text:
-            bus.add_transcript("user", text)
-
-        # Incomplete / truncated utterance (e.g. cut by max_seconds mid-thought)
-        if text and looks_truncated(text):
-            print(
-                "[endpoint] Utterance looks incomplete — "
-                "not sending to agent. Keep talking."
-            )
+        text = (text or "").strip()
+        if not text:
+            print("[reject] No se detectó voz clara.")
             bus.set_state("listening")
-            return 0, greeted
+            return 2, greeted
+
+        bus.add_transcript("user", text)
 
         # ─────────────────────────────────────────
         # Session control

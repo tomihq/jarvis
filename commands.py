@@ -60,6 +60,30 @@ COMMANDS = {
         "dangerous": False
     },
 
+    "spotify_pause": {
+        "call": "spotify_pause",
+        "summary": "Pause Spotify",
+        "dangerous": False,
+    },
+
+    "spotify_resume": {
+        "call": "spotify_resume",
+        "summary": "Resume Spotify",
+        "dangerous": False,
+    },
+
+    "spotify_next": {
+        "call": "spotify_next",
+        "summary": "Next Spotify track",
+        "dangerous": False,
+    },
+
+    "spotify_previous": {
+        "call": "spotify_previous",
+        "summary": "Previous Spotify track",
+        "dangerous": False,
+    },
+
     "help": {
         "info_only": True,
         "summary": "Explain what I can do",

@@ -73,6 +73,42 @@ INTENT_EXAMPLES = {
         "toggle mute",
     ],
 
+    "spotify_pause": [
+        "pause the music",
+        "pause the song",
+        "pause spotify",
+        "please pause the music",
+        "pause playback",
+    ],
+
+    "spotify_resume": [
+        "play the music",
+        "play the music again",
+        "please play the music",
+        "play the music please",
+        "resume the music",
+        "resume spotify",
+        "unpause the music",
+        "continue the music",
+        "keep playing the music",
+    ],
+
+    "spotify_next": [
+        "next song",
+        "skip this song",
+        "skip to the next track",
+        "play the next song",
+        "next track",
+    ],
+
+    "spotify_previous": [
+        "previous song",
+        "go back a song",
+        "play the previous song",
+        "previous track",
+        "last song again",
+    ],
+
     "help": [
         "what can you do",
         "what are your capabilities",

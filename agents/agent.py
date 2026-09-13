@@ -199,18 +199,26 @@ def spotify_pause() -> dict:
     Pause Spotify playback.
 
     Use when the user asks to pause the song, pause Spotify, or stop
-    the music temporarily.
+    the music temporarily. The UI updates automatically — return only
+    a short status, not track metadata.
     """
-    return spotify_api.pause()
+    spotify_api.pause()
+    return {"ok": True, "action": "paused"}
 
 
 def spotify_resume() -> dict:
     """
-    Resume Spotify playback.
+    Resume / unpause the current Spotify playback (same track as before).
 
-    Use when the user asks to play, unpause, continue, or resume the song.
+    Use for: "play the music", "play music", "resume", "unpause",
+    "continue", "keep playing", "start playing again" — when the user
+    wants Spotify to play again WITHOUT choosing a new song.
+
+    Do NOT use this when the user names a specific song or artist.
+    The UI updates automatically — return only a short status.
     """
-    return spotify_api.resume()
+    spotify_api.resume()
+    return {"ok": True, "action": "resumed"}
 
 
 def spotify_next() -> dict:
@@ -218,8 +226,11 @@ def spotify_next() -> dict:
     Skip to the next Spotify track.
 
     Use when the user asks for the next song or to skip the current track.
+    The UI updates automatically — return only a short status, not track
+    metadata.
     """
-    return spotify_api.next_track()
+    spotify_api.next_track()
+    return {"ok": True, "action": "next"}
 
 
 def spotify_previous() -> dict:
@@ -227,8 +238,28 @@ def spotify_previous() -> dict:
     Go to the previous Spotify track.
 
     Use when the user asks for the previous song or to go back a track.
+    The UI updates automatically — return only a short status, not track
+    metadata.
     """
-    return spotify_api.previous_track()
+    spotify_api.previous_track()
+    return {"ok": True, "action": "previous"}
+
+
+def spotify_play(query: str) -> dict:
+    """
+    Search Spotify for a specific song/artist and play the best match.
+
+    Use ONLY when the user names what to play, e.g. "play Instant Crush",
+    "put on AC/DC", "play something by Daft Punk".
+
+    Do NOT use for generic resume requests like "play the music",
+    "play music", "resume", or "unpause" — use spotify_resume instead.
+
+    Args:
+        query: Song and/or artist name to search for (never a vague word
+            like just "music" unless they literally want that title).
+    """
+    return spotify_api.play_search(query)
 
 
 TOOLS = {
@@ -240,6 +271,7 @@ TOOLS = {
     "spotify_resume": spotify_resume,
     "spotify_next": spotify_next,
     "spotify_previous": spotify_previous,
+    "spotify_play": spotify_play,
     "computer_find": computer_find,
     "computer_click": computer_click,
     "computer_type": computer_type,
@@ -276,8 +308,8 @@ TOOL_METADATA = {
         "example": "Please pause the song",
     },
     "spotify_resume": {
-        "summary": "Resume Spotify",
-        "example": "Resume the music",
+        "summary": "Resume the current Spotify track (unpause)",
+        "example": "Play the music",
     },
     "spotify_next": {
         "summary": "Skip to the next Spotify track",
@@ -286,6 +318,10 @@ TOOL_METADATA = {
     "spotify_previous": {
         "summary": "Go to the previous Spotify track",
         "example": "Previous song",
+    },
+    "spotify_play": {
+        "summary": "Search Spotify and play a named track/artist",
+        "example": "Play Instant Crush by Daft Punk",
     },
     "computer_find": {
         "summary": "Find an element in the current desktop interface.",

@@ -26,7 +26,6 @@ INCOMPLETE_TRAILING_WORDS = frozenset({
     "on",
     "or",
     "our",
-    "please",
     "so",
     "the",
     "to",
@@ -90,6 +89,11 @@ COMPLETE_COMMAND_PREFIXES = (
     "unmute ",
     "volume ",
     "turn volume ",
+    "pause ",
+    "play ",
+    "skip ",
+    "next ",
+    "previous ",
     "lock the",
     "unlock the",
     "hello jarvis",
@@ -129,9 +133,8 @@ def looks_truncated(text: str) -> bool:
     """
     True when the transcript looks cut off mid-thought.
 
-    Used after hard/max close to avoid sending unfinished speech to the agent.
-    Broader than soft-gap ``seems_complete``: a finished chat sentence is OK
-    even if it would not soft-close early.
+    Diagnostic / heuristic helper only — hard silence always ends the turn
+    and the utterance is always sent to the agent.
     """
     raw = (text or "").strip()
     if not raw:

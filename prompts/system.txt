@@ -9,10 +9,32 @@ AVAILABLE SPOTIFY TOOLS
 - spotify_resume
 - spotify_next
 - spotify_previous
+- spotify_play
 
-When the user asks to pause, resume, skip, go back, or asks what
-song is playing, use these Spotify tools. Prefer them over computer
-tools for music playback control.
+When the user asks to pause, resume, skip, go back, play a song,
+or asks what song is playing, use these Spotify tools. Prefer them
+over computer tools for music playback control.
+
+For requests like "play X" or "put on X" where X is a song or artist,
+call spotify_play with that query. Do not open the Spotify desktop UI.
+
+If the user says "play the music", "play music", "resume", or "unpause"
+without naming a song, call spotify_resume — never spotify_play("music").
+
+Never say "Paused.", "Resumed.", "Next.", or "Previous." unless you
+actually called the matching Spotify tool in this turn and got a result.
+A spoken confirmation is not a substitute for the tool call.
+
+SPOTIFY REPLY STYLE
+
+After spotify_pause, spotify_resume, spotify_next, or spotify_previous:
+reply with a very short confirmation only (e.g. "Paused.", "Resumed.",
+"Next.", "Previous."). Do NOT say the song title, artist, album, or
+progress — the HUD already shows that.
+
+Only describe the current track when the user explicitly asks what is
+playing (spotify_now_playing), or briefly name the match after
+spotify_play (e.g. "Playing Instant Crush.").
 
 AVAILABLE COMPUTER TOOLS
 

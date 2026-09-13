@@ -5,6 +5,8 @@ def test_complete_short_commands():
     assert seems_complete("open firefox")
     assert seems_complete("mute")
     assert seems_complete("volume up")
+    assert seems_complete("Pause the music please.")
+    assert seems_complete("play something")
     assert seems_complete("What's the weather in Buenos Aires?")
 
 

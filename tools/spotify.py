@@ -237,6 +237,72 @@ def resume() -> dict[str, Any]:
     _client().start_playback()
     return _after_mutation()
 
+_VAGUE_PLAY_QUERIES = frozenset(
+    {
+        "music",
+        "the music",
+        "song",
+        "the song",
+        "a song",
+        "something",
+        "playback",
+        "spotify",
+    }
+)
+
+
+def play_search(query: str) -> dict[str, Any]:
+    """Search Spotify for a track and start playing the best match."""
+    q = (query or "").strip()
+    if not q:
+        return {**_empty_playback(), "error": "Empty search query"}
+
+    if q.lower() in _VAGUE_PLAY_QUERIES:
+        # "play the music" means resume, not search for "music".
+        resume()
+        return {"ok": True, "action": "resumed", "note": "Treated as resume"}
+
+    sp = _client()
+    results = sp.search(q=q, type="track", limit=1)
+    tracks = ((results or {}).get("tracks") or {}).get("items") or []
+    if not tracks:
+        return {
+            **_empty_playback(),
+            "error": f"No Spotify tracks found for: {q}",
+            "query": q,
+        }
+
+    track = tracks[0]
+    uri = track.get("uri")
+    if not uri:
+        return {**_empty_playback(), "error": "Search result missing track URI"}
+
+    try:
+        sp.start_playback(uris=[uri])
+    except Exception as exc:
+        message = str(exc)
+        if "NO_ACTIVE_DEVICE" in message or "Not found" in message:
+            return {
+                **_empty_playback(),
+                "error": (
+                    "No active Spotify device. Open Spotify on a phone/PC "
+                    "and start playing something once, then try again."
+                ),
+                "query": q,
+                "matched_title": track.get("name"),
+            }
+        raise
+
+    snapshot = _after_mutation()
+    snapshot["query"] = q
+    snapshot["matched_title"] = track.get("name")
+    artists = ", ".join(
+        a.get("name", "") for a in (track.get("artists") or []) if a.get("name")
+    )
+    if artists:
+        snapshot["matched_artists"] = artists
+    return snapshot
+
 
 def _meaningful_diff(prev: dict | None, cur: dict) -> bool:
     if prev is None:
