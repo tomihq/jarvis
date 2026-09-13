@@ -1,5 +1,4 @@
 from datetime import datetime
-import re
 import time
 from zoneinfo import ZoneInfo
 
@@ -22,6 +21,7 @@ from agents.prompt_builder import (
     enabled_tool_names,
     filter_tools,
 )
+from agents.tool_grounding import default_grounding
 
 ui_provider = PyAutoGUIProvider()
 vision_provider = OllamaVisionProvider()
@@ -34,52 +34,6 @@ desktop = DesktopController(
 computer_tools = ComputerTools(desktop)
 system_tools = SystemTools()
 
-# Final replies that claim Spotify did something — only valid after a real tool call.
-_SPOTIFY_CLAIM_RE = re.compile(
-    r"\b("
-    r"playing|paused\.?|resumed\.?|skipped|"
-    r"next\.|previous\.|"
-    r"(i('m| am)|now)\s+playing|"
-    r"(i('ve| have)\s+)?(paused|resumed|skipped|played)\b"
-    r")",
-    re.IGNORECASE,
-)
-
-_SPOTIFY_TOOLS = frozenset(
-    {
-        "spotify_play",
-        "spotify_pause",
-        "spotify_resume",
-        "spotify_next",
-        "spotify_previous",
-        "spotify_now_playing",
-    }
-)
-
-_SPOTIFY_TOOL_NUDGE = (
-    "[Jarvis runtime] You claimed a Spotify result without calling a "
-    "Spotify tool this turn. Call the correct tool now "
-    "(spotify_play / spotify_pause / spotify_resume / spotify_next / "
-    "spotify_previous / spotify_now_playing), then confirm using only "
-    "that tool's result. Do not invent that a song is playing."
-)
-
-_SPOTIFY_UNGROUNDED_FALLBACK = (
-    "I didn't actually change Spotify yet — I need to call the player "
-    "first. Say the song again and I'll play it."
-)
-
-
-def _spotify_play_confirmation(result: dict) -> str:
-    if result.get("error"):
-        return f"Couldn't play that: {result['error']}"
-    title = result.get("matched_title") or result.get("title")
-    artists = result.get("matched_artists") or result.get("artists")
-    if not title:
-        return "Done."
-    if artists:
-        return f'Playing "{title}" by {artists}.'
-    return f'Playing "{title}".'
 
 def calendar_events(start: str, end: str) -> dict:
     """
@@ -224,6 +178,21 @@ def computer_click_visual(prompt: str) -> str:
 def computer_type_focused(text: str) -> str:
     desktop.type_focused(text)
     return f"Typed '{text}' into the currently focused element."
+
+
+def computer_inspect(prompt: str) -> str:
+    """
+    Capture a screenshot and answer a question about what is on screen.
+
+    Use when the user asks what they are looking at, wants something on
+    screen explained, or says vague things like "I don't understand this",
+    "what is this", or "explain this" without clearly pointing elsewhere.
+
+    Args:
+        prompt: What to look for / explain on the current screen. Include
+            the user's question so the vision model can focus.
+    """
+    return computer_tools.inspect(prompt)
 
 
 def spotify_now_playing() -> dict:
@@ -383,6 +352,7 @@ TOOLS = {
     "computer_hotkey": computer_hotkey,
     "computer_click_visual": computer_click_visual,
     "computer_type_focused": computer_type_focused,
+    "computer_inspect": computer_inspect,
 }
 
 
@@ -458,6 +428,10 @@ TOOL_METADATA = {
         "summary": "Press a keyboard key.",
         "example": "Press Enter.",
     },
+    "computer_inspect": {
+        "summary": "Look at the screen and explain what is visible.",
+        "example": "I don't understand this — what am I looking at?",
+    },
 }
 
 class Agent:
@@ -467,9 +441,6 @@ class Agent:
 
     def _active_tools(self) -> dict:
         return filter_tools(TOOLS)
-
-    def _spotify_enabled(self) -> bool:
-        return bool(enabled_tool_names() & _SPOTIFY_TOOLS)
 
     def _system_message(self) -> dict:
         now = datetime.now().astimezone()
@@ -488,14 +459,10 @@ class Agent:
             ),
         }
 
-    @staticmethod
-    def _claims_spotify_action(text: str) -> bool:
-        return bool(text and _SPOTIFY_CLAIM_RE.search(text))
-
     def ask(self, text: str) -> str:
         self.memory.remember_user(text)
         active_tools = self._active_tools()
-        spotify_enabled = self._spotify_enabled()
+        grounding = default_grounding(enabled_tool_names())
 
         messages = [
             {
@@ -510,8 +477,6 @@ class Agent:
         ]
 
         tools_used: set[str] = set()
-        forced_spotify_retry = False
-        last_play_result: dict | None = None
 
         while True:
             start = time.perf_counter()
@@ -534,37 +499,20 @@ class Agent:
             # El modelo decidió que terminó
             if not response.message.tool_calls:
                 answer = (response.message.content or "").strip()
-                claimed = (
-                    spotify_enabled and self._claims_spotify_action(answer)
-                )
-                used_spotify = bool(tools_used & _SPOTIFY_TOOLS)
-
-                if claimed and not used_spotify and not forced_spotify_retry:
-                    forced_spotify_retry = True
-                    print(
-                        "[agent] ungrounded Spotify claim — "
-                        "forcing tool retry"
-                    )
+                verdict = grounding.review(answer, tools_used)
+                if verdict.log:
+                    print(f"[agent] {verdict.log}")
+                if verdict.retry:
                     messages.append(
                         {
                             "role": "user",
-                            "content": _SPOTIFY_TOOL_NUDGE,
+                            "content": verdict.nudge,
                         }
                     )
                     continue
 
-                if claimed and not used_spotify:
-                    print(
-                        "[agent] ungrounded Spotify claim after retry — "
-                        "replacing answer"
-                    )
-                    answer = _SPOTIFY_UNGROUNDED_FALLBACK
-                elif last_play_result is not None:
-                    # Confirm from tool payload, not from model prose.
-                    answer = _spotify_play_confirmation(last_play_result)
-
-                self.memory.remember_assistant(answer)
-                return answer
+                self.memory.remember_assistant(verdict.answer)
+                return verdict.answer
 
             # Ejecutamos TODAS las tools que pidió esta iteración
             for call in response.message.tool_calls:
@@ -599,9 +547,7 @@ class Agent:
 
                 print(f"[agent:tool-result] {result}")
                 tools_used.add(name)
-
-                if name == "spotify_play" and isinstance(result, dict):
-                    last_play_result = result
+                grounding.observe(name, result)
 
                 detail = None
                 if isinstance(result, dict):

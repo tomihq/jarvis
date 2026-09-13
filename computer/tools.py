@@ -87,3 +87,16 @@ class ComputerTools:
     def click_at(self, x: int, y: int) -> str:
         self.desktop.click_at(x, y)
         return f"Clicked at ({x}, {y})."
+
+    def inspect(self, prompt: str) -> str:
+        """
+        Capture the screen and answer a question about what is visible.
+        """
+        framed = (
+            "You are looking at a screenshot of the user's desktop.\n"
+            "Answer clearly and specifically based only on what is visible.\n"
+            "If the user mentions a function, UI element, error, or selection, "
+            "focus on that.\n\n"
+            f"User request: {prompt}"
+        )
+        return self.desktop.inspect_screen(framed)

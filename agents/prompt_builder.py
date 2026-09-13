@@ -55,6 +55,7 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
             "computer_hotkey",
             "computer_click_visual",
             "computer_type_focused",
+            "computer_inspect",
             # locate / click_at are used via other tools; keep rules even so.
         ),
         prompt_file="tools/computer.txt",

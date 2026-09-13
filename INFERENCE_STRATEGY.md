@@ -32,7 +32,7 @@ Whisper                  → local STT once there is an utterance
 Speaker verification     → identity; often skipped inside an auth session
 Intent Router (MiniLM)   → known commands → allowlist
 Qwen (Ollama)            → open language, tools, conversation
-Vision (qwen3-vl)        → locate / visual click only when needed
+Vision (qwen3-vl)        → locate / visual click / screen explain when needed
 ```
 
 | Input | Path | Ollama |
@@ -44,6 +44,7 @@ Vision (qwen3-vl)        → locate / visual click only when needed
 | Keyboard noise | VAD reject | no |
 | Weather / open chat | Agent → `ollama.chat` | yes |
 | Visual UI click | Agent + vision | yes, targeted |
+| Screen explain / “what is this” | Agent + `computer_inspect` | yes, targeted |
 
 ## Precision without a giant LLM
 

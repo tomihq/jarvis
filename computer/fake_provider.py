@@ -112,3 +112,6 @@ class FakeUIProvider(UIProvider):
 
     def click_at(self, x: int, y: int) -> None:
         print(f"[FAKE] Clicked at ({x}, {y})")
+
+    def type_focused(self, text: str) -> None:
+        print(f"[FAKE] Typed focused: '{text}'")

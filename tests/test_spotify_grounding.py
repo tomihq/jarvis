@@ -1,16 +1,21 @@
-from agents.agent import Agent, _spotify_play_confirmation
+from agents.tool_grounding import (
+    SPOTIFY_RULE,
+    ToolGrounding,
+    default_grounding,
+    spotify_play_confirmation,
+)
 
 
 def test_claims_spotify_playing():
-    assert Agent._claims_spotify_action('Playing "Shoot to Thrill" by AC/DC.')
-    assert Agent._claims_spotify_action("Paused.")
-    assert not Agent._claims_spotify_action("What can I help with?")
-    assert not Agent._claims_spotify_action("It's raining in Buenos Aires.")
+    assert SPOTIFY_RULE.claims('Playing "Shoot to Thrill" by AC/DC.')
+    assert SPOTIFY_RULE.claims("Paused.")
+    assert not SPOTIFY_RULE.claims("What can I help with?")
+    assert not SPOTIFY_RULE.claims("It's raining in Buenos Aires.")
 
 
 def test_play_confirmation_from_tool():
     assert (
-        _spotify_play_confirmation(
+        spotify_play_confirmation(
             {
                 "matched_title": "Paul Rodriguez",
                 "matched_artists": "Logic",
@@ -18,6 +23,35 @@ def test_play_confirmation_from_tool():
         )
         == 'Playing "Paul Rodriguez" by Logic.'
     )
-    assert "Couldn't play" in _spotify_play_confirmation(
+    assert "Couldn't play" in spotify_play_confirmation(
         {"error": "No device"}
     )
+
+
+def test_ungrounded_claim_retries_then_falls_back():
+    grounding = default_grounding(set(SPOTIFY_RULE.tools))
+
+    first = grounding.review('Playing "Foo".', tools_used=set())
+    assert first.retry
+    assert first.nudge
+
+    second = grounding.review('Playing "Foo".', tools_used=set())
+    assert not second.retry
+    assert "didn't actually change Spotify" in second.answer
+
+
+def test_play_result_rewrites_final_answer():
+    grounding = ToolGrounding([SPOTIFY_RULE], set(SPOTIFY_RULE.tools))
+    grounding.observe(
+        "spotify_play",
+        {"matched_title": "Instant Crush", "matched_artists": "Daft Punk"},
+    )
+    verdict = grounding.review("Sure, on it.", tools_used={"spotify_play"})
+    assert verdict.answer == 'Playing "Instant Crush" by Daft Punk.'
+
+
+def test_disabled_when_spotify_tools_unavailable():
+    grounding = default_grounding(set())
+    verdict = grounding.review('Playing "Foo".', tools_used=set())
+    assert not verdict.retry
+    assert verdict.answer == 'Playing "Foo".'

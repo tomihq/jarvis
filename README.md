@@ -179,7 +179,7 @@ Examples: unlock / lock session, open apps (fast-path for a few known ones; othe
 - Transcription never becomes arbitrary shell.
 - Dangerous actions can require a fresh voice check even inside an open session.
 - OS control opens apps via discovered launch commands behind argv allowlists (`shell=False`) — not a free shell agent.
-- Computer control prefers accessibility / UI trees; vision (`qwen3-vl`) is a fallback, not the default.
+- Computer control prefers accessibility / UI trees; vision (`qwen3-vl`) is used for visual clicks and screen explanation (`computer_inspect`), not as the default for every UI action.
 
 ```text
 Mic → Hey Jarvis → Whisper → speaker gate → router
