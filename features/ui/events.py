@@ -19,6 +19,7 @@ class EventBus:
         self._resume_state = "listening"
         self._session_active = False
         self._messages: list[dict[str, str]] = []
+        self._spotify: dict[str, Any] | None = None
 
     def subscribe(self, listener: Listener) -> Callable[[], None]:
         with self._lock:
@@ -86,9 +87,14 @@ class EventBus:
                 self._messages = self._messages[-40:]
         self.emit("transcript", role=role, text=text)
 
+    def set_spotify(self, payload: dict[str, Any]) -> None:
+        with self._lock:
+            self._spotify = dict(payload)
+        self.emit("spotify", **payload)
+
     def snapshot(self) -> list[dict[str, Any]]:
         with self._lock:
-            return [
+            events: list[dict[str, Any]] = [
                 {
                     "type": "session",
                     "active": self._session_active,
@@ -102,6 +108,9 @@ class EventBus:
                     "messages": list(self._messages),
                 },
             ]
+            if self._spotify is not None:
+                events.append({"type": "spotify", **self._spotify})
+            return events
 
     @property
     def state(self) -> str:

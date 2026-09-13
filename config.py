@@ -85,6 +85,21 @@ GOOGLE_CALENDAR_SCOPES = ["https://www.googleapis.com/auth/calendar.readonly"]
 
 
 # ─────────────────────────────────────────────
+# Spotify
+# ─────────────────────────────────────────────
+
+SPOTIFY_CREDENTIALS = CONFIG_PATH.parent / "spotify-credentials.json"
+SPOTIFY_TOKEN_CACHE = CONFIG_PATH.parent / ".spotify-token-cache"
+SPOTIFY_REDIRECT_URI = "http://127.0.0.1:8080/callback"
+SPOTIFY_SCOPES = (
+    "user-read-currently-playing "
+    "user-read-playback-state "
+    "user-modify-playback-state"
+)
+SPOTIFY_POLL_INTERVAL_SEC = 2.5
+
+
+# ─────────────────────────────────────────────
 # Voice enrollment
 # ─────────────────────────────────────────────
 

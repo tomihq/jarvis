@@ -16,7 +16,7 @@ export LD_LIBRARY_PATH := $(NVIDIA_LIBS):$(LD_LIBRARY_PATH)
 
 UI_URL := http://127.0.0.1:8765
 
-.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status start stop restart status logs run ui clean
+.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status start stop restart status logs run ui clean
 
 
 # ─────────────────────────────────────────────
@@ -109,6 +109,8 @@ voice-reset: check-setup
 
 CALENDAR_CREDENTIALS := $(HOME)/.config/jarvis-assistant/google-credentials.json
 CALENDAR_TOKEN := $(HOME)/.config/jarvis-assistant/google-calendar-token.json
+SPOTIFY_CREDENTIALS := $(HOME)/.config/jarvis-assistant/spotify-credentials.json
+SPOTIFY_TOKEN := $(HOME)/.config/jarvis-assistant/.spotify-token-cache
 
 
 calendar-auth: check-setup
@@ -128,6 +130,30 @@ calendar-status: check-setup
 		echo "  1. Creá credenciales OAuth en Google Cloud Console"; \
 		echo "  2. Guardalas en: $(CALENDAR_CREDENTIALS)"; \
 		echo "  3. Ejecutá: make calendar-auth"; \
+	fi
+
+
+spotify-auth: check-setup
+	@echo "🎵 Conectando Spotify..."
+	@echo "  Si no tenés credenciales, te las va a pedir y después abre el browser."
+	@$(PYTHON) $(APP) --spotify-auth
+
+
+spotify-status: check-setup
+	@if [ -f "$(SPOTIFY_TOKEN)" ]; then \
+		echo "✓ Spotify conectado"; \
+		echo "  $(SPOTIFY_TOKEN)"; \
+	elif [ -f "$(SPOTIFY_CREDENTIALS)" ]; then \
+		echo "○ Credenciales encontradas, falta autorizar"; \
+		echo "  Ejecutá: make spotify-auth"; \
+	else \
+		echo "○ Spotify no configurado"; \
+		echo "  1. Creá una app en https://developer.spotify.com/dashboard"; \
+		echo "  2. Redirect URI: http://127.0.0.1:8080/callback"; \
+		echo "  3. Guardá client_id/secret en: $(SPOTIFY_CREDENTIALS)"; \
+		echo '     {"client_id":"...","client_secret":"..."}'; \
+		echo "  4. Ejecutá: make spotify-auth"; \
+		echo "  (Requiere Spotify Premium para controlar playback)"; \
 	fi
 
 

@@ -26,6 +26,17 @@
   const atmoFeels = document.getElementById("atmo-feels");
   const atmoHumidity = document.getElementById("atmo-humidity");
 
+  const mediaPanel = document.querySelector(".media-panel");
+  const mediaArt = document.getElementById("media-art");
+  const mediaTitle = document.getElementById("media-title");
+  const mediaArtists = document.getElementById("media-artists");
+  const mediaBarFill = document.getElementById("media-bar-fill");
+  const mediaElapsed = document.getElementById("media-elapsed");
+  const mediaDuration = document.getElementById("media-duration");
+  const mediaPrev = document.getElementById("media-prev");
+  const mediaToggle = document.getElementById("media-toggle");
+  const mediaNext = document.getElementById("media-next");
+
   const WEATHER_REFRESH_MS = 5 * 60 * 1000;
 
   let expanded = false;
@@ -35,6 +46,10 @@
   let sessionActive = false;
   let logLines = [];
   let wavePhase = 0;
+
+  let spotifySnap = null;
+  let spotifyReceivedAt = 0;
+  let mediaBusy = false;
 
   function pushLog(line) {
     const stamp = new Date().toLocaleTimeString("en-GB", { hour12: false });
@@ -117,6 +132,9 @@
       case "history":
         renderHistory(event.messages);
         break;
+      case "spotify":
+        applySpotifySnapshot(event);
+        break;
       default:
         break;
     }
@@ -191,6 +209,128 @@
     atmoConditions.textContent = "SIGNAL LOST";
     atmoFeels.textContent = "--°";
     atmoHumidity.textContent = "--%";
+  }
+
+  function formatMs(ms) {
+    const total = Math.max(0, Math.floor(Number(ms) / 1000) || 0);
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  function currentProgressMs() {
+    if (!spotifySnap || !spotifySnap.active) return 0;
+    let progress = Number(spotifySnap.progress_ms) || 0;
+    if (spotifySnap.is_playing && spotifyReceivedAt) {
+      progress += Date.now() - spotifyReceivedAt;
+    }
+    const duration = Number(spotifySnap.duration_ms) || 0;
+    if (duration > 0) progress = Math.min(progress, duration);
+    return progress;
+  }
+
+  function paintSpotifyProgress() {
+    const duration = spotifySnap ? Number(spotifySnap.duration_ms) || 0 : 0;
+    const progress = currentProgressMs();
+    const pct = duration > 0 ? (progress / duration) * 100 : 0;
+    mediaBarFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    mediaElapsed.textContent = formatMs(progress);
+    mediaDuration.textContent = formatMs(duration);
+  }
+
+  function applySpotifySnapshot(data) {
+    if (!data || data.error) {
+      spotifySnap = null;
+      spotifyReceivedAt = 0;
+      mediaPanel.dataset.status = "error";
+      mediaTitle.textContent = "OFFLINE";
+      mediaArtists.textContent = data && data.error ? String(data.error).slice(0, 48) : "—";
+      mediaArt.hidden = true;
+      mediaArt.removeAttribute("src");
+      mediaToggle.textContent = "❚❚";
+      mediaToggle.setAttribute("aria-label", "Pause");
+      mediaToggle.title = "Pause";
+      paintSpotifyProgress();
+      return;
+    }
+
+    const { type: _type, ...snap } = data;
+    spotifySnap = snap;
+    spotifyReceivedAt = Date.now();
+
+    if (!snap.active) {
+      mediaPanel.dataset.status = "idle";
+      mediaTitle.textContent = "NO SIGNAL";
+      mediaArtists.textContent = "—";
+      mediaArt.hidden = true;
+      mediaArt.removeAttribute("src");
+    } else {
+      mediaPanel.dataset.status = "live";
+      mediaTitle.textContent = snap.title || "UNKNOWN TRACK";
+      mediaArtists.textContent = snap.artists || "—";
+      if (snap.album_art_url) {
+        mediaArt.src = snap.album_art_url;
+        mediaArt.hidden = false;
+      } else {
+        mediaArt.hidden = true;
+        mediaArt.removeAttribute("src");
+      }
+    }
+
+    if (snap.is_playing) {
+      mediaToggle.textContent = "❚❚";
+      mediaToggle.setAttribute("aria-label", "Pause");
+      mediaToggle.title = "Pause";
+    } else {
+      mediaToggle.textContent = "▶";
+      mediaToggle.setAttribute("aria-label", "Play");
+      mediaToggle.title = "Play";
+    }
+    paintSpotifyProgress();
+  }
+
+  async function spotifyAction(action) {
+    if (mediaBusy) return;
+    mediaBusy = true;
+    mediaPrev.disabled = true;
+    mediaToggle.disabled = true;
+    mediaNext.disabled = true;
+    try {
+      const res = await fetch(`/api/spotify/${action}`, {
+        method: "GET",
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) {
+        pushLog(`MEDIA · ${action.toUpperCase()} FAIL`);
+        if (data.error) applySpotifySnapshot({ error: data.error });
+      } else {
+        applySpotifySnapshot(data);
+        pushLog(`MEDIA · ${action.toUpperCase()}`);
+      }
+    } catch (_) {
+      pushLog(`MEDIA · ${action.toUpperCase()} FAIL`);
+    } finally {
+      mediaBusy = false;
+      mediaPrev.disabled = false;
+      mediaToggle.disabled = false;
+      mediaNext.disabled = false;
+    }
+  }
+
+  async function fetchSpotify() {
+    try {
+      const res = await fetch("/api/spotify/now", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+      applySpotifySnapshot(data);
+      if (data.active && data.title) {
+        pushLog(`MEDIA · ${String(data.title).slice(0, 28)}`);
+      }
+    } catch (_) {
+      applySpotifySnapshot({ error: "UPLINK FAILED" });
+      pushLog("MEDIA · UPLINK FAILED");
+    }
   }
 
   async function fetchWeather() {
@@ -281,15 +421,24 @@
     }
   });
 
+  mediaPrev.addEventListener("click", () => spotifyAction("previous"));
+  mediaNext.addEventListener("click", () => spotifyAction("next"));
+  mediaToggle.addEventListener("click", () => {
+    const playing = spotifySnap && spotifySnap.is_playing;
+    spotifyAction(playing ? "pause" : "resume");
+  });
+
   setState("idle");
   setExpanded(false);
   pushLog("HUD ONLINE");
   connect();
   fetchWeather();
+  fetchSpotify();
   tickClock();
   updateCoords();
   setInterval(tickClock, 40);
   setInterval(updateCoords, 1500);
   setInterval(fetchWeather, WEATHER_REFRESH_MS);
+  setInterval(paintSpotifyProgress, 250);
   drawWave();
 })();

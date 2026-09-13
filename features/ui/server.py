@@ -145,6 +145,18 @@ class UiServer:
         if path == "/api/weather":
             return await self._weather_response(connection)
 
+        if path == "/api/spotify/now":
+            return await self._spotify_now_response(connection)
+
+        if path in (
+            "/api/spotify/previous",
+            "/api/spotify/next",
+            "/api/spotify/pause",
+            "/api/spotify/resume",
+        ):
+            action = path.rsplit("/", 1)[-1]
+            return await self._spotify_action_response(connection, action)
+
         if path == "/":
             path = "/index.html"
 
@@ -174,11 +186,26 @@ class UiServer:
             body,
         )
 
-    async def _weather_response(self, connection):
-        """Same Open-Meteo path as the chat weather tool."""
+    async def _json_response(self, status: int, reason: str, payload: dict):
         from websockets.http11 import Response
         from websockets.datastructures import Headers
 
+        body = json.dumps(payload).encode("utf-8")
+        return Response(
+            status,
+            reason,
+            Headers(
+                [
+                    ("Content-Type", "application/json; charset=utf-8"),
+                    ("Content-Length", str(len(body))),
+                    ("Cache-Control", "no-cache"),
+                ]
+            ),
+            body,
+        )
+
+    async def _weather_response(self, connection):
+        """Same Open-Meteo path as the chat weather tool."""
         from config import DEFAULT_HOME_CITY, DEFAULT_HOME_COUNTRY
         from tools.weather import get_weather
 
@@ -196,28 +223,57 @@ class UiServer:
                 "conditions": data.get("conditions"),
                 "source": "Open-Meteo",
             }
-            body = json.dumps(payload).encode("utf-8")
-            status = 200
-            reason = "OK"
+            return await self._json_response(200, "OK", payload)
         except Exception as exc:
-            body = json.dumps(
-                {"error": str(exc) or "Weather unavailable"}
-            ).encode("utf-8")
-            status = 502
-            reason = "Bad Gateway"
+            return await self._json_response(
+                502,
+                "Bad Gateway",
+                {"error": str(exc) or "Weather unavailable"},
+            )
 
-        return Response(
-            status,
-            reason,
-            Headers(
-                [
-                    ("Content-Type", "application/json; charset=utf-8"),
-                    ("Content-Length", str(len(body))),
-                    ("Cache-Control", "no-cache"),
-                ]
-            ),
-            body,
-        )
+    async def _spotify_now_response(self, connection):
+        from tools.spotify import get_now_playing, publish_playback
+
+        loop = asyncio.get_running_loop()
+        try:
+            data = await loop.run_in_executor(None, get_now_playing)
+            if not data.get("error"):
+                await loop.run_in_executor(None, lambda: publish_playback(data))
+            status = 200 if not data.get("error") else 502
+            reason = "OK" if status == 200 else "Bad Gateway"
+            return await self._json_response(status, reason, data)
+        except Exception as exc:
+            return await self._json_response(
+                502,
+                "Bad Gateway",
+                {"error": str(exc) or "Spotify unavailable"},
+            )
+
+    async def _spotify_action_response(self, connection, action: str):
+        from tools import spotify as spotify_tools
+
+        actions = {
+            "previous": spotify_tools.previous_track,
+            "next": spotify_tools.next_track,
+            "pause": spotify_tools.pause,
+            "resume": spotify_tools.resume,
+        }
+        fn = actions.get(action)
+        if fn is None:
+            return await self._json_response(
+                404, "Not Found", {"error": f"Unknown action: {action}"}
+            )
+
+        loop = asyncio.get_running_loop()
+        try:
+            data = await loop.run_in_executor(None, fn)
+            return await self._json_response(200, "OK", data)
+        except Exception as exc:
+            return await self._json_response(
+                502,
+                "Bad Gateway",
+                {"error": str(exc) or "Spotify action failed"},
+            )
 
     async def _ws_handler(self, websocket) -> None:
         path = getattr(websocket, "request", None)

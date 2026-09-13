@@ -139,9 +139,42 @@ make start
 make ui
 ```
 
-Muestra un orbe con estados **Waiting / Listening / Thinking / Speaking** (estilo GPT Voice). Tocá el orbe para expandir el historial de la conversación. El micrófono sigue siendo el del demonio: la UI solo visualiza; no captura audio ni envía comandos.
+Muestra un orbe con estados **Waiting / Listening / Thinking / Speaking** (estilo GPT Voice). Tocá el orbe para expandir el historial de la conversación. El micrófono sigue siendo el del demonio: la UI solo visualiza; no captura audio ni envía comandos de voz.
+
+El panel **MEDIA // SPOTIFY** muestra la canción actual, progreso y botones previous / pause / next. Esos botones llaman a la Spotify Web API (no al LLM). Los mismos controles también funcionan por voz (“pause the song”, “next song”, …).
 
 Para mantenerla siempre visible, usá la opción “always on top” de tu window manager.
+
+## Spotify
+
+Jarvis controla playback vía Spotify Web API (Premium requerido).
+
+1. Creá una app en [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
+2. Redirect URI: `http://127.0.0.1:8080/callback`
+3. Guardá las credenciales:
+
+```bash
+mkdir -p ~/.config/jarvis-assistant
+cat > ~/.config/jarvis-assistant/spotify-credentials.json <<'EOF'
+{
+  "client_id": "YOUR_CLIENT_ID",
+  "client_secret": "YOUR_CLIENT_SECRET",
+  "redirect_uri": "http://127.0.0.1:8080/callback"
+}
+EOF
+```
+
+4. Autorizá una vez:
+
+```bash
+make spotify-auth
+```
+
+Estado:
+
+```bash
+make spotify-status
+```
 
 ## Wake Word
 

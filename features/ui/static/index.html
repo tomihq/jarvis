@@ -28,8 +28,8 @@
         </div>
       </header>
 
-      <aside class="hud-left" aria-hidden="true">
-        <div class="panel atmo-panel">
+      <aside class="hud-left">
+        <div class="panel atmo-panel" aria-hidden="true">
           <p class="panel-label">ATMO // LOCAL</p>
           <div class="atmo-core">
             <p id="atmo-temp" class="atmo-temp">--°</p>
@@ -54,7 +54,37 @@
           </div>
           <div class="atmo-scan" aria-hidden="true"></div>
         </div>
-        <div class="panel bars-panel">
+        <div class="panel media-panel" data-status="idle">
+          <p class="panel-label">MEDIA // SPOTIFY</p>
+          <div class="media-core">
+            <img id="media-art" class="media-art" alt="" hidden />
+            <div class="media-meta">
+              <p id="media-title" class="media-title">NO SIGNAL</p>
+              <p id="media-artists" class="media-artists">—</p>
+            </div>
+          </div>
+          <div class="media-progress">
+            <div class="media-bar">
+              <span id="media-bar-fill" class="media-bar-fill"></span>
+            </div>
+            <div class="media-times">
+              <span id="media-elapsed">0:00</span>
+              <span id="media-duration">0:00</span>
+            </div>
+          </div>
+          <div class="media-controls">
+            <button id="media-prev" class="media-btn" type="button" aria-label="Previous track" title="Previous">
+              ‹‹
+            </button>
+            <button id="media-toggle" class="media-btn media-btn-main" type="button" aria-label="Pause" title="Pause">
+              ❚❚
+            </button>
+            <button id="media-next" class="media-btn" type="button" aria-label="Next track" title="Next">
+              ››
+            </button>
+          </div>
+        </div>
+        <div class="panel bars-panel" aria-hidden="true">
           <p class="panel-label">SYS // LOAD</p>
           <div class="bars">
             <div class="bar" style="--w: 78%"><span></span></div>
@@ -65,7 +95,7 @@
             <div class="bar" style="--w: 48%"><span></span></div>
           </div>
         </div>
-        <div class="panel log-panel">
+        <div class="panel log-panel" aria-hidden="true">
           <p class="panel-label">COMMS // LOG</p>
           <pre id="sys-log" class="sys-log"></pre>
         </div>

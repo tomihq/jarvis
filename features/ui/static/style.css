@@ -270,6 +270,120 @@ body {
   animation: none;
 }
 
+.media-panel {
+  position: relative;
+}
+
+.media-core {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.media-art {
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+  border: 1px solid rgba(79, 210, 255, 0.35);
+  flex-shrink: 0;
+  background: rgba(8, 28, 58, 0.8);
+}
+
+.media-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.media-title {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--cyan-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.media-artists {
+  margin: 0.2rem 0 0;
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.media-progress {
+  margin-top: 0.65rem;
+}
+
+.media-bar {
+  height: 3px;
+  background: rgba(79, 210, 255, 0.15);
+  border: 1px solid rgba(79, 210, 255, 0.25);
+  overflow: hidden;
+}
+
+.media-bar-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--blue), var(--cyan-bright));
+  box-shadow: 0 0 8px rgba(79, 210, 255, 0.45);
+}
+
+.media-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.3rem;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.media-controls {
+  display: flex;
+  justify-content: center;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+}
+
+.media-btn {
+  min-width: 2.1rem;
+  height: 1.7rem;
+  padding: 0 0.45rem;
+  border: 1px solid rgba(79, 210, 255, 0.4);
+  background: rgba(8, 28, 58, 0.65);
+  color: var(--cyan-bright);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.media-btn:hover {
+  border-color: var(--cyan-bright);
+  box-shadow: 0 0 10px rgba(79, 210, 255, 0.25);
+}
+
+.media-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  box-shadow: none;
+}
+
+.media-btn-main {
+  min-width: 2.6rem;
+}
+
+.media-panel[data-status="idle"] .media-title,
+.media-panel[data-status="error"] .media-title {
+  color: #7a9bb8;
+}
+
 .bars {
   display: flex;
   flex-direction: column;

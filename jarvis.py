@@ -629,6 +629,11 @@ def run(args):
     ui = UiServer()
     ui.start()
 
+    from tools.spotify import PlaybackPoller
+
+    spotify_poller = PlaybackPoller()
+    spotify_poller.start()
+
     wake = load_wakeword_model()
     whisper = load_whisper(cfg)
 
@@ -721,6 +726,7 @@ def run(args):
                 cfg["cooldown_seconds"]
             )
     finally:
+        spotify_poller.stop()
         ui.stop()
 
 
@@ -738,10 +744,20 @@ def main():
         action="store_true",
         help="conectar Google Calendar (OAuth)",
     )
+    parser.add_argument(
+        "--spotify-auth",
+        action="store_true",
+        help="conectar Spotify (OAuth)",
+    )
     args = parser.parse_args()
 
     if args.calendar_auth:
         from tools.calendar import authenticate
+
+        authenticate()
+        return 0
+    if args.spotify_auth:
+        from tools.spotify import authenticate
 
         authenticate()
         return 0

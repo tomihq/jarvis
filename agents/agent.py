@@ -14,6 +14,7 @@ from features.session.session_memory import SessionMemory
 from tools.registry import weather
 from tools.calendar import _get_service, _parse_datetime
 from tools.web_search import web_search
+from tools import spotify as spotify_api
 from config import MODEL
 
 ui_provider = PyAutoGUIProvider()
@@ -182,18 +183,71 @@ def computer_type_focused(text: str) -> str:
     desktop.type_focused(text)
     return f"Typed '{text}' into the currently focused element."
 
+
+def spotify_now_playing() -> dict:
+    """
+    Get what is currently playing on Spotify.
+
+    Use when the user asks what song is playing, the current track,
+    or Spotify playback status.
+    """
+    return spotify_api.publish_playback(spotify_api.get_now_playing())
+
+
+def spotify_pause() -> dict:
+    """
+    Pause Spotify playback.
+
+    Use when the user asks to pause the song, pause Spotify, or stop
+    the music temporarily.
+    """
+    return spotify_api.pause()
+
+
+def spotify_resume() -> dict:
+    """
+    Resume Spotify playback.
+
+    Use when the user asks to play, unpause, continue, or resume the song.
+    """
+    return spotify_api.resume()
+
+
+def spotify_next() -> dict:
+    """
+    Skip to the next Spotify track.
+
+    Use when the user asks for the next song or to skip the current track.
+    """
+    return spotify_api.next_track()
+
+
+def spotify_previous() -> dict:
+    """
+    Go to the previous Spotify track.
+
+    Use when the user asks for the previous song or to go back a track.
+    """
+    return spotify_api.previous_track()
+
+
 TOOLS = {
     "calendar_events": calendar_events,
     "weather": weather,
     "web_search": web_search,
+    "spotify_now_playing": spotify_now_playing,
+    "spotify_pause": spotify_pause,
+    "spotify_resume": spotify_resume,
+    "spotify_next": spotify_next,
+    "spotify_previous": spotify_previous,
     "computer_find": computer_find,
     "computer_click": computer_click,
     "computer_type": computer_type,
     "computer_press": computer_press,
     "computer_scroll": computer_scroll,
     "computer_hotkey": computer_hotkey,
-     "computer_click_visual": computer_click_visual,
-     "computer_type_focused": computer_type_focused
+    "computer_click_visual": computer_click_visual,
+    "computer_type_focused": computer_type_focused,
 }
 
 
@@ -203,36 +257,52 @@ TOOL_METADATA = {
         "example": "What's the weather in Buenos Aires?",
     },
     "calendar_events": {
-    "summary": (
-        "Get Google Calendar events within a specific time range. "
-        "Use ISO 8601 datetimes for start and end."
-    ),
-    "example": "What do I have tomorrow?",
-},
+        "summary": (
+            "Get Google Calendar events within a specific time range. "
+            "Use ISO 8601 datetimes for start and end."
+        ),
+        "example": "What do I have tomorrow?",
+    },
     "web_search": {
         "summary": "Search the internet",
         "example": "What's Emma Stone doing lately?",
     },
+    "spotify_now_playing": {
+        "summary": "Show the current Spotify track",
+        "example": "What song is playing?",
+    },
+    "spotify_pause": {
+        "summary": "Pause Spotify",
+        "example": "Please pause the song",
+    },
+    "spotify_resume": {
+        "summary": "Resume Spotify",
+        "example": "Resume the music",
+    },
+    "spotify_next": {
+        "summary": "Skip to the next Spotify track",
+        "example": "Next song",
+    },
+    "spotify_previous": {
+        "summary": "Go to the previous Spotify track",
+        "example": "Previous song",
+    },
     "computer_find": {
-    "summary": "Find an element in the current desktop interface.",
-    "example": "Find the Spotify search box.",
-},
-
-"computer_click": {
-    "summary": "Click a desktop UI element by its ID.",
-    "example": "Click the Spotify Play button.",
-},
-
-"computer_type": {
-    "summary": "Type text into a desktop UI element by its ID.",
-    "example": "Type 'Daft Punk' into the Spotify search box.",
-},
-
-"computer_press": {
-    "summary": "Press a keyboard key.",
-    "example": "Press Enter.",
-},
-
+        "summary": "Find an element in the current desktop interface.",
+        "example": "Find the Spotify search box.",
+    },
+    "computer_click": {
+        "summary": "Click a desktop UI element by its ID.",
+        "example": "Click the Spotify Play button.",
+    },
+    "computer_type": {
+        "summary": "Type text into a desktop UI element by its ID.",
+        "example": "Type 'Daft Punk' into the Spotify search box.",
+    },
+    "computer_press": {
+        "summary": "Press a keyboard key.",
+        "example": "Press Enter.",
+    },
 }
 
 class Agent:

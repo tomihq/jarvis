@@ -29,3 +29,6 @@ sentence-transformers>=3.0
 
 # Local voice UI (HTTP + WebSocket).
 websockets>=14.0
+
+# Spotify playback control for HUD + voice tools.
+spotipy>=2.24.0
