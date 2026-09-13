@@ -1,10 +1,20 @@
-import collections
+import math
+import time
+from collections.abc import Callable
 
 import numpy as np
 import sounddevice as sd
 import webrtcvad
 
 from config import SAMPLE_RATE
+from features.audio.endpointing import seems_complete
+
+
+def _seconds_to_blocks(seconds: float, block_seconds: float) -> int:
+    """Convert a duration to frame count without float accumulation drift."""
+    if seconds <= 0:
+        return 0
+    return max(1, math.ceil(seconds / block_seconds))
 
 
 def _rms(chunk: np.ndarray) -> float:
@@ -40,6 +50,15 @@ def normalize_audio(
     return (
         audio * (target_peak / peak)
     ).astype(np.float32)
+
+
+def _speech_audio_from_chunks(
+    chunks: list[np.ndarray],
+    speech_start_index: int,
+) -> np.ndarray:
+    if not chunks:
+        return np.array([], dtype=np.float32)
+    return np.concatenate(chunks[speech_start_index:])
 
 
 def record_command_until_silence(
@@ -186,6 +205,202 @@ def record_command_until_silence(
             dtype=np.float32,
         )
 
-    return np.concatenate(
-        chunks[speech_start_index:]
+    return _speech_audio_from_chunks(
+        chunks,
+        speech_start_index,
+    )
+
+
+def record_command_adaptive(
+    max_seconds: float = 8.0,
+    soft_silence_seconds: float = 0.9,
+    hard_silence_seconds: float = 2.2,
+    min_speech_seconds: float = 0.4,
+    onset_seconds: float = 0.12,
+    pre_roll_seconds: float = 0.30,
+    vad_mode: int = 2,
+    minimum_rms: float = 0.006,
+    transcribe_partial: Callable[[np.ndarray], str] | None = None,
+) -> tuple[np.ndarray, str]:
+    """
+    Record until soft/hard silence endpointing.
+
+    On soft silence, optionally run ``transcribe_partial`` on the accumulated
+    buffer and end early when ``seems_complete`` is true. Hard silence always
+    ends the turn.
+
+    Returns ``(audio, partial_text)``. ``partial_text`` may be empty.
+    """
+
+    print("[command] Escuchando...")
+
+    block_seconds = 0.03
+    block_samples = int(SAMPLE_RATE * block_seconds)
+
+    soft_silence_seconds = max(0.0, float(soft_silence_seconds))
+    hard_silence_seconds = max(
+        soft_silence_seconds,
+        float(hard_silence_seconds),
+    )
+
+    soft_silence_blocks = _seconds_to_blocks(
+        soft_silence_seconds,
+        block_seconds,
+    )
+    hard_silence_blocks = max(
+        soft_silence_blocks,
+        _seconds_to_blocks(hard_silence_seconds, block_seconds),
+    )
+    min_speech_blocks = _seconds_to_blocks(
+        min_speech_seconds,
+        block_seconds,
+    )
+    onset_blocks = _seconds_to_blocks(onset_seconds, block_seconds)
+    pre_roll_blocks = _seconds_to_blocks(pre_roll_seconds, block_seconds)
+    max_blocks = _seconds_to_blocks(max_seconds, block_seconds)
+
+    vad = webrtcvad.Vad(vad_mode)
+
+    chunks: list[np.ndarray] = []
+
+    speech_started = False
+    speech_start_index = 0
+
+    onset_blocks_seen = 0
+    speech_blocks = 0
+    silence_blocks = 0
+    total_blocks = 0
+
+    soft_checked_this_silence = False
+    partial_text = ""
+    close_reason = "max_seconds"
+
+    print(
+        f"[audio] RMS mínimo {minimum_rms:.3f}"
+    )
+    print(
+        f"[endpoint] soft={soft_silence_seconds:.2f}s "
+        f"({soft_silence_blocks} blocks) "
+        f"hard={hard_silence_seconds:.2f}s "
+        f"({hard_silence_blocks} blocks)"
+    )
+
+    with sd.InputStream(
+        samplerate=SAMPLE_RATE,
+        channels=1,
+        dtype="float32",
+        blocksize=block_samples,
+    ) as stream:
+
+        while total_blocks < max_blocks:
+
+            block, overflowed = stream.read(
+                block_samples
+            )
+
+            if overflowed:
+                print("[audio] ⚠ overflow")
+
+            chunk = np.squeeze(block.copy())
+            chunks.append(chunk)
+
+            rms = _rms(chunk)
+            has_energy = rms >= minimum_rms
+
+            speech_frame = False
+            if has_energy:
+                try:
+                    speech_frame = _is_speech(vad, chunk)
+                except Exception as exc:
+                    print(f"[vad:error] {exc}")
+
+            if speech_frame:
+                onset_blocks_seen += 1
+                silence_blocks = 0
+                soft_checked_this_silence = False
+
+                if (
+                    not speech_started
+                    and onset_blocks_seen >= onset_blocks
+                ):
+                    speech_started = True
+
+                    speech_start_index = max(
+                        0,
+                        len(chunks)
+                        - onset_blocks
+                        - pre_roll_blocks,
+                    )
+
+                    print("[command] Voz detectada.")
+
+                if speech_started:
+                    speech_blocks += 1
+
+            else:
+                onset_blocks_seen = 0
+
+                if speech_started:
+                    silence_blocks += 1
+
+                    if speech_blocks < min_speech_blocks:
+                        total_blocks += 1
+                        continue
+
+                    if (
+                        not soft_checked_this_silence
+                        and silence_blocks >= soft_silence_blocks
+                        and transcribe_partial is not None
+                    ):
+                        soft_checked_this_silence = True
+                        audio_so_far = _speech_audio_from_chunks(
+                            chunks,
+                            speech_start_index,
+                        )
+
+                        start = time.perf_counter()
+                        try:
+                            partial_text = (
+                                transcribe_partial(audio_so_far) or ""
+                            ).strip()
+                        except Exception as exc:
+                            print(f"[endpoint] partial whisper error: {exc}")
+                            partial_text = ""
+
+                        elapsed_ms = (
+                            time.perf_counter() - start
+                        ) * 1000.0
+                        complete = seems_complete(partial_text)
+
+                        print(
+                            f"[endpoint] soft_gap "
+                            f"partial={partial_text!r} "
+                            f"complete={complete} "
+                            f"whisper={elapsed_ms:.1f}ms"
+                        )
+
+                        if complete:
+                            close_reason = "semantic"
+                            print("[command] Fin de voz detectado.")
+                            break
+
+                    if silence_blocks >= hard_silence_blocks:
+                        close_reason = "hard_silence"
+                        print("[command] Fin de voz detectado.")
+                        break
+
+            total_blocks += 1
+
+    if speech_started:
+        print(f"[endpoint] close reason={close_reason}")
+
+    if not speech_started or not chunks:
+        return (
+            np.array([], dtype=np.float32),
+            "",
+        )
+
+    return (
+        _speech_audio_from_chunks(chunks, speech_start_index),
+        partial_text,
     )

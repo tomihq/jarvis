@@ -19,7 +19,11 @@ from features.audio.audio import (
     has_minimum_audio,
 )
 from features.audio.config import load_speaker_model
-from features.audio.recording import normalize_audio, record_command_until_silence
+from features.audio.recording import (
+    normalize_audio,
+    record_command_adaptive,
+    record_command_until_silence,
+)
 from config import (
     CONFIG_PATH,
     DEFAULT_HOME_CITY,
@@ -77,6 +81,9 @@ def default_config():
         "cooldown_seconds": 1.0,
         "language": "en",
         "whisper_model": "base.en", #medium recommended
+        "endpointing_enabled": True,
+        "soft_silence_seconds": 0.9,
+        "hard_silence_seconds": 2.2,
         "speaker_verification": True,
         "speaker_threshold": 0.45,
         "user_name": DEFAULT_USER_NAME,
@@ -198,6 +205,20 @@ def transcribe(whisper, wav_path: str, language: str) -> str:
         condition_on_previous_text=False,
     )
     return " ".join(seg.text.strip() for seg in segments).strip()
+
+
+def transcribe_audio(whisper, audio: np.ndarray, language: str) -> str:
+    if audio is None or len(audio) == 0:
+        return ""
+
+    wav = write_temp_wav(audio)
+    try:
+        return transcribe(whisper, wav, language)
+    finally:
+        try:
+            os.unlink(wav)
+        except OSError:
+            pass
 
 
 
@@ -351,9 +372,30 @@ def process_one_command(
     session: AuthSession,
 ):
     bus.set_state("listening")
-    audio = record_command_until_silence(
-        cfg["command_seconds"]
-    )
+
+    partial_text = ""
+    if cfg.get("endpointing_enabled", True):
+        def _partial(audio_buf: np.ndarray) -> str:
+            return transcribe_audio(
+                whisper,
+                normalize_audio(audio_buf),
+                cfg["language"],
+            )
+
+        audio, partial_text = record_command_adaptive(
+            max_seconds=cfg["command_seconds"],
+            soft_silence_seconds=float(
+                cfg.get("soft_silence_seconds", 0.9)
+            ),
+            hard_silence_seconds=float(
+                cfg.get("hard_silence_seconds", 2.2)
+            ),
+            transcribe_partial=_partial,
+        )
+    else:
+        audio = record_command_until_silence(
+            cfg["command_seconds"]
+        )
 
     if not has_minimum_audio(audio):
         print("[reject] No se detectó voz clara.")
@@ -371,16 +413,23 @@ def process_one_command(
         bus.set_state("thinking")
         start = time.perf_counter()
 
-        text = transcribe(
-            whisper,
-            wav,
-            cfg["language"],
-        )
-
-        print(
-            f"[timing] whisper="
-            f"{(time.perf_counter() - start) * 1000:.1f}ms"
-        )
+        if partial_text:
+            text = partial_text
+            print(
+                f"[timing] whisper="
+                f"{(time.perf_counter() - start) * 1000:.1f}ms "
+                f"(reused partial)"
+            )
+        else:
+            text = transcribe(
+                whisper,
+                wav,
+                cfg["language"],
+            )
+            print(
+                f"[timing] whisper="
+                f"{(time.perf_counter() - start) * 1000:.1f}ms"
+            )
 
         print(f"[Tom] '{text}'")
         if text:

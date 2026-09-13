@@ -289,19 +289,22 @@ Esto reduce considerablemente activaciones accidentales producidas por teclado, 
 
 # 5. End-of-Speech Detection
 
-Una vez iniciada una frase, Jarvis continúa analizando frames.
+Una vez iniciada una frase, Jarvis continúa analizando frames con WebRTC VAD.
 
-La grabación termina cuando se cumplen dos condiciones:
+## Adaptive endpointing (default)
+
+Con `endpointing_enabled: true` (default), la grabación usa dos umbrales de silencio más un chequeo semántico:
 
 ```text
-minimum speech duration reached
+soft_silence_seconds   (~0.9s)  → Whisper partial sobre el buffer acumulado
+                                   → seems_complete(text)?
+                                        yes → end turn early (semantic)
+                                        no  → keep listening
 
-AND
-
-silence duration >= silence_seconds
+hard_silence_seconds   (~2.2s)  → end turn anyway (hard timeout)
 ```
 
-El silencio se interpreta utilizando las señales acústicas y el resultado del VAD.
+`seems_complete()` es **conservador**: solo cierra en soft gap ante señales fuertes (comandos cortos / preguntas claras). Habla conversacional o con duda (`...`, fillers) espera el hard gap.
 
 Conceptualmente:
 
@@ -309,20 +312,48 @@ Conceptualmente:
 speech
 speech
 speech
-speech
-silence
-silence
-silence
-...
+silence ... soft gap
     │
     ▼
-silence_seconds reached
+Whisper(partial buffer) → "open firefox"
     │
     ▼
-End of speech
+seems_complete = true
+    │
+    ▼
+End of speech (fast path)
 ```
 
-Esto permite capturar frases completas sin utilizar una duración fija.
+```text
+speech
+speech
+silence ... soft gap
+    │
+    ▼
+Whisper(partial) → "I want you to"
+    │
+    ▼
+seems_complete = false
+    │
+    ▼
+keep listening / wait for more speech or hard gap
+```
+
+El audio se acumula en un solo buffer. En cada soft gap se re-transcribe el buffer completo (no se concatenan textos de segmentos).
+
+Si el cierre semántico ya produjo un partial útil, Jarvis reutiliza ese texto y evita un segundo Whisper.
+
+## Fixed silence (enrollment / fallback)
+
+Enrollment de voz y `endpointing_enabled: false` siguen usando silencio fijo:
+
+```text
+minimum speech duration reached
+AND
+silence duration >= silence_seconds
+```
+
+Esto permite capturar frases completas sin utilizar una duración fija de grabación, pero sin chequeo semántico.
 
 ---
 
