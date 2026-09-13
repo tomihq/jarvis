@@ -58,8 +58,6 @@ def extract_embedding(verifier, wav_path: str) -> np.ndarray:
 
     return embedding
 
-def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
-    return float(np.dot(a, b))
 
 def enroll_voice_profile(
     verifier,

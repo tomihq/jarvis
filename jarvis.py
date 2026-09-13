@@ -172,6 +172,22 @@ def execute_action(action: str, dry_run: bool):
         return 127
 
 
+def reject_unrecognized_voice(cfg, dry_run: bool) -> None:
+    print("[reject] La voz no coincide suficientemente.")
+
+    rejected = TTS_MESSAGES["voice_rejected"]
+    bus.add_transcript("assistant", rejected)
+    speak(
+        rejected,
+        enabled=tts_enabled(cfg, dry_run),
+    )
+    bus.set_state("listening")
+
+
+def action_requires_admin_voice(action: str) -> bool:
+    return bool(COMMANDS[action].get("dangerous"))
+
+
 def transcribe(whisper, wav_path: str, language: str) -> str:
     segments, _ = whisper.transcribe(
         wav_path,
@@ -387,8 +403,10 @@ def process_one_command(
             return "goodbye", greeted
 
         # ─────────────────────────────────────────
-        # Speaker verification
+        # Speaker verification (session gate)
         # ─────────────────────────────────────────
+
+        voice_verified = False
 
         if not session.is_authenticated():
             if not verify_current_speaker(
@@ -396,21 +414,11 @@ def process_one_command(
                 verifier,
                 wav,
             ):
-                print(
-                    "[reject] La voz no coincide suficientemente."
-                )
-
-                rejected = TTS_MESSAGES["voice_rejected"]
-                bus.add_transcript("assistant", rejected)
-                speak(
-                    rejected,
-                    enabled=tts_enabled(cfg, dry_run),
-                )
-
-                bus.set_state("listening")
+                reject_unrecognized_voice(cfg, dry_run)
                 return 3, greeted
 
             session.refresh()
+            voice_verified = True
 
         # ─────────────────────────────────────────
         # Greetings
@@ -444,6 +452,21 @@ def process_one_command(
                 f"[intent] {action} "
                 "(semantic router)"
             )
+
+            # Always re-check voice for dangerous actions,
+            # even if the session is already open.
+            if action_requires_admin_voice(action) and not voice_verified:
+                print(
+                    f"[speaker] Re-checking voice for "
+                    f"dangerous action '{action}'"
+                )
+                if not verify_current_speaker(
+                    cfg,
+                    verifier,
+                    wav,
+                ):
+                    reject_unrecognized_voice(cfg, dry_run)
+                    return 3, greeted
 
             result = execute_action(
                 action,
