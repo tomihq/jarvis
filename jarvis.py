@@ -45,7 +45,7 @@ from agents.intent_router import IntentRouter
 from features.audio.speaker import speaker_accept_threshold, verify_current_speaker, verify_speaker_profile
 from features.session.session_memory import SessionMemory
 from features.audio.tts import speak
-from features.session.auth_session import AuthSession
+from features.session.auth_session import AuthSession, SESSION_TIMEOUT
 from features.ui.events import bus
 from features.ui.server import UiServer
 
@@ -387,6 +387,7 @@ def process_one_command(
     memory: SessionMemory,
     router: IntentRouter,
     session: AuthSession,
+    idle_timeout_seconds: float,
 ):
     bus.set_state("listening")
 
@@ -399,7 +400,7 @@ def process_one_command(
                 cfg["language"],
             )
 
-        audio, partial_text = record_command_adaptive(
+        audio, partial_text, idle_timed_out = record_command_adaptive(
             max_seconds=cfg["command_seconds"],
             soft_silence_seconds=float(
                 cfg.get("soft_silence_seconds", 0.9)
@@ -408,15 +409,19 @@ def process_one_command(
                 cfg.get("hard_silence_seconds", 2.2)
             ),
             transcribe_partial=_partial,
+            idle_timeout_seconds=idle_timeout_seconds,
         )
     else:
         audio = record_command_until_silence(
-            cfg["command_seconds"]
+            cfg["command_seconds"],
+            idle_timeout_seconds=idle_timeout_seconds,
         )
+        idle_timed_out = not has_minimum_audio(audio)
 
     if not has_minimum_audio(audio):
-        print("[reject] No se detectó voz clara.")
         bus.set_state("listening")
+        if idle_timed_out:
+            return "idle_timeout", greeted
         return 2, greeted
 
     audio = normalize_audio(audio)
@@ -451,7 +456,6 @@ def process_one_command(
         print(f"[Tom] '{text}'")
         text = (text or "").strip()
         if not text:
-            print("[reject] No se detectó voz clara.")
             bus.set_state("listening")
             return 2, greeted
 
@@ -688,6 +692,7 @@ def run(args):
             memory = SessionMemory()
             agent = Agent(cfg, memory)
             session = AuthSession()
+            last_activity = time.monotonic()
 
             if tts_enabled(cfg, args.dry_run):
                 message = greeting_message(cfg)
@@ -705,28 +710,50 @@ def run(args):
             # ─────────────────────────────────────
 
             while True:
-
-                result, greeted = process_one_command(
-                    cfg,
-                    whisper,
-                    verifier,
-                    args.dry_run,
-                    greeted,
-                    agent,
-                    memory,
-                    router,
-                    session,
+                remaining = SESSION_TIMEOUT - (
+                    time.monotonic() - last_activity
                 )
+                if remaining <= 0:
+                    result = "idle_timeout"
+                else:
+                    result, greeted = process_one_command(
+                        cfg,
+                        whisper,
+                        verifier,
+                        args.dry_run,
+                        greeted,
+                        agent,
+                        memory,
+                        router,
+                        session,
+                        idle_timeout_seconds=remaining,
+                    )
 
-                if result == "goodbye":
+                if result in ("goodbye", "idle_timeout"):
+                    if result == "idle_timeout":
+                        print("[jarvis] Idle timeout — goodbye.")
+                        goodbye = TTS_MESSAGES["goodbye"]
+                        bus.add_transcript("assistant", goodbye)
+                        speak(
+                            goodbye,
+                            enabled=tts_enabled(
+                                cfg,
+                                args.dry_run,
+                            ),
+                        )
+
                     print("[jarvis] Sleeping...")
 
                     memory.reset()
+                    session.invalidate()
                     bus.set_session(False)
 
                     time.sleep(1.0)
 
                     break
+
+                if result == 0 or result == 3:
+                    last_activity = time.monotonic()
 
                 time.sleep(0.10)
 
