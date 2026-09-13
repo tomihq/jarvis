@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 import threading
 import time
 from typing import Any
@@ -26,8 +28,17 @@ NOT_CONFIGURED_MSG = (
     "  4. Run: make spotify-auth"
 )
 
+_NO_DEVICE_MSG = (
+    "No Spotify device on this PC. Open the Spotify desktop app "
+    "(or start it once), then try again."
+)
+
 _PROGRESS_DRIFT_MS = 2500
 _POST_MUTATION_SLEEP_SEC = 0.4
+_DEVICE_WAIT_SEC = 10.0
+_DEVICE_POLL_SEC = 0.75
+_SEARCH_LIMIT = 10
+_MATCH_MIN_SCORE = 0.28
 
 
 def _require_spotipy():
@@ -214,27 +225,177 @@ def _after_mutation() -> dict[str, Any]:
     return publish_playback(get_now_playing())
 
 
+def _list_devices(sp) -> list[dict[str, Any]]:
+    try:
+        raw = sp.devices() or {}
+    except Exception:
+        return []
+    return [d for d in (raw.get("devices") or []) if isinstance(d, dict)]
+
+
+def _pick_preferred_device(devices: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Prefer an active Computer, then any Computer, then any active/available device."""
+    if not devices:
+        return None
+
+    def _usable(d: dict[str, Any]) -> bool:
+        return bool(d.get("id"))
+
+    computers = [
+        d
+        for d in devices
+        if _usable(d) and str(d.get("type") or "").lower() == "computer"
+    ]
+    others = [d for d in devices if _usable(d) and d not in computers]
+
+    for pool in (computers, others):
+        for d in pool:
+            if d.get("is_active"):
+                return d
+        if pool:
+            return pool[0]
+    return None
+
+
+def _launch_spotify_desktop() -> bool:
+    """Best-effort launch of the local Spotify client so it appears as a device."""
+    candidates = (
+        ["spotify"],
+        ["flatpak", "run", "com.spotify.Client"],
+        ["snap", "run", "spotify"],
+        ["xdg-open", "spotify:"],
+    )
+    for cmd in candidates:
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def _is_no_active_device_error(exc: BaseException) -> bool:
+    message = str(exc).lower()
+    return (
+        "no active device" in message
+        or "no_active_device" in message
+        or "device not found" in message
+    )
+
+
+def ensure_device(sp=None, *, launch_if_missing: bool = True) -> str | None:
+    """
+    Resolve a playback device_id, defaulting to this PC's Computer device.
+
+    If Spotify isn't registered yet, optionally launch the desktop app and wait
+    briefly for it to show up in /me/player/devices.
+    """
+    client = sp or _client()
+    picked = _pick_preferred_device(_list_devices(client))
+    if picked:
+        return str(picked["id"])
+
+    if not launch_if_missing:
+        return None
+    if not _launch_spotify_desktop():
+        return None
+
+    deadline = time.time() + _DEVICE_WAIT_SEC
+    while time.time() < deadline:
+        time.sleep(_DEVICE_POLL_SEC)
+        picked = _pick_preferred_device(_list_devices(client))
+        if picked:
+            return str(picked["id"])
+    return None
+
+
+def _start_on_device(sp, *, uris: list[str] | None = None) -> None:
+    """Start/resume playback on the preferred PC device when possible."""
+    device_id = ensure_device(sp)
+    if not device_id:
+        raise RuntimeError(_NO_DEVICE_MSG)
+
+    kwargs: dict[str, Any] = {"device_id": device_id}
+    if uris is not None:
+        kwargs["uris"] = uris
+
+    try:
+        sp.start_playback(**kwargs)
+        return
+    except Exception as exc:
+        if not _is_no_active_device_error(exc):
+            raise
+
+    # Inactive Computer often needs an explicit transfer first.
+    try:
+        sp.transfer_playback(device_id, force_play=False)
+    except Exception:
+        pass
+    try:
+        sp.start_playback(**kwargs)
+    except Exception as exc:
+        if _is_no_active_device_error(exc):
+            raise RuntimeError(_NO_DEVICE_MSG) from exc
+        raise
+
+
 def next_track() -> dict[str, Any]:
     """Skip to the next Spotify track."""
-    _client().next_track()
+    sp = _client()
+    device_id = ensure_device(sp)
+    try:
+        sp.next_track(device_id=device_id) if device_id else sp.next_track()
+    except Exception as exc:
+        if _is_no_active_device_error(exc):
+            return {**_empty_playback(), "error": _NO_DEVICE_MSG}
+        raise
     return _after_mutation()
 
 
 def previous_track() -> dict[str, Any]:
     """Skip to the previous Spotify track."""
-    _client().previous_track()
+    sp = _client()
+    device_id = ensure_device(sp)
+    try:
+        (
+            sp.previous_track(device_id=device_id)
+            if device_id
+            else sp.previous_track()
+        )
+    except Exception as exc:
+        if _is_no_active_device_error(exc):
+            return {**_empty_playback(), "error": _NO_DEVICE_MSG}
+        raise
     return _after_mutation()
 
 
 def pause() -> dict[str, Any]:
     """Pause Spotify playback."""
-    _client().pause_playback()
+    sp = _client()
+    device_id = ensure_device(sp, launch_if_missing=False)
+    try:
+        sp.pause_playback(device_id=device_id) if device_id else sp.pause_playback()
+    except Exception as exc:
+        if _is_no_active_device_error(exc):
+            return {**_empty_playback(), "error": _NO_DEVICE_MSG}
+        raise
     return _after_mutation()
 
 
 def resume() -> dict[str, Any]:
     """Resume Spotify playback."""
-    _client().start_playback()
+    sp = _client()
+    try:
+        _start_on_device(sp)
+    except RuntimeError as exc:
+        return {**_empty_playback(), "error": str(exc)}
     return _after_mutation()
 
 _VAGUE_PLAY_QUERIES = frozenset(
@@ -251,6 +412,57 @@ _VAGUE_PLAY_QUERIES = frozenset(
 )
 
 
+def _track_artists(track: dict[str, Any]) -> str:
+    return ", ".join(
+        a.get("name", "") for a in (track.get("artists") or []) if a.get("name")
+    )
+
+
+def _track_label(track: dict[str, Any]) -> str:
+    title = (track.get("name") or "").strip() or "Unknown"
+    artists = _track_artists(track)
+    return f"{title} by {artists}" if artists else title
+
+
+def _rank_tracks_by_query(
+    query: str, tracks: list[dict[str, Any]]
+) -> tuple[dict[str, Any], float] | None:
+    """Pick the Spotify candidate closest to the user query (cosine on MiniLM)."""
+    if not tracks:
+        return None
+    if len(tracks) == 1:
+        return tracks[0], 1.0
+
+    from agents.intent_router import get_embedding_model
+    import numpy as np
+
+    labels = [_track_label(t) for t in tracks]
+    model = get_embedding_model()
+    query_vec = model.encode(
+        query,
+        normalize_embeddings=True,
+        convert_to_numpy=True,
+    )
+    cand_vecs = model.encode(
+        labels,
+        normalize_embeddings=True,
+        convert_to_numpy=True,
+    )
+    scores = cand_vecs @ query_vec
+    best_i = int(np.argmax(scores))
+    best_score = float(scores[best_i])
+    ranked = sorted(
+        (
+            (float(scores[i]), labels[i])
+            for i in range(len(labels))
+        ),
+        reverse=True,
+    )
+    top = ", ".join(f"{s:.2f}:{lab}" for s, lab in ranked[:3])
+    print(f"[spotify] rank query={query!r} top=[{top}]")
+    return tracks[best_i], best_score
+
+
 def play_search(query: str) -> dict[str, Any]:
     """Search Spotify for a track and start playing the best match."""
     q = (query or "").strip()
@@ -263,7 +475,7 @@ def play_search(query: str) -> dict[str, Any]:
         return {"ok": True, "action": "resumed", "note": "Treated as resume"}
 
     sp = _client()
-    results = sp.search(q=q, type="track", limit=1)
+    results = sp.search(q=q, type="track", limit=_SEARCH_LIMIT)
     tracks = ((results or {}).get("tracks") or {}).get("items") or []
     if not tracks:
         return {
@@ -272,33 +484,42 @@ def play_search(query: str) -> dict[str, Any]:
             "query": q,
         }
 
-    track = tracks[0]
+    ranked = _rank_tracks_by_query(q, tracks)
+    assert ranked is not None
+    track, match_score = ranked
+    if match_score < _MATCH_MIN_SCORE:
+        return {
+            **_empty_playback(),
+            "error": (
+                f"No close Spotify match for: {q} "
+                f"(best was {_track_label(track)} @ {match_score:.2f})"
+            ),
+            "query": q,
+            "matched_title": track.get("name"),
+            "matched_artists": _track_artists(track) or None,
+            "match_score": match_score,
+        }
+
     uri = track.get("uri")
     if not uri:
         return {**_empty_playback(), "error": "Search result missing track URI"}
 
     try:
-        sp.start_playback(uris=[uri])
-    except Exception as exc:
-        message = str(exc)
-        if "NO_ACTIVE_DEVICE" in message or "Not found" in message:
-            return {
-                **_empty_playback(),
-                "error": (
-                    "No active Spotify device. Open Spotify on a phone/PC "
-                    "and start playing something once, then try again."
-                ),
-                "query": q,
-                "matched_title": track.get("name"),
-            }
-        raise
+        _start_on_device(sp, uris=[uri])
+    except RuntimeError as exc:
+        return {
+            **_empty_playback(),
+            "error": str(exc),
+            "query": q,
+            "matched_title": track.get("name"),
+            "match_score": match_score,
+        }
 
     snapshot = _after_mutation()
     snapshot["query"] = q
     snapshot["matched_title"] = track.get("name")
-    artists = ", ".join(
-        a.get("name", "") for a in (track.get("artists") or []) if a.get("name")
-    )
+    snapshot["match_score"] = match_score
+    artists = _track_artists(track)
     if artists:
         snapshot["matched_artists"] = artists
     return snapshot

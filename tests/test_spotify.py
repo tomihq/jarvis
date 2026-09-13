@@ -1,9 +1,84 @@
-from tools.spotify import _meaningful_diff, _normalize_playback
+from tools.spotify import (
+    _meaningful_diff,
+    _normalize_playback,
+    _pick_preferred_device,
+)
 
 
 def test_normalize_empty():
     assert _normalize_playback(None)["active"] is False
     assert _normalize_playback({})["active"] is False
+
+
+def test_pick_prefers_computer_over_phone():
+    phone = {
+        "id": "phone-1",
+        "type": "Smartphone",
+        "is_active": True,
+        "name": "Pixel",
+    }
+    pc = {
+        "id": "pc-1",
+        "type": "Computer",
+        "is_active": False,
+        "name": "tomihq-pc",
+    }
+    picked = _pick_preferred_device([phone, pc])
+    assert picked is not None
+    assert picked["id"] == "pc-1"
+
+
+def test_pick_active_computer_first():
+    idle_pc = {"id": "pc-idle", "type": "Computer", "is_active": False}
+    active_pc = {"id": "pc-active", "type": "Computer", "is_active": True}
+    picked = _pick_preferred_device([idle_pc, active_pc])
+    assert picked is not None
+    assert picked["id"] == "pc-active"
+
+
+def test_pick_falls_back_to_phone():
+    phone = {"id": "phone-1", "type": "Smartphone", "is_active": False}
+    picked = _pick_preferred_device([phone])
+    assert picked is not None
+    assert picked["id"] == "phone-1"
+
+
+def test_rank_tracks_picks_semantic_best():
+    from tools import spotify as spotify_mod
+
+    tracks = [
+        {
+            "name": "Kon Queso",
+            "artists": [{"name": "MF DOOM"}],
+            "uri": "spotify:track:bad",
+        },
+        {
+            "name": "Shoot to Thrill",
+            "artists": [{"name": "AC/DC"}],
+            "uri": "spotify:track:good",
+        },
+        {
+            "name": "Moneytalks",
+            "artists": [{"name": "AC/DC"}],
+            "uri": "spotify:track:other",
+        },
+    ]
+    ranked = spotify_mod._rank_tracks_by_query("Shoot the Trail ACDC", tracks)
+    assert ranked is not None
+    track, score = ranked
+    assert track["name"] == "Shoot to Thrill"
+    assert score > 0.5
+
+
+def test_track_label():
+    from tools.spotify import _track_label
+
+    assert (
+        _track_label(
+            {"name": "Instant Crush", "artists": [{"name": "Daft Punk"}]}
+        )
+        == "Instant Crush by Daft Punk"
+    )
 
 
 def test_normalize_track():

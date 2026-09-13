@@ -1,4 +1,5 @@
-from agents.agent import TOOL_METADATA, TOOLS
+from agents.agent import TOOL_METADATA
+from agents.prompt_builder import enabled_tool_names
 
 COMMANDS = {
     "unlock": {
@@ -97,15 +98,22 @@ def _example_phrase(spec: dict) -> str:
 
 
 def capabilities_speech() -> str:
+    allowed_tools = enabled_tool_names()
+
     actions = [
         spec["summary"]
         for name, spec in COMMANDS.items()
         if not spec.get("info_only")
+        and (
+            "call" not in spec
+            or spec["call"] in allowed_tools
+        )
     ]
 
     tools = [
         spec["summary"]
-        for spec in TOOL_METADATA.values()
+        for name, spec in TOOL_METADATA.items()
+        if name in allowed_tools
     ]
 
     all_items = actions + tools

@@ -145,7 +145,7 @@ make spotify-auth
 make spotify-status
 ```
 
-An active Spotify device is required (app open / playback started at least once); otherwise the API cannot start playback.
+Playback defaults to this PC's Spotify desktop app (launched automatically if needed). A registered device is still required for the Web API.
 
 ## Speech stack
 

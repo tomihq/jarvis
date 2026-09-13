@@ -13,6 +13,16 @@ INTENT_THRESHOLD = 0.62
 # Evita ejecutar algo cuando el resultado es ambiguo.
 INTENT_MARGIN = 0.06
 
+_embedding_model: SentenceTransformer | None = None
+
+
+def get_embedding_model() -> SentenceTransformer:
+    """Shared MiniLM encoder (intent router + Spotify track ranking)."""
+    global _embedding_model
+    if _embedding_model is None:
+        _embedding_model = SentenceTransformer(MODEL_NAME)
+    return _embedding_model
+
 
 INTENT_EXAMPLES = {
     "unlock": [
@@ -126,9 +136,7 @@ class IntentRouter:
             f"{MODEL_NAME!r}..."
         )
 
-        self.model = SentenceTransformer(
-            MODEL_NAME
-        )
+        self.model = get_embedding_model()
 
         self.intents = []
         self.centroids = {}

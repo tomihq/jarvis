@@ -1,5 +1,5 @@
 from datetime import datetime
-from pathlib import Path
+import re
 import time
 from zoneinfo import ZoneInfo
 
@@ -16,6 +16,11 @@ from tools.calendar import _get_service, _parse_datetime
 from tools.web_search import web_search
 from tools import spotify as spotify_api
 from config import MODEL
+from agents.prompt_builder import (
+    build_system_prompt,
+    enabled_tool_names,
+    filter_tools,
+)
 
 ui_provider = PyAutoGUIProvider()
 vision_provider = OllamaVisionProvider()
@@ -27,17 +32,52 @@ desktop = DesktopController(
 
 computer_tools = ComputerTools(desktop)
 
-PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
-
-SYSTEM_PROMPT = (
-    (PROMPTS_DIR / "system.txt").read_text(encoding="utf-8")
-    + "\n\n"
-    + (PROMPTS_DIR / "personality.txt").read_text(encoding="utf-8")
+# Final replies that claim Spotify did something — only valid after a real tool call.
+_SPOTIFY_CLAIM_RE = re.compile(
+    r"\b("
+    r"playing|paused\.?|resumed\.?|skipped|"
+    r"next\.|previous\.|"
+    r"(i('m| am)|now)\s+playing|"
+    r"(i('ve| have)\s+)?(paused|resumed|skipped|played)\b"
+    r")",
+    re.IGNORECASE,
 )
 
-"""SYSTEM_PROMPT = (
-    (PROMPTS_DIR / "system.txt").read_text(encoding="utf-8")
-)"""
+_SPOTIFY_TOOLS = frozenset(
+    {
+        "spotify_play",
+        "spotify_pause",
+        "spotify_resume",
+        "spotify_next",
+        "spotify_previous",
+        "spotify_now_playing",
+    }
+)
+
+_SPOTIFY_TOOL_NUDGE = (
+    "[Jarvis runtime] You claimed a Spotify result without calling a "
+    "Spotify tool this turn. Call the correct tool now "
+    "(spotify_play / spotify_pause / spotify_resume / spotify_next / "
+    "spotify_previous / spotify_now_playing), then confirm using only "
+    "that tool's result. Do not invent that a song is playing."
+)
+
+_SPOTIFY_UNGROUNDED_FALLBACK = (
+    "I didn't actually change Spotify yet — I need to call the player "
+    "first. Say the song again and I'll play it."
+)
+
+
+def _spotify_play_confirmation(result: dict) -> str:
+    if result.get("error"):
+        return f"Couldn't play that: {result['error']}"
+    title = result.get("matched_title") or result.get("title")
+    artists = result.get("matched_artists") or result.get("artists")
+    if not title:
+        return "Done."
+    if artists:
+        return f'Playing "{title}" by {artists}.'
+    return f'Playing "{title}".'
 
 def calendar_events(start: str, end: str) -> dict:
     """
@@ -346,13 +386,19 @@ class Agent:
         self.cfg = cfg
         self.memory = memory
 
+    def _active_tools(self) -> dict:
+        return filter_tools(TOOLS)
+
+    def _spotify_enabled(self) -> bool:
+        return bool(enabled_tool_names() & _SPOTIFY_TOOLS)
+
     def _system_message(self) -> dict:
         now = datetime.now().astimezone()
 
         return {
             "role": "system",
             "content": (
-                SYSTEM_PROMPT
+                build_system_prompt()
                 + f"\nCurrent datetime: {now.isoformat()}"
                 + f"\nTimezone: "
                 + f"{self.cfg.get('calendar_timezone', 'America/Argentina/Buenos_Aires')}"
@@ -363,8 +409,14 @@ class Agent:
             ),
         }
 
+    @staticmethod
+    def _claims_spotify_action(text: str) -> bool:
+        return bool(text and _SPOTIFY_CLAIM_RE.search(text))
+
     def ask(self, text: str) -> str:
         self.memory.remember_user(text)
+        active_tools = self._active_tools()
+        spotify_enabled = self._spotify_enabled()
 
         messages = [
             {
@@ -378,13 +430,17 @@ class Agent:
             *self.memory.history(),
         ]
 
+        tools_used: set[str] = set()
+        forced_spotify_retry = False
+        last_play_result: dict | None = None
+
         while True:
             start = time.perf_counter()
 
             response = ollama.chat(
                 model=MODEL,
                 messages=messages,
-                tools=list(TOOLS.values()),
+                tools=list(active_tools.values()),
                 keep_alive="5m",
             )
 
@@ -397,7 +453,36 @@ class Agent:
 
             # El modelo decidió que terminó
             if not response.message.tool_calls:
-                answer = response.message.content.strip()
+                answer = (response.message.content or "").strip()
+                claimed = (
+                    spotify_enabled and self._claims_spotify_action(answer)
+                )
+                used_spotify = bool(tools_used & _SPOTIFY_TOOLS)
+
+                if claimed and not used_spotify and not forced_spotify_retry:
+                    forced_spotify_retry = True
+                    print(
+                        "[agent] ungrounded Spotify claim — "
+                        "forcing tool retry"
+                    )
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": _SPOTIFY_TOOL_NUDGE,
+                        }
+                    )
+                    continue
+
+                if claimed and not used_spotify:
+                    print(
+                        "[agent] ungrounded Spotify claim after retry — "
+                        "replacing answer"
+                    )
+                    answer = _SPOTIFY_UNGROUNDED_FALLBACK
+                elif last_play_result is not None:
+                    # Confirm from tool payload, not from model prose.
+                    answer = _spotify_play_confirmation(last_play_result)
+
                 self.memory.remember_assistant(answer)
                 return answer
 
@@ -406,7 +491,7 @@ class Agent:
                 name = call.function.name
                 arguments = call.function.arguments
 
-                tool = TOOLS.get(name)
+                tool = active_tools.get(name)
 
                 if tool is None:
                     messages.append({
@@ -433,6 +518,22 @@ class Agent:
                     }
 
                 print(f"[agent:tool-result] {result}")
+                tools_used.add(name)
+
+                if name == "spotify_play" and isinstance(result, dict):
+                    last_play_result = result
+
+                detail = None
+                if isinstance(result, dict):
+                    detail = (
+                        result.get("matched_title")
+                        or result.get("title")
+                        or result.get("action")
+                        or result.get("error")
+                    )
+                    if detail is not None:
+                        detail = str(detail)
+                self.memory.remember_tool(name, detail=detail)
 
                 messages.append({
                     "role": "tool",
