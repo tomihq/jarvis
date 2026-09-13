@@ -14,6 +14,14 @@ NOT_CONFIGURED_MSG = (
     f"{GOOGLE_CREDENTIALS} and run: make calendar-auth"
 )
 
+# Testing-mode Google OAuth apps revoke refresh tokens after ~7 days.
+# Publishing the consent screen to Production keeps them alive.
+_TESTING_HINT = (
+    "Tip: if this keeps happening every few days, set your Google Cloud "
+    "OAuth consent screen to Production "
+    "(https://console.cloud.google.com/apis/credentials/consent)."
+)
+
 
 def _require_google_libs():
     try:
@@ -35,6 +43,37 @@ def is_configured() -> bool:
         GOOGLE_CREDENTIALS.exists()
         and GOOGLE_CALENDAR_TOKEN.exists()
     )
+
+
+def _run_oauth_flow(InstalledAppFlow):
+    """Open a browser for Google consent and return fresh credentials."""
+    if not GOOGLE_CREDENTIALS.exists():
+        raise FileNotFoundError(
+            "Missing Google OAuth credentials.\n"
+            f"Save your client file as: {GOOGLE_CREDENTIALS}\n"
+            "Create one at: "
+            "https://console.cloud.google.com/apis/credentials"
+        )
+
+    flow = InstalledAppFlow.from_client_secrets_file(
+        str(GOOGLE_CREDENTIALS),
+        GOOGLE_CALENDAR_SCOPES,
+    )
+
+    print("🔐 Opening Google Calendar authorization in your browser...")
+    print("   Approve access in the tab that opens, then return here.")
+
+    # access_type=offline + prompt=consent guarantees a new refresh_token.
+    return flow.run_local_server(
+        port=0,
+        access_type="offline",
+        prompt="consent",
+    )
+
+
+def _save_credentials(creds) -> None:
+    ensure_dirs()
+    GOOGLE_CALENDAR_TOKEN.write_text(creds.to_json())
 
 
 def authenticate() -> None:
@@ -68,27 +107,14 @@ def authenticate() -> None:
         if creds and creds.expired and creds.refresh_token:
             try:
                 creds.refresh(Request())
-
             except RefreshError:
                 print("⚠️ Google Calendar token expired or revoked.")
-                print("🔐 Starting a new authorization flow...")
-
-                flow = InstalledAppFlow.from_client_secrets_file(
-                    str(GOOGLE_CREDENTIALS),
-                    GOOGLE_CALENDAR_SCOPES,
-                )
-
-                creds = flow.run_local_server(port=0)
-
+                print(_TESTING_HINT)
+                creds = _run_oauth_flow(InstalledAppFlow)
         else:
-            flow = InstalledAppFlow.from_client_secrets_file(
-                str(GOOGLE_CREDENTIALS),
-                GOOGLE_CALENDAR_SCOPES,
-            )
+            creds = _run_oauth_flow(InstalledAppFlow)
 
-            creds = flow.run_local_server(port=0)
-
-        GOOGLE_CALENDAR_TOKEN.write_text(creds.to_json())
+        _save_credentials(creds)
 
     print("✓ Google Calendar connected")
     print(f"  Token saved to: {GOOGLE_CALENDAR_TOKEN}")
@@ -99,39 +125,38 @@ def _get_service():
         Request,
         RefreshError,
         Credentials,
-        _InstalledAppFlow,
+        InstalledAppFlow,
         build,
     ) = _require_google_libs()
 
     if not GOOGLE_CREDENTIALS.exists():
         raise RuntimeError(NOT_CONFIGURED_MSG)
 
-    if not GOOGLE_CALENDAR_TOKEN.exists():
-        raise RuntimeError(NOT_CONFIGURED_MSG)
+    creds = None
+    if GOOGLE_CALENDAR_TOKEN.exists():
+        creds = Credentials.from_authorized_user_file(
+            str(GOOGLE_CALENDAR_TOKEN),
+            GOOGLE_CALENDAR_SCOPES,
+        )
 
-    creds = Credentials.from_authorized_user_file(
-        str(GOOGLE_CALENDAR_TOKEN),
-        GOOGLE_CALENDAR_SCOPES,
-    )
-
-    if not creds.valid:
-        if creds.expired and creds.refresh_token:
+    if not creds or not creds.valid:
+        needs_browser = True
+        if creds and creds.expired and creds.refresh_token:
             try:
                 creds.refresh(Request())
-
-            except RefreshError as exc:
-                raise RuntimeError(
-                    "Google Calendar authorization was revoked or expired. "
-                    "Run: make calendar-auth"
-                ) from exc
-
-            GOOGLE_CALENDAR_TOKEN.write_text(creds.to_json())
-
+                needs_browser = False
+            except RefreshError:
+                print("⚠️ Google Calendar authorization expired.")
+                print(_TESTING_HINT)
+                creds = _run_oauth_flow(InstalledAppFlow)
         else:
-            raise RuntimeError(
-                "Google Calendar authorization is invalid. "
-                "Run: make calendar-auth"
-            )
+            # First-time use mid-session, or token without refresh_token.
+            print("⚠️ Google Calendar needs authorization.")
+            creds = _run_oauth_flow(InstalledAppFlow)
+
+        _save_credentials(creds)
+        if needs_browser:
+            print("✓ Google Calendar reauthorized")
 
     return build(
         "calendar",
@@ -156,6 +181,7 @@ def _parse_datetime(value: str) -> datetime:
         )
 
     return dt
+
 
 def calendar_events(start: str, end: str) -> dict:
     """

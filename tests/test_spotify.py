@@ -1,8 +1,36 @@
 from tools.spotify import (
+    _is_restriction_error,
     _meaningful_diff,
     _normalize_playback,
     _pick_preferred_device,
+    _playback_target_for_track,
 )
+
+
+def test_playback_target_prefers_album_context():
+    track = {
+        "uri": "spotify:track:abc",
+        "album": {"uri": "spotify:album:xyz"},
+    }
+    assert _playback_target_for_track(track) == {
+        "context_uri": "spotify:album:xyz",
+        "offset": {"uri": "spotify:track:abc"},
+    }
+
+
+def test_playback_target_falls_back_to_uris():
+    track = {"uri": "spotify:track:abc", "album": {}}
+    assert _playback_target_for_track(track) == {"uris": ["spotify:track:abc"]}
+
+
+def test_is_restriction_error():
+    assert _is_restriction_error(
+        Exception(
+            "HTTP Error for POST to https://api.spotify.com/v1/me/player/previous "
+            "returned 403 due to Player command failed: Restriction violated"
+        )
+    )
+    assert not _is_restriction_error(Exception("no active device found"))
 
 
 def test_normalize_empty():

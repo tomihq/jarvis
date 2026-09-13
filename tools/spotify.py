@@ -33,6 +33,11 @@ _NO_DEVICE_MSG = (
     "(or start it once), then try again."
 )
 
+_RESTRICTION_MSG = (
+    "Spotify blocked skip/previous here (no adjacent track in this "
+    "context, or Free-account limits)."
+)
+
 _PROGRESS_DRIFT_MS = 2500
 _POST_MUTATION_SLEEP_SEC = 0.4
 _DEVICE_WAIT_SEC = 10.0
@@ -290,6 +295,29 @@ def _is_no_active_device_error(exc: BaseException) -> bool:
     )
 
 
+def _is_restriction_error(exc: BaseException) -> bool:
+    message = str(exc).lower()
+    return "restriction violated" in message or (
+        "403" in message and "restriction" in message
+    )
+
+
+def _playback_target_for_track(track: dict[str, Any]) -> dict[str, Any]:
+    """
+    Prefer album context + offset so next/previous have a real queue.
+
+    Playing a lone track URI works, but Spotify then often 403s skip/prev
+    with "Restriction violated" because there is no adjacent track.
+    """
+    uri = track.get("uri")
+    if not uri:
+        raise ValueError("Search result missing track URI")
+    album_uri = (track.get("album") or {}).get("uri")
+    if album_uri:
+        return {"context_uri": str(album_uri), "offset": {"uri": str(uri)}}
+    return {"uris": [str(uri)]}
+
+
 def ensure_device(sp=None, *, launch_if_missing: bool = True) -> str | None:
     """
     Resolve a playback device_id, defaulting to this PC's Computer device.
@@ -316,15 +344,25 @@ def ensure_device(sp=None, *, launch_if_missing: bool = True) -> str | None:
     return None
 
 
-def _start_on_device(sp, *, uris: list[str] | None = None) -> None:
+def _start_on_device(
+    sp,
+    *,
+    uris: list[str] | None = None,
+    context_uri: str | None = None,
+    offset: dict[str, Any] | None = None,
+) -> None:
     """Start/resume playback on the preferred PC device when possible."""
     device_id = ensure_device(sp)
     if not device_id:
         raise RuntimeError(_NO_DEVICE_MSG)
 
     kwargs: dict[str, Any] = {"device_id": device_id}
+    if context_uri is not None:
+        kwargs["context_uri"] = context_uri
     if uris is not None:
         kwargs["uris"] = uris
+    if offset is not None:
+        kwargs["offset"] = offset
 
     try:
         sp.start_playback(**kwargs)
@@ -355,6 +393,9 @@ def next_track() -> dict[str, Any]:
     except Exception as exc:
         if _is_no_active_device_error(exc):
             return {**_empty_playback(), "error": _NO_DEVICE_MSG}
+        if _is_restriction_error(exc):
+            print(f"[spotify] next blocked: {_RESTRICTION_MSG}")
+            return publish_playback(get_now_playing())
         raise
     return _after_mutation()
 
@@ -372,6 +413,9 @@ def previous_track() -> dict[str, Any]:
     except Exception as exc:
         if _is_no_active_device_error(exc):
             return {**_empty_playback(), "error": _NO_DEVICE_MSG}
+        if _is_restriction_error(exc):
+            print(f"[spotify] previous blocked: {_RESTRICTION_MSG}")
+            return publish_playback(get_now_playing())
         raise
     return _after_mutation()
 
@@ -500,12 +544,13 @@ def play_search(query: str) -> dict[str, Any]:
             "match_score": match_score,
         }
 
-    uri = track.get("uri")
-    if not uri:
-        return {**_empty_playback(), "error": "Search result missing track URI"}
+    try:
+        target = _playback_target_for_track(track)
+    except ValueError as exc:
+        return {**_empty_playback(), "error": str(exc)}
 
     try:
-        _start_on_device(sp, uris=[uri])
+        _start_on_device(sp, **target)
     except RuntimeError as exc:
         return {
             **_empty_playback(),
