@@ -19,6 +19,7 @@ from features.audio.audio import (
     has_minimum_audio,
 )
 from features.audio.config import load_speaker_model
+from features.audio.endpointing import looks_truncated
 from features.audio.recording import (
     normalize_audio,
     record_command_adaptive,
@@ -77,7 +78,7 @@ def greeting_message(cfg) -> str:
 def default_config():
     return {
         "wake_threshold": 0.50,
-        "command_seconds": 8.0,
+        "command_seconds": 20.0,
         "cooldown_seconds": 1.0,
         "language": "en",
         "whisper_model": "base.en", #medium recommended
@@ -434,6 +435,15 @@ def process_one_command(
         print(f"[Tom] '{text}'")
         if text:
             bus.add_transcript("user", text)
+
+        # Incomplete / truncated utterance (e.g. cut by max_seconds mid-thought)
+        if text and looks_truncated(text):
+            print(
+                "[endpoint] Utterance looks incomplete — "
+                "not sending to agent. Keep talking."
+            )
+            bus.set_state("listening")
+            return 0, greeted
 
         # ─────────────────────────────────────────
         # Session control

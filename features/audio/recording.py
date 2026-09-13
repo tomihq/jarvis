@@ -7,7 +7,7 @@ import sounddevice as sd
 import webrtcvad
 
 from config import SAMPLE_RATE
-from features.audio.endpointing import seems_complete
+from features.audio.endpointing import looks_truncated, seems_complete
 
 
 def _seconds_to_blocks(seconds: float, block_seconds: float) -> int:
@@ -226,8 +226,11 @@ def record_command_adaptive(
     Record until soft/hard silence endpointing.
 
     On soft silence, optionally run ``transcribe_partial`` on the accumulated
-    buffer and end early when ``seems_complete`` is true. Hard silence always
-    ends the turn.
+    buffer and end early when ``seems_complete`` is true.
+
+    Hard silence ends the turn only when the partial looks complete (or Whisper
+    returned empty). Incomplete / hesitant speech keeps listening until
+    ``max_seconds``.
 
     Returns ``(audio, partial_text)``. ``partial_text`` may be empty.
     """
@@ -272,6 +275,7 @@ def record_command_adaptive(
     total_blocks = 0
 
     soft_checked_this_silence = False
+    hard_checked_this_silence = False
     partial_text = ""
     close_reason = "max_seconds"
 
@@ -284,6 +288,23 @@ def record_command_adaptive(
         f"hard={hard_silence_seconds:.2f}s "
         f"({hard_silence_blocks} blocks)"
     )
+
+    def _run_partial() -> str:
+        nonlocal partial_text
+        audio_so_far = _speech_audio_from_chunks(
+            chunks,
+            speech_start_index,
+        )
+        start = time.perf_counter()
+        try:
+            partial_text = (
+                transcribe_partial(audio_so_far) or ""
+            ).strip()
+        except Exception as exc:
+            print(f"[endpoint] partial whisper error: {exc}")
+            partial_text = ""
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        return elapsed_ms
 
     with sd.InputStream(
         samplerate=SAMPLE_RATE,
@@ -318,6 +339,7 @@ def record_command_adaptive(
                 onset_blocks_seen += 1
                 silence_blocks = 0
                 soft_checked_this_silence = False
+                hard_checked_this_silence = False
 
                 if (
                     not speech_started
@@ -353,23 +375,7 @@ def record_command_adaptive(
                         and transcribe_partial is not None
                     ):
                         soft_checked_this_silence = True
-                        audio_so_far = _speech_audio_from_chunks(
-                            chunks,
-                            speech_start_index,
-                        )
-
-                        start = time.perf_counter()
-                        try:
-                            partial_text = (
-                                transcribe_partial(audio_so_far) or ""
-                            ).strip()
-                        except Exception as exc:
-                            print(f"[endpoint] partial whisper error: {exc}")
-                            partial_text = ""
-
-                        elapsed_ms = (
-                            time.perf_counter() - start
-                        ) * 1000.0
+                        elapsed_ms = _run_partial()
                         complete = seems_complete(partial_text)
 
                         print(
@@ -385,9 +391,42 @@ def record_command_adaptive(
                             break
 
                     if silence_blocks >= hard_silence_blocks:
-                        close_reason = "hard_silence"
-                        print("[command] Fin de voz detectado.")
-                        break
+                        if (
+                            not hard_checked_this_silence
+                            and transcribe_partial is not None
+                        ):
+                            hard_checked_this_silence = True
+                            if not soft_checked_this_silence:
+                                elapsed_ms = _run_partial()
+                                soft_checked_this_silence = True
+                            else:
+                                elapsed_ms = 0.0
+
+                            complete = seems_complete(partial_text)
+                            truncated = looks_truncated(partial_text)
+                            print(
+                                f"[endpoint] hard_gap "
+                                f"partial={partial_text!r} "
+                                f"complete={complete} "
+                                f"truncated={truncated} "
+                                f"whisper={elapsed_ms:.1f}ms"
+                            )
+
+                            # Hard close for finished speech (even chatty),
+                            # or empty Whisper. Keep waiting if truncated.
+                            if not truncated or not partial_text:
+                                close_reason = "hard_silence"
+                                print("[command] Fin de voz detectado.")
+                                break
+
+                            print(
+                                "[endpoint] still incomplete — "
+                                "waiting (max timeout only)"
+                            )
+                        elif transcribe_partial is None:
+                            close_reason = "hard_silence"
+                            print("[command] Fin de voz detectado.")
+                            break
 
             total_blocks += 1
 

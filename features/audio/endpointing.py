@@ -119,9 +119,39 @@ def _looks_hesitant(raw: str) -> bool:
     if stripped.endswith(("-", "—", ",")):
         return True
     lowered = stripped.lower()
-    for filler in (" um ", " uh ", " erm ", " hmm ", " like "):
+    for filler in (" um ", " uh ", " erm ", " hmm "):
         if filler in f" {lowered} ":
             return True
+    return False
+
+
+def looks_truncated(text: str) -> bool:
+    """
+    True when the transcript looks cut off mid-thought.
+
+    Used after hard/max close to avoid sending unfinished speech to the agent.
+    Broader than soft-gap ``seems_complete``: a finished chat sentence is OK
+    even if it would not soft-close early.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return False
+
+    if _looks_hesitant(raw):
+        return True
+
+    normalized = normalize_endpoint_text(raw)
+    if not normalized:
+        return False
+
+    tokens = normalized.split()
+    for phrase in INCOMPLETE_TRAILING_PHRASES:
+        if normalized == phrase or normalized.endswith(" " + phrase):
+            return True
+
+    if tokens[-1] in INCOMPLETE_TRAILING_WORDS:
+        return True
+
     return False
 
 
