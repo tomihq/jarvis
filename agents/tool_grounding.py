@@ -207,6 +207,7 @@ SPOTIFY_RULE = ActionGroundingRule(
     ),
     claim_pattern=re.compile(
         r"("
+        # Positive / action claims
         r'Playing\s+"|'
         r"(^|\n)\s*Paused\.?\s*($|\n)|"
         r"(^|\n)\s*Resumed\.?\s*($|\n)|"
@@ -215,16 +216,23 @@ SPOTIFY_RULE = ActionGroundingRule(
         r"(^|\n)\s*Previous\.\s*($|\n)|"
         r"\b(I('m| am)|Now)\s+playing\b|"
         r"\b(I('ve| have)\s+)?(paused|resumed|skipped)\b|"
-        r"\bI\s+played\b"
+        r"\bI\s+played\b|"
+        # Invented search / failure claims (must come from spotify_play)
+        r"\bcould(n't| not)\s+find\b.{0,100}\b"
+        r"(spotify|track|song|artist|play)\b|"
+        r"\bno\s+(specific\s+)?(track|song|artist)\b.{0,60}\bspotify\b|"
+        r"\b(not|no)\s+known\s+music\b.{0,40}\bspotify\b|"
+        r"\bcould(n't| not)\s+find\s+a\s+way\s+to\s+play\b"
         r")",
-        re.IGNORECASE,
+        re.IGNORECASE | re.DOTALL,
     ),
     nudge=(
-        "[Jarvis runtime] You claimed a Spotify result without calling a "
-        "Spotify tool this turn. Call the correct tool now "
-        "(spotify_play / spotify_pause / spotify_resume / spotify_next / "
-        "spotify_previous / spotify_now_playing), then confirm using only "
-        "that tool's result. Do not invent that a song is playing."
+        "[Jarvis runtime] You claimed a Spotify result (playing OR a search "
+        "failure) without calling a Spotify tool this turn. Call the correct "
+        "tool now (spotify_play / spotify_pause / spotify_resume / "
+        "spotify_next / spotify_previous / spotify_now_playing), then confirm "
+        "using only that tool's result. Do not invent that a song is playing "
+        "or that Spotify has no match — search via spotify_play."
     ),
     fallback=(
         "I didn't actually change Spotify yet — I need to call the player "

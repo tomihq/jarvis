@@ -16,6 +16,30 @@ def test_claims_spotify_playing():
     )
 
 
+def test_claims_invented_spotify_search_failure():
+    assert SPOTIFY_RULE.claims(
+        'I couldn\'t find a way to play "War Machine" on Spotify '
+        "or any music service."
+    )
+    assert SPOTIFY_RULE.claims(
+        'I couldn\'t find a specific track or artist named "War Machine" '
+        "on Spotify."
+    )
+    assert SPOTIFY_RULE.claims(
+        'I couldn\'t find "Word Machine" by ACDSee on Spotify.'
+    )
+
+
+def test_ungrounded_search_failure_retries():
+    grounding = default_grounding(set(SPOTIFY_RULE.tools))
+    first = grounding.review(
+        'I couldn\'t find "War Machine" on Spotify.',
+        tools_used=set(),
+    )
+    assert first.retry
+    assert "spotify_play" in (first.nudge or "")
+
+
 def test_play_confirmation_from_tool():
     assert (
         spotify_play_confirmation(
