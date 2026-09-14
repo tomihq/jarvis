@@ -58,3 +58,44 @@ def test_disabled_when_spotify_tools_unavailable():
     verdict = grounding.review('Playing "Foo".', tools_used=set())
     assert not verdict.retry
     assert verdict.answer == 'Playing "Foo".'
+
+
+def test_prose_tool_call_retries_then_falls_back():
+    grounding = default_grounding(set(SPOTIFY_RULE.tools))
+
+    first = grounding.review(
+        '.spotify_play("Shoot to Thrill")',
+        tools_used=set(),
+    )
+    assert first.retry
+    assert first.nudge
+    assert "spotify_play" in (first.log or "")
+
+    second = grounding.review(
+        'spotify_play("Shoot to Thrill by ACDC")',
+        tools_used=set(),
+    )
+    assert not second.retry
+    assert "didn't actually change Spotify" in second.answer
+
+
+def test_claim_retry_then_prose_falls_back():
+    """After an ungrounded claim retry, prose tool syntax must not be spoken."""
+    grounding = default_grounding(set(SPOTIFY_RULE.tools))
+
+    first = grounding.review('Playing "Foo".', tools_used=set())
+    assert first.retry
+
+    second = grounding.review(
+        '.spotify_play("Shoot to Thrill")',
+        tools_used=set(),
+    )
+    assert not second.retry
+    assert "didn't actually change Spotify" in second.answer
+
+
+def test_prose_pause_is_detected():
+    grounding = default_grounding(set(SPOTIFY_RULE.tools))
+    verdict = grounding.review("spotify_pause()", tools_used=set())
+    assert verdict.retry
+    assert "spotify_pause" in (verdict.log or "")

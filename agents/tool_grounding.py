@@ -12,6 +12,25 @@ from typing import Any, Callable, Pattern
 
 ConfirmFn = Callable[[dict], str | None]
 
+# Model sometimes "calls" tools as chat text: `.spotify_play("…")` / `spotify_pause()`.
+# That must never reach TTS — only real response.message.tool_calls execute.
+_PROSE_TOOL_CALL = re.compile(
+    r"^\s*\.?([a-z][a-z0-9_]*)\s*\(.*\)\s*\.?\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+_PROSE_TOOL_NUDGE = (
+    '[Jarvis runtime] You wrote a tool call as plain text ({name}(...)). '
+    "That does not run. Use the real tool-calling API for `{name}` now "
+    "(structured tool_calls), then reply with a short confirmation based "
+    "only on the tool result. Do not print function-call syntax."
+)
+
+_PROSE_TOOL_FALLBACK = (
+    "I didn't actually run that action — I need to call the tool properly. "
+    "Say it again and I'll do it."
+)
+
 
 @dataclass(frozen=True)
 class ActionGroundingRule:
@@ -48,6 +67,7 @@ class ToolGrounding:
         active_tool_names: set[str],
     ) -> None:
         self._rules = [r for r in rules if r.enabled(active_tool_names)]
+        self._tool_names = frozenset(active_tool_names)
         self._retried: set[str] = set()
         self._confirmations: dict[str, str] = {}
 
@@ -62,11 +82,51 @@ class ToolGrounding:
             if text is not None:
                 self._confirmations[rule.name] = text
 
+    def _rule_for_tool(self, tool_name: str) -> ActionGroundingRule | None:
+        for rule in self._rules:
+            if tool_name in rule.tools:
+                return rule
+        return None
+
+    def _prose_tool_name(self, answer: str) -> str | None:
+        match = _PROSE_TOOL_CALL.match(answer or "")
+        if not match:
+            return None
+        name = match.group(1)
+        if name not in self._tool_names:
+            return None
+        return name
+
     def review(self, answer: str, tools_used: set[str]) -> GroundingVerdict:
         # Vision/explain turns never authorize actions — do not nudge or
         # rewrite toward any action tools.
         if "computer_inspect" in tools_used:
             return GroundingVerdict(answer=answer)
+
+        # Fake in-band tool syntax (.spotify_play("…")) never executes.
+        prose_name = self._prose_tool_name(answer)
+        if prose_name is not None and prose_name not in tools_used:
+            rule = self._rule_for_tool(prose_name)
+            retry_key = rule.name if rule is not None else f"prose:{prose_name}"
+            if retry_key not in self._retried:
+                self._retried.add(retry_key)
+                return GroundingVerdict(
+                    answer=answer,
+                    retry=True,
+                    nudge=_PROSE_TOOL_NUDGE.format(name=prose_name),
+                    log=(
+                        f"prose tool call {prose_name!r} — "
+                        "forcing tool retry"
+                    ),
+                )
+            fallback = rule.fallback if rule is not None else _PROSE_TOOL_FALLBACK
+            return GroundingVerdict(
+                answer=fallback,
+                log=(
+                    f"prose tool call {prose_name!r} after retry — "
+                    "replacing answer"
+                ),
+            )
 
         for rule in self._rules:
             used = bool(tools_used & rule.tools)
