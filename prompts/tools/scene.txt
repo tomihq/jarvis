@@ -1,0 +1,14 @@
+AVAILABLE SCENE TOOLS
+
+- scene_spawn
+- scene_remove
+- scene_update
+
+Use these when the user asks to show, create, hide, or relabel a HUD
+scene object (for example a cube). Supported object_type today: "cube".
+
+After spawning, do NOT move or rotate the object with tools — hand
+gesture interaction on the HUD owns grab/move/release.
+
+Reply briefly after a successful spawn/remove/update (e.g. "Cube ready.").
+If the tool returns ok: false, say so using the error field.

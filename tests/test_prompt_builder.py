@@ -20,11 +20,16 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     assert "tv" in ids
     assert "computer" in ids
     assert "system" in ids
+    assert "scene" in ids
 
     system = next(p for p in TOOL_PROMPT_PACKS if p.id == "system")
     assert "execute" in system.tools
     assert "execute_readonly" in system.tools
     assert system.prompt_file == "tools/system.txt"
+
+    scene = next(p for p in TOOL_PROMPT_PACKS if p.id == "scene")
+    assert "scene_spawn" in scene.tools
+    assert scene.prompt_file == "tools/scene.txt"
 
     spotify = next(p for p in TOOL_PROMPT_PACKS if p.id == "spotify")
     assert "spotify_play" in spotify.tools

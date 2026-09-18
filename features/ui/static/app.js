@@ -135,6 +135,12 @@
       case "spotify":
         applySpotifySnapshot(event);
         break;
+      case "scene":
+        if (window.jarvisScene && typeof window.jarvisScene.handleSceneEvent === "function") {
+          window.jarvisScene.handleSceneEvent(event);
+          pushLog(`SCENE · ${String(event.action || "?").toUpperCase()}`);
+        }
+        break;
       default:
         break;
     }

@@ -111,6 +111,16 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
         prompt_file=None,
         enabled=lambda: True,
     ),
+    ToolPromptPack(
+        id="scene",
+        tools=(
+            "scene_spawn",
+            "scene_remove",
+            "scene_update",
+        ),
+        prompt_file="tools/scene.txt",
+        enabled=lambda: True,
+    ),
 )
 
 

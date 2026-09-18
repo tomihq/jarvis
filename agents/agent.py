@@ -14,6 +14,7 @@ from system.tools import SystemTools
 from tools.registry import weather
 from tools.calendar import _get_service, _parse_datetime
 from tools.web_search import web_search
+from tools import scene as scene_api
 from tools import spotify as spotify_api
 from tools import tv as tv_api
 from config import CTX_LENGTH, MODEL
@@ -454,6 +455,9 @@ TOOLS = {
     "computer_click_visual": computer_click_visual,
     "computer_type_focused": computer_type_focused,
     "computer_inspect": computer_inspect,
+    "scene_spawn": scene_api.scene_spawn,
+    "scene_remove": scene_api.scene_remove,
+    "scene_update": scene_api.scene_update,
 }
 
 
@@ -556,6 +560,18 @@ TOOL_METADATA = {
     "computer_inspect": {
         "summary": "Look at the screen and explain what is visible.",
         "example": "I don't understand this — what am I looking at?",
+    },
+    "scene_spawn": {
+        "summary": "Spawn a rectangle object on the HUD scene (e.g. cube).",
+        "example": "Show me a cube.",
+    },
+    "scene_remove": {
+        "summary": "Remove a HUD scene object by id.",
+        "example": "Remove that cube.",
+    },
+    "scene_update": {
+        "summary": "Update HUD scene object metadata (label / interactive).",
+        "example": "Make the cube non-interactive.",
     },
 }
 

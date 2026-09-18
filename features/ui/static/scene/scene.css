@@ -1,0 +1,33 @@
+/* Scene layer: rectangles over the HUD (not a 3D canvas). */
+
+.scene-root {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.scene-object {
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #eafcff;
+  will-change: transform;
+  user-select: none;
+}
+
+.scene-object--cube {
+  background: linear-gradient(145deg, rgba(61, 139, 253, 0.85), rgba(26, 108, 255, 0.55));
+  border: 1px solid rgba(158, 193, 255, 0.8);
+  box-shadow: 0 0 18px rgba(79, 210, 255, 0.25);
+}
+
+.scene-object.is-interactive {
+  outline: 1px solid rgba(154, 238, 255, 0.35);
+}
