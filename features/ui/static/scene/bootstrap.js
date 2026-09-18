@@ -1,15 +1,17 @@
 import { Scene } from "./scene.js";
 import { FakeHandInput } from "./fake_hand_input.js";
 import { InteractionEngine } from "./interaction_engine.js";
+import { HandGestureClient } from "../hand/hand_gesture_client.js";
 
 /**
- * Wire Scene + InteractionEngine + FakeHandInput for the HUD.
+ * Wire Scene + InteractionEngine + FakeHandInput + HandGestureClient for the HUD.
  * Exposes a small API on window.jarvisScene for app.js (non-module).
  */
 
 let scene = null;
 let handInput = null;
 let engine = null;
+let gestureClient = null;
 
 export function initScene(rootEl) {
   const root = rootEl || document.getElementById("scene-root");
@@ -18,18 +20,33 @@ export function initScene(rootEl) {
     return null;
   }
 
+  if (gestureClient) {
+    gestureClient.disconnect();
+    gestureClient = null;
+  }
+
   scene = new Scene({ root });
   handInput = new FakeHandInput();
   engine = new InteractionEngine({ handInput, scene });
+  gestureClient = new HandGestureClient({ handInput });
+  gestureClient.connect();
 
   const api = {
     scene,
     handInput,
     engine,
+    gestureClient,
     handleSceneEvent,
   };
   if (typeof window !== "undefined") {
     window.jarvisScene = api;
+    window.addEventListener(
+      "beforeunload",
+      () => {
+        if (gestureClient) gestureClient.disconnect();
+      },
+      { once: true }
+    );
   }
   return api;
 }

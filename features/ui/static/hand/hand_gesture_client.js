@@ -1,0 +1,243 @@
+import { HAND_EVENT_TYPES } from "../scene/hand_input.js";
+
+const DEFAULT_HOST = "127.0.0.1";
+const DEFAULT_PORT = 8766;
+const DEFAULT_RECONNECT_DELAY_MS = 500;
+const DEFAULT_MAX_RECONNECT_DELAY_MS = 5000;
+
+/**
+ * Parse and validate a raw HandEvent payload (object or JSON string).
+ * Returns a HandEvent or null — never throws.
+ *
+ * @param {unknown} data
+ * @returns {import('../scene/hand_input.js').HandEvent | null}
+ */
+export function parseHandEvent(data) {
+  let obj = data;
+  if (typeof data === "string") {
+    try {
+      obj = JSON.parse(data);
+    } catch {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== "object") {
+    return null;
+  }
+  if (!obj.handId || typeof obj.handId !== "string") {
+    return null;
+  }
+
+  const { type } = obj;
+  if (
+    type === HAND_EVENT_TYPES.PINCH_START ||
+    type === HAND_EVENT_TYPES.PINCH_END
+  ) {
+    if (!isVec2(obj.position)) return null;
+    return {
+      type,
+      handId: obj.handId,
+      position: { x: obj.position.x, y: obj.position.y },
+    };
+  }
+  if (type === HAND_EVENT_TYPES.MOVE) {
+    if (!isVec2(obj.position) || !isVec2(obj.delta)) return null;
+    return {
+      type,
+      handId: obj.handId,
+      position: { x: obj.position.x, y: obj.position.y },
+      delta: { x: obj.delta.x, y: obj.delta.y },
+    };
+  }
+  if (type === HAND_EVENT_TYPES.ROTATE) {
+    if (typeof obj.deltaRotation !== "number") return null;
+    return {
+      type,
+      handId: obj.handId,
+      deltaRotation: obj.deltaRotation,
+    };
+  }
+  return null;
+}
+
+function isVec2(v) {
+  return v && typeof v.x === "number" && typeof v.y === "number";
+}
+
+/**
+ * WebSocket consumer for hand_gesture → HandInput.emit.
+ * No Scene / InteractionEngine / DOM knowledge.
+ */
+export class HandGestureClient {
+  /**
+   * @param {object} opts
+   * @param {{ emit: (event: import('../scene/hand_input.js').HandEvent) => void }} opts.handInput
+   * @param {string} [opts.host]
+   * @param {number} [opts.port]
+   * @param {typeof WebSocket} [opts.WebSocketImpl]
+   * @param {number} [opts.reconnectDelayMs]
+   * @param {number} [opts.maxReconnectDelayMs]
+   */
+  constructor({
+    handInput,
+    host = DEFAULT_HOST,
+    port = DEFAULT_PORT,
+    WebSocketImpl,
+    reconnectDelayMs = DEFAULT_RECONNECT_DELAY_MS,
+    maxReconnectDelayMs = DEFAULT_MAX_RECONNECT_DELAY_MS,
+  }) {
+    if (!handInput || typeof handInput.emit !== "function") {
+      throw new Error("HandGestureClient requires handInput with emit()");
+    }
+    this._handInput = handInput;
+    this._host = host;
+    this._port = port;
+    this._WebSocketImpl =
+      WebSocketImpl ||
+      (typeof globalThis.WebSocket !== "undefined"
+        ? globalThis.WebSocket
+        : null);
+    this._reconnectDelayMs = reconnectDelayMs;
+    this._maxReconnectDelayMs = maxReconnectDelayMs;
+
+    /** @type {WebSocket | null} */
+    this._ws = null;
+    this._desiredConnected = false;
+    this._reconnectTimer = null;
+    this._currentDelay = reconnectDelayMs;
+  }
+
+  get url() {
+    return `ws://${this._host}:${this._port}`;
+  }
+
+  connect() {
+    this._desiredConnected = true;
+    this._openSocket();
+  }
+
+  disconnect() {
+    this._desiredConnected = false;
+    this._clearReconnectTimer();
+    this._currentDelay = this._reconnectDelayMs;
+    this._closeSocket();
+  }
+
+  _openSocket() {
+    if (!this._desiredConnected) return;
+
+    if (this._ws) {
+      const state = this._ws.readyState;
+      // 0 CONNECTING, 1 OPEN
+      if (state === 0 || state === 1) {
+        return;
+      }
+      this._detachSocket(this._ws);
+      this._ws = null;
+    }
+
+    if (!this._WebSocketImpl) {
+      console.warn("[hand_gesture] WebSocket not available");
+      return;
+    }
+
+    let ws;
+    try {
+      ws = new this._WebSocketImpl(this.url);
+    } catch (err) {
+      console.warn("[hand_gesture] connect failed:", err?.message || err);
+      this._scheduleReconnect();
+      return;
+    }
+
+    this._ws = ws;
+    ws.onopen = () => {
+      this._currentDelay = this._reconnectDelayMs;
+    };
+    ws.onmessage = (event) => {
+      this._onMessage(event);
+    };
+    ws.onerror = () => {
+      // onclose will fire after error for most implementations
+    };
+    ws.onclose = () => {
+      if (this._ws === ws) {
+        this._ws = null;
+      }
+      if (this._desiredConnected) {
+        this._scheduleReconnect();
+      }
+    };
+  }
+
+  _onMessage(event) {
+    const raw = event?.data;
+    let parsed;
+    if (typeof raw === "string") {
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        console.warn("[hand_gesture] invalid JSON");
+        return;
+      }
+    } else if (raw && typeof raw === "object") {
+      parsed = raw;
+    } else {
+      console.warn("[hand_gesture] unexpected message payload");
+      return;
+    }
+
+    const handEvent = parseHandEvent(parsed);
+    if (!handEvent) {
+      console.warn("[hand_gesture] rejected HandEvent");
+      return;
+    }
+
+    try {
+      this._handInput.emit(handEvent);
+    } catch (err) {
+      console.warn("[hand_gesture] emit failed:", err?.message || err);
+    }
+  }
+
+  _scheduleReconnect() {
+    if (!this._desiredConnected) return;
+    if (this._reconnectTimer != null) return;
+
+    const delay = this._currentDelay;
+    this._reconnectTimer = setTimeout(() => {
+      this._reconnectTimer = null;
+      this._currentDelay = Math.min(
+        this._currentDelay * 2,
+        this._maxReconnectDelayMs
+      );
+      this._openSocket();
+    }, delay);
+  }
+
+  _clearReconnectTimer() {
+    if (this._reconnectTimer != null) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+  }
+
+  _closeSocket() {
+    if (!this._ws) return;
+    const ws = this._ws;
+    this._detachSocket(ws);
+    this._ws = null;
+    try {
+      ws.close();
+    } catch {
+      // ignore
+    }
+  }
+
+  _detachSocket(ws) {
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    ws.onclose = null;
+  }
+}

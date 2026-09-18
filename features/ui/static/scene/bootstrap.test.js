@@ -35,7 +35,14 @@ function createMockRoot() {
 }
 
 describe("handleSceneEvent", () => {
+  /** @type {{ gestureClient?: { disconnect: () => void } } | null} */
+  let lastApi = null;
+
   beforeEach(() => {
+    if (lastApi?.gestureClient) {
+      lastApi.gestureClient.disconnect();
+      lastApi = null;
+    }
     const root = createMockRoot();
     // Patch document.createElement for browser-less init
     globalThis.document = {
@@ -44,7 +51,7 @@ describe("handleSceneEvent", () => {
       readyState: "complete",
       addEventListener() {},
     };
-    initScene(root);
+    lastApi = initScene(root);
   });
 
   it("spawn maps objectType → Scene descriptor.type", () => {
@@ -91,5 +98,23 @@ describe("handleSceneEvent", () => {
     });
     assert.equal(obj.metadata.label, "BOX");
     assert.equal(obj.interactive, false);
+  });
+
+  it("exposes gestureClient and FakeHandInput on the API", () => {
+    const root = createMockRoot();
+    globalThis.document = {
+      createElement: createMockElement,
+      getElementById: () => root,
+      readyState: "complete",
+      addEventListener() {},
+    };
+    const api = initScene(root);
+    assert.ok(api.handInput);
+    assert.equal(typeof api.handInput.emit, "function");
+    assert.ok(api.gestureClient);
+    assert.equal(api.gestureClient.url, "ws://127.0.0.1:8766");
+    assert.equal(typeof api.gestureClient.connect, "function");
+    assert.equal(typeof api.gestureClient.disconnect, "function");
+    api.gestureClient.disconnect();
   });
 });
