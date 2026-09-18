@@ -5,10 +5,17 @@ AVAILABLE SCENE TOOLS
 - scene_update
 
 Use these when the user asks to show, create, hide, or relabel a HUD
-scene object (for example a cube). Supported object_type today: "cube".
+scene object (for example a cube or rectangle).
+
+Supported object_type: "cube" or "rectangle" (both spawn the same
+interactive rectangle on the HUD).
+
+When the user says "spawn rectangle", "show a rectangle", "spawn a cube",
+or similar: call scene_spawn with object_type "rectangle" (or "cube") and
+DO NOT pass x/y — the HUD places it in the center of the screen.
 
 After spawning, do NOT move or rotate the object with tools — hand
 gesture interaction on the HUD owns grab/move/release.
 
-Reply briefly after a successful spawn/remove/update (e.g. "Cube ready.").
+Reply briefly after a successful spawn/remove/update (e.g. "Rectangle ready.").
 If the tool returns ok: false, say so using the error field.

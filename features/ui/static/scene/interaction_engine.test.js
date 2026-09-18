@@ -74,6 +74,7 @@ describe("InteractionEngine grab", () => {
     assert.deepEqual(engine.grabState, {
       handId: "right",
       objectId: "cube-1",
+      offset: { x: 10, y: 10 },
     });
     assert.equal(grabbed, true);
   });
@@ -177,7 +178,7 @@ describe("InteractionEngine grab", () => {
 });
 
 describe("InteractionEngine move", () => {
-  it("hand.move applies delta to grabbed object and render", () => {
+  it("hand.move follows grabbed object by absolute position", () => {
     const { scene, handInput } = setup();
     const cube = scene.spawn({
       type: "cube",
@@ -204,12 +205,13 @@ describe("InteractionEngine move", () => {
       },
     ]);
 
-    assert.deepEqual(cube.position, { x: 20, y: 40 });
-    assert.equal(cube.element.style.transform, "translate(20px, 40px)");
+    // offset (5,5) → position = hand - offset
+    assert.deepEqual(cube.position, { x: 20, y: 35 });
+    assert.equal(cube.element.style.transform, "translate(20px, 35px)");
     assert.equal(moved, true);
   });
 
-  it("hand.move without grab is a no-op", () => {
+  it("hand.move far from objects is a no-op", () => {
     const { scene, handInput } = setup();
     const cube = scene.spawn({
       type: "cube",
@@ -221,11 +223,40 @@ describe("InteractionEngine move", () => {
     handInput.emit({
       type: "hand.move",
       handId: "right",
-      position: { x: 100, y: 100 },
+      position: { x: 500, y: 500 },
       delta: { x: 50, y: 50 },
     });
 
     assert.deepEqual(cube.position, { x: 10, y: 20 });
+  });
+
+  it("hand.move over object without pinch does not move it", () => {
+    const { scene, handInput, engine } = setup();
+    const cube = scene.spawn({
+      type: "cube",
+      id: "cube-1",
+      interactive: true,
+      position: { x: 0, y: 0 },
+    });
+
+    handInput.play([
+      {
+        type: "hand.move",
+        handId: "right",
+        position: { x: 20, y: 20 },
+        delta: { x: 0, y: 0 },
+      },
+      {
+        type: "hand.move",
+        handId: "right",
+        position: { x: 80, y: 60 },
+        delta: { x: 60, y: 40 },
+      },
+    ]);
+
+    assert.equal(engine.hoverObjectId, "cube-1");
+    assert.equal(engine.grabState, null);
+    assert.deepEqual(cube.position, { x: 0, y: 0 });
   });
 
   it("keeps moving after pointer leaves object bounds (sticky grab)", () => {
@@ -255,7 +286,7 @@ describe("InteractionEngine move", () => {
     assert.deepEqual(cube.position, { x: 390, y: 390 });
   });
 
-  it("pinch.end stops further moves; position is preserved", () => {
+  it("pinch.end stops sticky grab; far moves do not drag", () => {
     const { scene, handInput, engine } = setup();
     const cube = scene.spawn({
       type: "cube",
@@ -284,8 +315,8 @@ describe("InteractionEngine move", () => {
       {
         type: "hand.move",
         handId: "right",
-        position: { x: 99, y: 99 },
-        delta: { x: 69, y: 59 },
+        position: { x: 500, y: 500 },
+        delta: { x: 470, y: 460 },
       },
     ]);
 
@@ -316,5 +347,81 @@ describe("InteractionEngine move", () => {
     ]);
 
     assert.equal(engine.grabState.objectId, "cube-1");
+  });
+});
+
+describe("InteractionEngine hover", () => {
+  it("marks object hovered when hand moves over it", () => {
+    const { scene, handInput, engine } = setup();
+    const cube = scene.spawn({
+      type: "cube",
+      id: "cube-1",
+      interactive: true,
+      position: { x: 0, y: 0 },
+    });
+
+    handInput.emit({
+      type: "hand.move",
+      handId: "right",
+      position: { x: 10, y: 10 },
+      delta: { x: 1, y: 0 },
+    });
+
+    assert.equal(engine.hoverObjectId, "cube-1");
+    assert.equal(cube.hovered, true);
+    assert.ok(cube.element.classList._set.has("is-hovered"));
+  });
+
+  it("clears hover when hand leaves", () => {
+    const { scene, handInput, engine } = setup();
+    const cube = scene.spawn({
+      type: "cube",
+      id: "cube-1",
+      interactive: true,
+      position: { x: 0, y: 0 },
+    });
+
+    handInput.play([
+      {
+        type: "hand.move",
+        handId: "right",
+        position: { x: 10, y: 10 },
+        delta: { x: 0, y: 0 },
+      },
+      {
+        type: "hand.move",
+        handId: "right",
+        position: { x: 500, y: 500 },
+        delta: { x: 490, y: 490 },
+      },
+    ]);
+
+    assert.equal(engine.hoverObjectId, null);
+    assert.equal(cube.hovered, false);
+  });
+
+  it("sets grabbed flag on pinch", () => {
+    const { scene, handInput } = setup();
+    const cube = scene.spawn({
+      type: "cube",
+      id: "cube-1",
+      interactive: true,
+      position: { x: 0, y: 0 },
+    });
+
+    handInput.emit({
+      type: "pinch.start",
+      handId: "right",
+      position: { x: 10, y: 10 },
+    });
+    assert.equal(cube.grabbed, true);
+    assert.ok(cube.element.classList._set.has("is-grabbed"));
+
+    handInput.emit({
+      type: "pinch.end",
+      handId: "right",
+      position: { x: 10, y: 10 },
+    });
+    assert.equal(cube.grabbed, false);
   });
 });

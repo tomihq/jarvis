@@ -96,6 +96,59 @@ describe("parseHandEvent", () => {
       null
     );
   });
+
+  it("accepts hand_gesture wire format (snake_case + delta_position)", () => {
+    const event = parseHandEvent({
+      type: "hand.move",
+      hand_id: "Right",
+      position: { x: 0.5, y: 0.25 },
+      delta_position: { x: 0.01, y: -0.02 },
+    });
+    assert.equal(event.type, "hand.move");
+    assert.equal(event.handId, "Right");
+    assert.deepEqual(event.position, { x: 0.5, y: 0.25 });
+    assert.deepEqual(event.delta, { x: 0.01, y: -0.02 });
+  });
+
+  it("projects normalized coords to scene pixels (y flipped)", () => {
+    const event = parseHandEvent(
+      {
+        type: "pinch.start",
+        hand_id: "Right",
+        position: { x: 0.5, y: 0.25 },
+      },
+      { width: 1000, height: 800 }
+    );
+    // y_bottom=0.25 → y_top = (1-0.25)*800 = 600
+    assert.deepEqual(event.position, { x: 500, y: 600 });
+  });
+
+  it("projects move delta with y flip", () => {
+    const event = parseHandEvent(
+      {
+        type: "hand.move",
+        hand_id: "Right",
+        position: { x: 0.5, y: 0.5 },
+        delta_position: { x: 0.01, y: 0.02 },
+      },
+      { width: 1000, height: 800 }
+    );
+    assert.deepEqual(event.position, { x: 500, y: 400 });
+    assert.deepEqual(event.delta, { x: 10, y: -16 });
+  });
+
+  it("accepts wire rotate with delta_rotation", () => {
+    const event = parseHandEvent({
+      type: "hand.rotate",
+      hand_id: "Left",
+      delta_rotation: 0.12,
+    });
+    assert.deepEqual(event, {
+      type: "hand.rotate",
+      handId: "Left",
+      deltaRotation: 0.12,
+    });
+  });
 });
 
 /** Minimal WebSocket mock for unit tests. */
@@ -167,24 +220,27 @@ describe("HandGestureClient", () => {
     });
   }
 
-  it("forwards valid messages to handInput.emit", () => {
+  it("forwards wire-format messages projected to handInput.emit", () => {
     const received = [];
     handInput.onEvent((e) => received.push(e));
-    const client = createClient();
+    const client = createClient({
+      getViewport: () => ({ width: 1000, height: 800 }),
+    });
     client.connect();
     const ws = MockWebSocket.instances[0];
     ws.open();
     ws.receive(
       JSON.stringify({
         type: "hand.move",
-        handId: "right",
-        position: { x: 1, y: 2 },
-        delta: { x: 3, y: 4 },
+        hand_id: "Right",
+        position: { x: 0.5, y: 0.5 },
+        delta_position: { x: 0.01, y: 0.02 },
       })
     );
     assert.equal(received.length, 1);
-    assert.equal(received[0].type, "hand.move");
-    assert.deepEqual(received[0].delta, { x: 3, y: 4 });
+    assert.equal(received[0].handId, "Right");
+    assert.deepEqual(received[0].position, { x: 500, y: 400 });
+    assert.deepEqual(received[0].delta, { x: 10, y: -16 });
     client.disconnect();
   });
 

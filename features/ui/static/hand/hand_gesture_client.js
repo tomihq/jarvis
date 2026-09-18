@@ -6,13 +6,19 @@ const DEFAULT_RECONNECT_DELAY_MS = 500;
 const DEFAULT_MAX_RECONNECT_DELAY_MS = 5000;
 
 /**
- * Parse and validate a raw HandEvent payload (object or JSON string).
- * Returns a HandEvent or null — never throws.
+ * hand_gesture wire protocol uses snake_case + normalized coords
+ * (y origin at bottom). UI HandEvent uses camelCase + scene pixels
+ * (y origin at top).
+ *
+ * Parse and validate a raw payload. Returns a UI HandEvent or null.
+ * If `viewport` is provided, normalized positions/deltas are projected
+ * to pixels; if omitted, values are passed through as-is (tests / pixels).
  *
  * @param {unknown} data
+ * @param {{ width: number, height: number } | null} [viewport]
  * @returns {import('../scene/hand_input.js').HandEvent | null}
  */
-export function parseHandEvent(data) {
+export function parseHandEvent(data, viewport = null) {
   let obj = data;
   if (typeof data === "string") {
     try {
@@ -24,7 +30,9 @@ export function parseHandEvent(data) {
   if (!obj || typeof obj !== "object") {
     return null;
   }
-  if (!obj.handId || typeof obj.handId !== "string") {
+
+  const handId = obj.handId ?? obj.hand_id;
+  if (!handId || typeof handId !== "string") {
     return null;
   }
 
@@ -36,25 +44,27 @@ export function parseHandEvent(data) {
     if (!isVec2(obj.position)) return null;
     return {
       type,
-      handId: obj.handId,
-      position: { x: obj.position.x, y: obj.position.y },
+      handId,
+      position: projectPoint(obj.position, viewport),
     };
   }
   if (type === HAND_EVENT_TYPES.MOVE) {
-    if (!isVec2(obj.position) || !isVec2(obj.delta)) return null;
+    const delta = obj.delta ?? obj.delta_position;
+    if (!isVec2(obj.position) || !isVec2(delta)) return null;
     return {
       type,
-      handId: obj.handId,
-      position: { x: obj.position.x, y: obj.position.y },
-      delta: { x: obj.delta.x, y: obj.delta.y },
+      handId,
+      position: projectPoint(obj.position, viewport),
+      delta: projectDelta(delta, viewport),
     };
   }
   if (type === HAND_EVENT_TYPES.ROTATE) {
-    if (typeof obj.deltaRotation !== "number") return null;
+    const deltaRotation = obj.deltaRotation ?? obj.delta_rotation;
+    if (typeof deltaRotation !== "number") return null;
     return {
       type,
-      handId: obj.handId,
-      deltaRotation: obj.deltaRotation,
+      handId,
+      deltaRotation,
     };
   }
   return null;
@@ -65,8 +75,37 @@ function isVec2(v) {
 }
 
 /**
+ * Normalized (bottom-left origin) → scene pixels (top-left origin).
+ * @param {{ x: number, y: number }} p
+ * @param {{ width: number, height: number } | null} viewport
+ */
+function projectPoint(p, viewport) {
+  if (!viewport || !(viewport.width > 0) || !(viewport.height > 0)) {
+    return { x: p.x, y: p.y };
+  }
+  return {
+    x: p.x * viewport.width,
+    y: (1 - p.y) * viewport.height,
+  };
+}
+
+/**
+ * @param {{ x: number, y: number }} d
+ * @param {{ width: number, height: number } | null} viewport
+ */
+function projectDelta(d, viewport) {
+  if (!viewport || !(viewport.width > 0) || !(viewport.height > 0)) {
+    return { x: d.x, y: d.y };
+  }
+  return {
+    x: d.x * viewport.width,
+    y: -d.y * viewport.height,
+  };
+}
+
+/**
  * WebSocket consumer for hand_gesture → HandInput.emit.
- * No Scene / InteractionEngine / DOM knowledge.
+ * No Scene / InteractionEngine knowledge.
  */
 export class HandGestureClient {
   /**
@@ -77,6 +116,7 @@ export class HandGestureClient {
    * @param {typeof WebSocket} [opts.WebSocketImpl]
    * @param {number} [opts.reconnectDelayMs]
    * @param {number} [opts.maxReconnectDelayMs]
+   * @param {() => ({ width: number, height: number } | null)} [opts.getViewport]
    */
   constructor({
     handInput,
@@ -85,6 +125,7 @@ export class HandGestureClient {
     WebSocketImpl,
     reconnectDelayMs = DEFAULT_RECONNECT_DELAY_MS,
     maxReconnectDelayMs = DEFAULT_MAX_RECONNECT_DELAY_MS,
+    getViewport = null,
   }) {
     if (!handInput || typeof handInput.emit !== "function") {
       throw new Error("HandGestureClient requires handInput with emit()");
@@ -99,16 +140,26 @@ export class HandGestureClient {
         : null);
     this._reconnectDelayMs = reconnectDelayMs;
     this._maxReconnectDelayMs = maxReconnectDelayMs;
+    this._getViewport = typeof getViewport === "function" ? getViewport : null;
 
     /** @type {WebSocket | null} */
     this._ws = null;
     this._desiredConnected = false;
     this._reconnectTimer = null;
     this._currentDelay = reconnectDelayMs;
+    this._connected = false;
+    this._lastEventType = null;
+    this._receivedCount = 0;
+    this._rejectedCount = 0;
   }
 
   get url() {
     return `ws://${this._host}:${this._port}`;
+  }
+
+  /** @returns {boolean} */
+  get connected() {
+    return this._connected;
   }
 
   connect() {
@@ -120,6 +171,7 @@ export class HandGestureClient {
     this._desiredConnected = false;
     this._clearReconnectTimer();
     this._currentDelay = this._reconnectDelayMs;
+    this._connected = false;
     this._closeSocket();
   }
 
@@ -152,7 +204,9 @@ export class HandGestureClient {
 
     this._ws = ws;
     ws.onopen = () => {
+      this._connected = true;
       this._currentDelay = this._reconnectDelayMs;
+      console.info("[hand_gesture] connected", this.url);
     };
     ws.onmessage = (event) => {
       this._onMessage(event);
@@ -161,10 +215,12 @@ export class HandGestureClient {
       // onclose will fire after error for most implementations
     };
     ws.onclose = () => {
+      this._connected = false;
       if (this._ws === ws) {
         this._ws = null;
       }
       if (this._desiredConnected) {
+        console.warn("[hand_gesture] disconnected; reconnecting…");
         this._scheduleReconnect();
       }
     };
@@ -177,22 +233,30 @@ export class HandGestureClient {
       try {
         parsed = JSON.parse(raw);
       } catch {
+        this._rejectedCount += 1;
         console.warn("[hand_gesture] invalid JSON");
         return;
       }
     } else if (raw && typeof raw === "object") {
       parsed = raw;
     } else {
+      this._rejectedCount += 1;
       console.warn("[hand_gesture] unexpected message payload");
       return;
     }
 
-    const handEvent = parseHandEvent(parsed);
+    const viewport = this._getViewport ? this._getViewport() : null;
+    const handEvent = parseHandEvent(parsed, viewport);
     if (!handEvent) {
-      console.warn("[hand_gesture] rejected HandEvent");
+      this._rejectedCount += 1;
+      if (this._rejectedCount <= 3) {
+        console.warn("[hand_gesture] rejected HandEvent", parsed);
+      }
       return;
     }
 
+    this._receivedCount += 1;
+    this._lastEventType = handEvent.type;
     try {
       this._handInput.emit(handEvent);
     } catch (err) {

@@ -31,3 +31,54 @@
 .scene-object.is-interactive {
   outline: 1px solid rgba(154, 238, 255, 0.35);
 }
+
+/* Hand over object — feedback for hit-test debugging */
+.scene-object.is-hovered {
+  background: linear-gradient(145deg, rgba(255, 152, 48, 0.95), rgba(230, 100, 20, 0.75)) !important;
+  border-color: rgba(255, 200, 120, 0.95) !important;
+  box-shadow: 0 0 22px rgba(255, 140, 40, 0.55) !important;
+  outline: 2px solid rgba(255, 180, 80, 0.8);
+}
+
+.scene-object.is-grabbed {
+  background: linear-gradient(145deg, rgba(255, 90, 40, 0.98), rgba(200, 50, 10, 0.85)) !important;
+  border-color: #ffd080 !important;
+  box-shadow: 0 0 28px rgba(255, 100, 30, 0.7) !important;
+  outline: 2px solid #ffb040;
+}
+
+/* Mapped palm position from hand_gesture */
+.hand-pointer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(154, 238, 255, 0.95);
+  background: rgba(79, 210, 255, 0.35);
+  box-shadow: 0 0 16px rgba(79, 210, 255, 0.65);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 30;
+  will-change: transform;
+  transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.hand-pointer.is-visible {
+  opacity: 1;
+}
+
+.hand-pointer.is-hovering {
+  border-color: #ffb040;
+  background: rgba(255, 152, 48, 0.45);
+  box-shadow: 0 0 18px rgba(255, 140, 40, 0.7);
+}
+
+.hand-pointer.is-grabbing {
+  border-color: #ff6a2a;
+  background: rgba(255, 90, 40, 0.55);
+  width: 28px;
+  height: 28px;
+}

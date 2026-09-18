@@ -41,6 +41,15 @@ def test_scene_spawn_rejects_unknown_type():
     assert "Unknown" in result["error"]
 
 
+def test_scene_spawn_rectangle_alias_omits_position_for_center():
+    result = scene_api.scene_spawn("rectangle", object_id="rect-1")
+    assert result["ok"] is True
+    event = result["event"]
+    assert event["objectType"] == "cube"
+    assert event["id"] == "rect-1"
+    assert "position" not in event
+
+
 def test_scene_remove_emits_remove_action():
     received = []
     unsub = bus.subscribe(lambda e: received.append(e))

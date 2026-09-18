@@ -100,8 +100,10 @@ describe("handleSceneEvent", () => {
     assert.equal(obj.interactive, false);
   });
 
-  it("exposes gestureClient and FakeHandInput on the API", () => {
+  it("centers spawn when position is omitted", () => {
     const root = createMockRoot();
+    root.clientWidth = 1000;
+    root.clientHeight = 800;
     globalThis.document = {
       createElement: createMockElement,
       getElementById: () => root,
@@ -109,12 +111,16 @@ describe("handleSceneEvent", () => {
       addEventListener() {},
     };
     const api = initScene(root);
-    assert.ok(api.handInput);
-    assert.equal(typeof api.handInput.emit, "function");
-    assert.ok(api.gestureClient);
-    assert.equal(api.gestureClient.url, "ws://127.0.0.1:8766");
-    assert.equal(typeof api.gestureClient.connect, "function");
-    assert.equal(typeof api.gestureClient.disconnect, "function");
+    const obj = handleSceneEvent({
+      type: "scene",
+      action: "spawn",
+      objectType: "rectangle",
+      id: "centered-1",
+    });
+    assert.ok(obj);
+    // 140×140 default → (1000-140)/2 , (800-140)/2
+    assert.deepEqual(obj.position, { x: 430, y: 330 });
+    assert.equal(obj.metadata.label, "rectangle");
     api.gestureClient.disconnect();
   });
 });

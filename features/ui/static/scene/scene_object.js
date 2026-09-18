@@ -35,6 +35,10 @@ export class SceneObject {
     this.metadata = { ...metadata };
     this.width = width;
     this.height = height;
+    /** @type {boolean} hand pointer over this object */
+    this.hovered = false;
+    /** @type {boolean} currently grabbed */
+    this.grabbed = false;
     this._createElement =
       createElement ||
       (typeof document !== "undefined"
@@ -80,6 +84,8 @@ export class SceneObject {
     const { x, y } = this.position;
     this.element.style.transform = `translate(${x}px, ${y}px)`;
     this.element.classList?.toggle?.("is-interactive", this.interactive);
+    this.element.classList?.toggle?.("is-hovered", Boolean(this.hovered));
+    this.element.classList?.toggle?.("is-grabbed", Boolean(this.grabbed));
     if (this.metadata.label != null && "textContent" in this.element) {
       this.element.textContent = String(this.metadata.label);
     }

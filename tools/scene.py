@@ -10,7 +10,13 @@ from typing import Any
 
 from features.ui.events import bus
 
-KNOWN_OBJECT_TYPES = frozenset({"cube"})
+KNOWN_OBJECT_TYPES = frozenset({"cube", "rectangle"})
+# Wire aliases → HUD object type (DOM rectangle).
+_OBJECT_TYPE_ALIASES = {
+    "cube": "cube",
+    "rectangle": "cube",
+    "rect": "cube",
+}
 
 
 def scene_spawn(
@@ -23,18 +29,20 @@ def scene_spawn(
     """
     Spawn a visual object on the Jarvis HUD scene.
 
-    Use when the user asks to show/create a cube or scene object.
-    Do not use this to move or rotate objects — hand interaction owns that.
+    Use when the user asks to show/create a cube, rectangle, or scene object.
+    Omit x/y to spawn centered on the HUD. Do not use this to move or rotate
+    objects — hand interaction owns that.
 
     Args:
-        object_type: Object kind to create. Currently supported: "cube".
+        object_type: Object kind to create. Supported: "cube", "rectangle".
         interactive: Whether hand gestures can grab/move it (default True).
-        x: Optional initial X position in scene pixels.
-        y: Optional initial Y position in scene pixels.
+        x: Optional initial X position in scene pixels (omit with y for center).
+        y: Optional initial Y position in scene pixels (omit with x for center).
         object_id: Optional stable id; generated if omitted.
     """
-    kind = (object_type or "").strip().lower()
-    if kind not in KNOWN_OBJECT_TYPES:
+    raw = (object_type or "").strip().lower()
+    kind = _OBJECT_TYPE_ALIASES.get(raw)
+    if kind is None:
         return {
             "ok": False,
             "error": f"Unknown object_type '{object_type}'. Supported: {sorted(KNOWN_OBJECT_TYPES)}",
@@ -51,6 +59,7 @@ def scene_spawn(
             "x": float(x if x is not None else 80),
             "y": float(y if y is not None else 80),
         }
+    # No position → HUD centers the object in #scene-root.
 
     event = bus.emit_scene("spawn", **payload)
     return {"ok": True, "event": event}

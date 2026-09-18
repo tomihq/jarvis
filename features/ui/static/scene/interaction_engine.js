@@ -2,18 +2,17 @@ import { HAND_EVENT_TYPES } from "./hand_input.js";
 
 /**
  * Transforms HandEvent → SceneObject mutations (grab / move / release).
- * Does not touch the DOM; objects call render() themselves.
- *
- * MVP: pinch.start / pinch.end (+ hand.move in step 4).
- * hand.rotate is ignored until a later step.
+ * Move only while pinching (hand_gesture pinch = closed hand).
+ * Hit-test uses the object bounds (no padding) so the cursor must be on the cube.
  */
 export class InteractionEngine {
   /**
    * @param {object} opts
    * @param {import('./hand_input.js').HandInput} opts.handInput
    * @param {import('./scene.js').Scene} opts.scene
+   * @param {import('./hand_pointer.js').HandPointer | null} [opts.pointer]
    */
-  constructor({ handInput, scene }) {
+  constructor({ handInput, scene, pointer = null }) {
     if (!handInput || typeof handInput.onEvent !== "function") {
       throw new Error("InteractionEngine requires handInput with onEvent");
     }
@@ -22,8 +21,11 @@ export class InteractionEngine {
     }
     this._handInput = handInput;
     this._scene = scene;
-    /** @type {{ handId: string, objectId: string } | null} */
+    this._pointer = pointer;
+    /** @type {{ handId: string, objectId: string, offset: { x: number, y: number } } | null} */
     this.grabState = null;
+    /** @type {string | null} */
+    this.hoverObjectId = null;
     this._unsubscribe = handInput.onEvent((event) => this._onHandEvent(event));
   }
 
@@ -33,7 +35,9 @@ export class InteractionEngine {
       this._unsubscribe();
       this._unsubscribe = null;
     }
+    this._clearHover();
     this.grabState = null;
+    this._pointer?.hide?.();
   }
 
   /**
@@ -51,7 +55,6 @@ export class InteractionEngine {
         this._onMove(event);
         break;
       case HAND_EVENT_TYPES.ROTATE:
-        // Post-MVP: intentionally no-op.
         break;
       default:
         break;
@@ -62,6 +65,8 @@ export class InteractionEngine {
    * @param {import('./hand_input.js').PinchEvent} event
    */
   _onPinchStart(event) {
+    this._updateHover(event.position);
+    this._syncPointer(event.position);
     if (this.grabState) {
       return;
     }
@@ -69,11 +74,20 @@ export class InteractionEngine {
     if (!hit) {
       return;
     }
-    this.grabState = { handId: event.handId, objectId: hit.id };
+    this.grabState = {
+      handId: event.handId,
+      objectId: hit.id,
+      offset: {
+        x: event.position.x - hit.position.x,
+        y: event.position.y - hit.position.y,
+      },
+    };
+    hit.grabbed = true;
     if (typeof hit.onGrab === "function") {
       hit.onGrab({ handId: event.handId, position: event.position });
     }
     hit.render();
+    this._syncPointer(event.position);
   }
 
   /**
@@ -81,39 +95,62 @@ export class InteractionEngine {
    */
   _onPinchEnd(event) {
     if (!this.grabState || this.grabState.handId !== event.handId) {
+      this._updateHover(event.position);
+      this._syncPointer(event.position);
       return;
     }
     const obj = this._scene.get(this.grabState.objectId);
     this.grabState = null;
-    if (obj && typeof obj.onRelease === "function") {
-      obj.onRelease({ handId: event.handId, position: event.position });
+    if (obj) {
+      obj.grabbed = false;
+      if (typeof obj.onRelease === "function") {
+        obj.onRelease({ handId: event.handId, position: event.position });
+      }
+      obj.render();
     }
-    obj?.render();
+    this._updateHover(event.position);
+    this._syncPointer(event.position);
   }
 
   /**
    * @param {import('./hand_input.js').HandMoveEvent} event
    */
   _onMove(event) {
-    if (!this.grabState || this.grabState.handId !== event.handId) {
+    if (this.grabState && this.grabState.handId === event.handId) {
+      this._followGrabbed(event);
+      this._updateHover(event.position);
+      this._syncPointer(event.position);
       return;
     }
+
+    this._updateHover(event.position);
+    this._syncPointer(event.position);
+  }
+
+  /**
+   * @param {import('./hand_input.js').HandMoveEvent} event
+   */
+  _followGrabbed(event) {
     const obj = this._scene.get(this.grabState.objectId);
     if (!obj) {
       this.grabState = null;
       return;
     }
-    const dx = event.delta?.x ?? 0;
-    const dy = event.delta?.y ?? 0;
-    obj.position = {
-      x: obj.position.x + dx,
-      y: obj.position.y + dy,
+    const { offset } = this.grabState;
+    const next = {
+      x: event.position.x - offset.x,
+      y: event.position.y - offset.y,
     };
+    const delta = {
+      x: next.x - obj.position.x,
+      y: next.y - obj.position.y,
+    };
+    obj.position = next;
     if (typeof obj.onMove === "function") {
       obj.onMove({
         handId: event.handId,
         position: event.position,
-        delta: event.delta,
+        delta: event.delta || delta,
       });
     }
     obj.render();
@@ -121,11 +158,55 @@ export class InteractionEngine {
 
   /**
    * @param {{ x: number, y: number }} point
+   */
+  _updateHover(point) {
+    const hit = this._hitTest(point);
+    const nextId = hit ? hit.id : null;
+    if (nextId === this.hoverObjectId) {
+      return;
+    }
+    if (this.hoverObjectId) {
+      const prev = this._scene.get(this.hoverObjectId);
+      if (prev) {
+        prev.hovered = false;
+        prev.render();
+      }
+    }
+    this.hoverObjectId = nextId;
+    if (hit) {
+      hit.hovered = true;
+      hit.render();
+    }
+  }
+
+  _clearHover() {
+    if (!this.hoverObjectId) return;
+    const prev = this._scene.get(this.hoverObjectId);
+    if (prev) {
+      prev.hovered = false;
+      prev.render();
+    }
+    this.hoverObjectId = null;
+  }
+
+  /**
+   * @param {{ x: number, y: number }} point
+   */
+  _syncPointer(point) {
+    if (!this._pointer) return;
+    this._pointer.setPosition(point, {
+      hovering: Boolean(this.hoverObjectId),
+      grabbing: Boolean(this.grabState),
+    });
+  }
+
+  /**
+   * Strict bounds — cursor must be inside the visible rectangle.
+   * @param {{ x: number, y: number }} point
    * @returns {import('./scene_object.js').SceneObject | null}
    */
   _hitTest(point) {
     const candidates = this._scene.interactiveObjects();
-    // Last spawned / later in list wins if overlapping (simple MVP).
     for (let i = candidates.length - 1; i >= 0; i -= 1) {
       const obj = candidates[i];
       if (typeof obj.containsPoint === "function" && obj.containsPoint(point)) {

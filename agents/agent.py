@@ -562,8 +562,8 @@ TOOL_METADATA = {
         "example": "I don't understand this — what am I looking at?",
     },
     "scene_spawn": {
-        "summary": "Spawn a rectangle object on the HUD scene (e.g. cube).",
-        "example": "Show me a cube.",
+        "summary": "Spawn a rectangle on the HUD (centered if no x/y).",
+        "example": "Spawn rectangle.",
     },
     "scene_remove": {
         "summary": "Remove a HUD scene object by id.",
