@@ -1,0 +1,181 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { Scene } from "./scene.js";
+import { createObject, knownTypes } from "./object_factory.js";
+
+function createMockElement(tag) {
+  const el = {
+    tagName: String(tag).toUpperCase(),
+    className: "",
+    dataset: {},
+    style: {},
+    textContent: "",
+    parentNode: null,
+    classList: {
+      _set: new Set(),
+      toggle(name, force) {
+        if (force === undefined) {
+          if (this._set.has(name)) this._set.delete(name);
+          else this._set.add(name);
+        } else if (force) this._set.add(name);
+        else this._set.delete(name);
+      },
+      contains(name) {
+        return this._set.has(name);
+      },
+    },
+    remove() {
+      if (this.parentNode) {
+        this.parentNode.removeChild(this);
+      }
+    },
+  };
+  return el;
+}
+
+function createMockRoot() {
+  const children = [];
+  return {
+    children,
+    appendChild(el) {
+      el.parentNode = this;
+      children.push(el);
+    },
+    removeChild(el) {
+      const i = children.indexOf(el);
+      if (i >= 0) children.splice(i, 1);
+      el.parentNode = null;
+    },
+  };
+}
+
+describe("object_factory", () => {
+  it("registers cube type", () => {
+    assert.ok(knownTypes().includes("cube"));
+  });
+
+  it("creates a cube from descriptor", () => {
+    const obj = createObject({
+      type: "cube",
+      id: "c1",
+      interactive: true,
+      createElement: createMockElement,
+    });
+    assert.equal(obj.id, "c1");
+    assert.equal(obj.type, "cube");
+    assert.equal(obj.interactive, true);
+  });
+
+  it("rejects unknown types", () => {
+    assert.throws(
+      () => createObject({ type: "earth", id: "e1" }),
+      /Unknown scene object type/
+    );
+  });
+});
+
+describe("Scene", () => {
+  it("spawn → get returns the object", () => {
+    const scene = new Scene({
+      root: createMockRoot(),
+      createElement: createMockElement,
+    });
+    const obj = scene.spawn({
+      type: "cube",
+      id: "cube-1",
+      interactive: true,
+      position: { x: 10, y: 20 },
+    });
+    assert.equal(scene.get("cube-1"), obj);
+    assert.equal(obj.position.x, 10);
+    assert.equal(obj.position.y, 20);
+  });
+
+  it("spawn without id generates one", () => {
+    const scene = new Scene({
+      root: createMockRoot(),
+      createElement: createMockElement,
+    });
+    const obj = scene.spawn({ type: "cube", interactive: true });
+    assert.ok(obj.id);
+    assert.equal(scene.get(obj.id), obj);
+  });
+
+  it("update merges metadata and toggles interactive", () => {
+    const scene = new Scene({
+      root: createMockRoot(),
+      createElement: createMockElement,
+    });
+    scene.spawn({ type: "cube", id: "c1", interactive: true });
+    scene.update("c1", {
+      metadata: { label: "box", note: "hi" },
+      interactive: false,
+    });
+    const obj = scene.get("c1");
+    assert.equal(obj.interactive, false);
+    assert.equal(obj.metadata.label, "box");
+    assert.equal(obj.metadata.note, "hi");
+  });
+
+  it("remove detaches and drops from scene", () => {
+    const root = createMockRoot();
+    const scene = new Scene({ root, createElement: createMockElement });
+    scene.spawn({ type: "cube", id: "c1" });
+    assert.equal(root.children.length, 1);
+    assert.equal(scene.remove("c1"), true);
+    assert.equal(scene.get("c1"), null);
+    assert.equal(root.children.length, 0);
+    assert.equal(scene.remove("c1"), false);
+  });
+
+  it("interactiveObjects filters non-interactive", () => {
+    const scene = new Scene({
+      root: createMockRoot(),
+      createElement: createMockElement,
+    });
+    scene.spawn({ type: "cube", id: "a", interactive: true });
+    scene.spawn({ type: "cube", id: "b", interactive: false });
+    const list = scene.interactiveObjects();
+    assert.equal(list.length, 1);
+    assert.equal(list[0].id, "a");
+  });
+
+  it("render sets transform from position", () => {
+    const scene = new Scene({
+      root: createMockRoot(),
+      createElement: createMockElement,
+    });
+    const obj = scene.spawn({
+      type: "cube",
+      id: "c1",
+      position: { x: 40, y: 60 },
+    });
+    assert.equal(obj.element.style.transform, "translate(40px, 60px)");
+    obj.position = { x: 100, y: 5 };
+    obj.render();
+    assert.equal(obj.element.style.transform, "translate(100px, 5px)");
+  });
+
+  it("containsPoint uses rectangle bounds", () => {
+    const scene = new Scene({
+      root: createMockRoot(),
+      createElement: createMockElement,
+    });
+    const obj = scene.spawn({
+      type: "cube",
+      id: "c1",
+      position: { x: 0, y: 0 },
+    });
+    assert.equal(obj.containsPoint({ x: 10, y: 10 }), true);
+    assert.equal(obj.containsPoint({ x: 200, y: 200 }), false);
+  });
+
+  it("rejects duplicate ids", () => {
+    const scene = new Scene({
+      root: createMockRoot(),
+      createElement: createMockElement,
+    });
+    scene.spawn({ type: "cube", id: "c1" });
+    assert.throws(() => scene.spawn({ type: "cube", id: "c1" }), /already exists/);
+  });
+});
