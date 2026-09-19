@@ -1,17 +1,17 @@
 import { HAND_EVENT_TYPES } from "./hand_input.js";
 
 /**
- * Transforms HandEvent → SceneObject geometry mutations
- * (grab / move / scale / release). Content type is irrelevant — every
- * interactive figure is the same mutable box.
+ * Thin HandEvent interpreter → SceneObject geometry.
  *
- * Move only while pinching (hand_gesture pinch = closed hand).
- * Scale via hand.rotate while grabbed.
+ * Protocol (hand_gesture / hand_canvas):
+ *   pinch.start  → if no owner: hit-test → grab
+ *   hand.move    → if owner: translate by delta
+ *   resize.start → if owner grabbed: latch nearest corner
+ *   resize.move  → corner follows helper position
+ *   resize.end / pinch.end(owner|helper) → end resize;
+ *                  pinch.end(owner) also releases grab
  *
- * Pinch position (thumb–index) can differ from palm (hand.move / hover).
- * We remember pinching state + last palm so grab still works when:
- * - fist closes slightly off the figure while palm is on it, or
- * - fist closes first, then palm enters the figure.
+ * No gesture detection here — only consume events.
  */
 export class InteractionEngine {
   /**
@@ -27,227 +27,168 @@ export class InteractionEngine {
     if (!scene) {
       throw new Error("InteractionEngine requires scene");
     }
-    this._handInput = handInput;
     this._scene = scene;
     this._pointer = pointer;
-    /** @type {{ handId: string, objectId: string, offset: { x: number, y: number } } | null} */
+    /** @type {{ handId: string, objectId: string } | null} */
     this.grabState = null;
+    /** @type {{ ownerHandId: string, helperHandId: string, objectId: string, corner: string } | null} */
+    this.resizeState = null;
     /** @type {string | null} */
     this.hoverObjectId = null;
-    /** @type {Set<string>} */
-    this._pinching = new Set();
-    /** @type {Map<string, { x: number, y: number }>} */
-    this._lastPalm = new Map();
-    this._unsubscribe = handInput.onEvent((event) => this._onHandEvent(event));
+    this._unsubscribe = handInput.onEvent((e) => this._onHandEvent(e));
   }
 
-  /** Stop listening to hand events. */
   dispose() {
-    if (this._unsubscribe) {
-      this._unsubscribe();
-      this._unsubscribe = null;
-    }
-    this._clearHover();
+    this._unsubscribe?.();
+    this._unsubscribe = null;
+    this._setHover(null);
+    this.resizeState = null;
     this.grabState = null;
-    this._pinching.clear();
-    this._lastPalm.clear();
     this._pointer?.hide?.();
   }
 
-  /**
-   * @param {import('./hand_input.js').HandEvent} event
-   */
+  /** @param {import('./hand_input.js').HandEvent} event */
   _onHandEvent(event) {
     switch (event.type) {
       case HAND_EVENT_TYPES.PINCH_START:
-        this._onPinchStart(event);
+        this._pinchStart(event);
         break;
       case HAND_EVENT_TYPES.PINCH_END:
-        this._onPinchEnd(event);
+        this._pinchEnd(event);
         break;
       case HAND_EVENT_TYPES.MOVE:
-        this._onMove(event);
+        this._move(event);
+        break;
+      case HAND_EVENT_TYPES.RESIZE_START:
+        this._resizeStart(event);
+        break;
+      case HAND_EVENT_TYPES.RESIZE_MOVE:
+        this._resizeMove(event);
+        break;
+      case HAND_EVENT_TYPES.RESIZE_END:
+        this._resizeEnd(event);
         break;
       case HAND_EVENT_TYPES.ROTATE:
-        this._onRotate(event);
-        break;
       default:
         break;
     }
   }
 
-  /**
-   * Scale the grabbed figure about its center (hand.rotate → scaleBy).
-   * @param {import('./hand_input.js').HandRotateEvent} event
-   */
-  _onRotate(event) {
-    if (!this.grabState || this.grabState.handId !== event.handId) {
-      return;
-    }
-    const obj = this._scene.get(this.grabState.objectId);
-    if (!obj || typeof obj.scaleBy !== "function") {
-      return;
-    }
-    const delta = event.deltaRotation;
-    if (typeof delta !== "number" || !Number.isFinite(delta) || delta === 0) {
-      return;
-    }
-    // Small angular deltas → gentle size change; exp keeps factor > 0.
-    const factor = Math.exp(delta * 0.35);
-    obj.scaleBy(factor);
-    const palm = this._lastPalm.get(event.handId);
-    if (palm) {
-      this.grabState.offset = {
-        x: palm.x - obj.position.x,
-        y: palm.y - obj.position.y,
-      };
-    }
-    if (typeof obj.onScale === "function") {
-      obj.onScale({ handId: event.handId, factor, deltaRotation: delta });
-    }
-    obj.render();
+  /** @param {import('./hand_input.js').PinchEvent} event */
+  _pinchStart(event) {
+    this._pointerAt(event.position);
+    if (this.grabState) return; // owner locked; wait for resize.*
+
+    const hit = this._hitTest(event.position);
+    if (!hit) return;
+
+    this.grabState = { handId: event.handId, objectId: hit.id };
+    hit.grabbed = true;
+    hit.render();
   }
 
-  /**
-   * @param {import('./hand_input.js').PinchEvent} event
-   */
-  _onPinchStart(event) {
-    this._pinching.add(event.handId);
-    const palm = this._lastPalm.get(event.handId);
-    // Prefer palm (matches orange hover cursor); fall back to pinch tip.
-    const hoverPoint = palm || event.position;
-    this._updateHover(hoverPoint);
-    this._syncPointer(hoverPoint);
-
-    if (this.grabState) {
-      return;
+  /** @param {import('./hand_input.js').PinchEvent} event */
+  _pinchEnd(event) {
+    if (
+      this.resizeState &&
+      (event.handId === this.resizeState.ownerHandId ||
+        event.handId === this.resizeState.helperHandId)
+    ) {
+      this.resizeState = null;
     }
 
-    const hit =
-      this._hitTest(hoverPoint) ||
-      (palm ? this._hitTest(event.position) : null) ||
-      this._hitTest(event.position);
-    if (!hit) {
-      return;
-    }
+    this._pointerAt(event.position);
 
-    this._beginGrab(event.handId, hit, hoverPoint);
-  }
+    if (!this.grabState || this.grabState.handId !== event.handId) return;
 
-  /**
-   * @param {import('./hand_input.js').PinchEvent} event
-   */
-  _onPinchEnd(event) {
-    this._pinching.delete(event.handId);
-    if (!this.grabState || this.grabState.handId !== event.handId) {
-      this._updateHover(event.position);
-      this._syncPointer(event.position);
-      return;
-    }
     const obj = this._scene.get(this.grabState.objectId);
     this.grabState = null;
+    this.resizeState = null;
     if (obj) {
       obj.grabbed = false;
-      if (typeof obj.onRelease === "function") {
-        obj.onRelease({ handId: event.handId, position: event.position });
-      }
       obj.render();
     }
-    this._updateHover(event.position);
-    this._syncPointer(event.position);
   }
 
-  /**
-   * @param {import('./hand_input.js').HandMoveEvent} event
-   */
-  _onMove(event) {
-    this._lastPalm.set(event.handId, {
-      x: event.position.x,
-      y: event.position.y,
-    });
+  /** @param {import('./hand_input.js').HandMoveEvent} event */
+  _move(event) {
+    this._pointerAt(event.position);
 
-    if (this.grabState && this.grabState.handId === event.handId) {
-      this._followGrabbed(event);
-      this._updateHover(event.position);
-      this._syncPointer(event.position);
-      return;
-    }
+    if (!this.grabState || this.grabState.handId !== event.handId) return;
 
-    this._updateHover(event.position);
-
-    // Fist already closed, palm entered the cube afterward.
-    if (this._pinching.has(event.handId) && !this.grabState) {
-      const hit = this._hitTest(event.position);
-      if (hit) {
-        this._beginGrab(event.handId, hit, event.position);
-        this._syncPointer(event.position);
-        return;
-      }
-    }
-
-    this._syncPointer(event.position);
-  }
-
-  /**
-   * @param {string} handId
-   * @param {import('./scene_object.js').SceneObject} hit
-   * @param {{ x: number, y: number }} position
-   */
-  _beginGrab(handId, hit, position) {
-    this.grabState = {
-      handId,
-      objectId: hit.id,
-      offset: {
-        x: position.x - hit.position.x,
-        y: position.y - hit.position.y,
-      },
-    };
-    hit.grabbed = true;
-    if (typeof hit.onGrab === "function") {
-      hit.onGrab({ handId, position });
-    }
-    hit.render();
-    this._syncPointer(position);
-  }
-
-  /**
-   * @param {import('./hand_input.js').HandMoveEvent} event
-   */
-  _followGrabbed(event) {
     const obj = this._scene.get(this.grabState.objectId);
     if (!obj) {
       this.grabState = null;
+      this.resizeState = null;
       return;
     }
-    const { offset } = this.grabState;
-    const next = {
-      x: event.position.x - offset.x,
-      y: event.position.y - offset.y,
+    obj.position = {
+      x: obj.position.x + (event.delta?.x ?? 0),
+      y: obj.position.y + (event.delta?.y ?? 0),
     };
-    const delta = {
-      x: next.x - obj.position.x,
-      y: next.y - obj.position.y,
-    };
-    obj.position = next;
-    if (typeof obj.onMove === "function") {
-      obj.onMove({
-        handId: event.handId,
-        position: event.position,
-        delta: event.delta || delta,
-      });
-    }
     obj.render();
   }
 
-  /**
-   * @param {{ x: number, y: number }} point
-   */
-  _updateHover(point) {
-    const hit = this._hitTest(point);
-    const nextId = hit ? hit.id : null;
-    if (nextId === this.hoverObjectId) {
+  /** @param {import('./hand_input.js').ResizeStartEvent} event */
+  _resizeStart(event) {
+    if (!this.grabState || this.grabState.handId !== event.ownerHandId) return;
+    if (this.resizeState) return;
+
+    const obj = this._scene.get(this.grabState.objectId);
+    if (!obj) return;
+
+    this.resizeState = {
+      ownerHandId: event.ownerHandId,
+      helperHandId: event.helperHandId,
+      objectId: obj.id,
+      corner: obj.nearestCorner(event.position),
+    };
+    this._pointerAt(event.position);
+  }
+
+  /** @param {import('./hand_input.js').ResizeMoveEvent} event */
+  _resizeMove(event) {
+    if (!this.resizeState) return;
+    if (
+      this.resizeState.ownerHandId !== event.ownerHandId ||
+      this.resizeState.helperHandId !== event.helperHandId
+    ) {
       return;
     }
+    const obj = this._scene.get(this.resizeState.objectId);
+    if (!obj) {
+      this.resizeState = null;
+      return;
+    }
+    obj.resizeFromCorner(this.resizeState.corner, event.position);
+    obj.render();
+    this._pointerAt(event.position);
+  }
+
+  /** @param {import('./hand_input.js').ResizeEndEvent} event */
+  _resizeEnd(event) {
+    if (!this.resizeState) return;
+    if (
+      this.resizeState.ownerHandId !== event.ownerHandId ||
+      this.resizeState.helperHandId !== event.helperHandId
+    ) {
+      return;
+    }
+    this.resizeState = null;
+  }
+
+  /** @param {{ x: number, y: number }} point */
+  _pointerAt(point) {
+    this._setHover(this._hitTest(point)?.id ?? null);
+    this._pointer?.setPosition?.(point, {
+      hovering: Boolean(this.hoverObjectId),
+      grabbing: Boolean(this.grabState),
+    });
+  }
+
+  /** @param {string | null} id */
+  _setHover(id) {
+    if (id === this.hoverObjectId) return;
     if (this.hoverObjectId) {
       const prev = this._scene.get(this.hoverObjectId);
       if (prev) {
@@ -255,46 +196,22 @@ export class InteractionEngine {
         prev.render();
       }
     }
-    this.hoverObjectId = nextId;
-    if (hit) {
-      hit.hovered = true;
-      hit.render();
-    }
-  }
-
-  _clearHover() {
-    if (!this.hoverObjectId) return;
-    const prev = this._scene.get(this.hoverObjectId);
-    if (prev) {
-      prev.hovered = false;
-      prev.render();
-    }
-    this.hoverObjectId = null;
-  }
-
-  /**
-   * @param {{ x: number, y: number }} point
-   */
-  _syncPointer(point) {
-    if (!this._pointer) return;
-    this._pointer.setPosition(point, {
-      hovering: Boolean(this.hoverObjectId),
-      grabbing: Boolean(this.grabState),
-    });
-  }
-
-  /**
-   * Strict bounds — cursor must be inside the visible rectangle.
-   * @param {{ x: number, y: number }} point
-   * @returns {import('./scene_object.js').SceneObject | null}
-   */
-  _hitTest(point) {
-    const candidates = this._scene.interactiveObjects();
-    for (let i = candidates.length - 1; i >= 0; i -= 1) {
-      const obj = candidates[i];
-      if (typeof obj.containsPoint === "function" && obj.containsPoint(point)) {
-        return obj;
+    this.hoverObjectId = id;
+    if (id) {
+      const next = this._scene.get(id);
+      if (next) {
+        next.hovered = true;
+        next.render();
       }
+    }
+  }
+
+  /** @param {{ x: number, y: number }} point */
+  _hitTest(point) {
+    const list = this._scene.interactiveObjects();
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const obj = list[i];
+      if (obj.containsPoint?.(point)) return obj;
     }
     return null;
   }

@@ -118,6 +118,25 @@ describe("SceneObject geometry", () => {
     assert.equal(obj.element.style.height, "160px");
   });
 
+  it("resizeFromCorner moves br and keeps opposite fixed", () => {
+    const scene = new Scene({
+      root: createMockRoot(),
+      createElement: createMockElement,
+    });
+    const obj = scene.spawn({
+      type: "widget",
+      id: "fig-2",
+      position: { x: 10, y: 20 },
+      width: 100,
+      height: 80,
+    });
+    assert.equal(obj.nearestCorner({ x: 105, y: 95 }), "br");
+    obj.resizeFromCorner("br", { x: 160, y: 140 });
+    assert.deepEqual(obj.position, { x: 10, y: 20 });
+    assert.equal(obj.width, 150);
+    assert.equal(obj.height, 120);
+  });
+
   it("hosted widget keeps panel layout (height auto, no scene-object class)", () => {
     const root = createMockRoot();
     const host = createMockElement("div");

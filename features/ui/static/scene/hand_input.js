@@ -21,9 +21,27 @@
  * @property {"hand.rotate"} type
  * @property {string} handId
  * @property {number} deltaRotation
- * @description Reserved for post-MVP; InteractionEngine ignores this for now.
+ * @description Owner may still emit this; InteractionEngine ignores it for geometry.
  *
- * @typedef {PinchEvent | HandMoveEvent | HandRotateEvent} HandEvent
+ * @typedef {object} ResizeStartEvent
+ * @property {"resize.start"} type
+ * @property {string} ownerHandId
+ * @property {string} helperHandId
+ * @property {Vec2} position
+ *
+ * @typedef {object} ResizeMoveEvent
+ * @property {"resize.move"} type
+ * @property {string} ownerHandId
+ * @property {string} helperHandId
+ * @property {Vec2} position
+ * @property {Vec2} delta
+ *
+ * @typedef {object} ResizeEndEvent
+ * @property {"resize.end"} type
+ * @property {string} ownerHandId
+ * @property {string} helperHandId
+ *
+ * @typedef {PinchEvent | HandMoveEvent | HandRotateEvent | ResizeStartEvent | ResizeMoveEvent | ResizeEndEvent} HandEvent
  *
  * @typedef {() => void} Unsubscribe
  *
@@ -36,4 +54,7 @@ export const HAND_EVENT_TYPES = Object.freeze({
   PINCH_END: "pinch.end",
   MOVE: "hand.move",
   ROTATE: "hand.rotate",
+  RESIZE_START: "resize.start",
+  RESIZE_MOVE: "resize.move",
+  RESIZE_END: "resize.end",
 });

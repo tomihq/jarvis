@@ -125,6 +125,94 @@ export class SceneObject {
     };
   }
 
+  /**
+   * Corner-follow resize: move `corner` to `point`, keep the opposite corner fixed.
+   * @param {"tl"|"tr"|"bl"|"br"} corner
+   * @param {{ x: number, y: number }} point
+   * @param {{ min?: number, max?: number }} [limits]
+   */
+  resizeFromCorner(corner, point, limits = {}) {
+    if (!point || typeof point.x !== "number" || typeof point.y !== "number") {
+      return;
+    }
+    const min = limits.min ?? 48;
+    const max = limits.max ?? 900;
+    const b = this.getBounds();
+    let left = b.x;
+    let top = b.y;
+    let right = b.x + b.width;
+    let bottom = b.y + b.height;
+
+    switch (corner) {
+      case "tl":
+        left = point.x;
+        top = point.y;
+        break;
+      case "tr":
+        right = point.x;
+        top = point.y;
+        break;
+      case "bl":
+        left = point.x;
+        bottom = point.y;
+        break;
+      case "br":
+        right = point.x;
+        bottom = point.y;
+        break;
+      default:
+        return;
+    }
+
+    if (right - left < min) {
+      if (corner === "tl" || corner === "bl") left = right - min;
+      else right = left + min;
+    }
+    if (bottom - top < min) {
+      if (corner === "tl" || corner === "tr") top = bottom - min;
+      else bottom = top + min;
+    }
+    if (right - left > max) {
+      if (corner === "tl" || corner === "bl") left = right - max;
+      else right = left + max;
+    }
+    if (bottom - top > max) {
+      if (corner === "tl" || corner === "tr") top = bottom - max;
+      else bottom = top + max;
+    }
+
+    this.position = { x: left, y: top };
+    this.width = right - left;
+    this.height = bottom - top;
+  }
+
+  /**
+   * Nearest corner id to a point (for helper latch).
+   * @param {{ x: number, y: number }} point
+   * @returns {"tl"|"tr"|"bl"|"br"}
+   */
+  nearestCorner(point) {
+    const b = this.getBounds();
+    const corners = {
+      tl: { x: b.x, y: b.y },
+      tr: { x: b.x + b.width, y: b.y },
+      bl: { x: b.x, y: b.y + b.height },
+      br: { x: b.x + b.width, y: b.y + b.height },
+    };
+    let best = "br";
+    let bestDist = Infinity;
+    for (const [id, c] of Object.entries(corners)) {
+      const dx = c.x - point.x;
+      const dy = c.y - point.y;
+      const d = dx * dx + dy * dy;
+      if (d < bestDist) {
+        bestDist = d;
+        best = /** @type {"tl"|"tr"|"bl"|"br"} */ (id);
+      }
+    }
+    return best;
+  }
+
   /** Detach from DOM without clearing model state. */
   detach() {
     if (this.element && typeof this.element.remove === "function") {

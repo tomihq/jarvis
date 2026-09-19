@@ -149,6 +149,50 @@ describe("parseHandEvent", () => {
       deltaRotation: 0.12,
     });
   });
+
+  it("parses resize.start wire format", () => {
+    const event = parseHandEvent({
+      type: "resize.start",
+      owner_hand_id: "Right",
+      helper_hand_id: "Left",
+      position: { x: 0.3, y: 0.5 },
+    });
+    assert.deepEqual(event, {
+      type: "resize.start",
+      ownerHandId: "Right",
+      helperHandId: "Left",
+      position: { x: 0.3, y: 0.5 },
+    });
+  });
+
+  it("parses resize.move with projection", () => {
+    const event = parseHandEvent(
+      {
+        type: "resize.move",
+        owner_hand_id: "Right",
+        helper_hand_id: "Left",
+        position: { x: 0.5, y: 0.5 },
+        delta_position: { x: 0.01, y: 0.02 },
+      },
+      { width: 1000, height: 800 }
+    );
+    assert.equal(event.type, "resize.move");
+    assert.deepEqual(event.position, { x: 500, y: 400 });
+    assert.deepEqual(event.delta, { x: 10, y: -16 });
+  });
+
+  it("parses resize.end without position", () => {
+    const event = parseHandEvent({
+      type: "resize.end",
+      owner_hand_id: "Right",
+      helper_hand_id: "Left",
+    });
+    assert.deepEqual(event, {
+      type: "resize.end",
+      ownerHandId: "Right",
+      helperHandId: "Left",
+    });
+  });
 });
 
 /** Minimal WebSocket mock for unit tests. */

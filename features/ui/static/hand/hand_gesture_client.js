@@ -31,12 +31,21 @@ export function parseHandEvent(data, viewport = null) {
     return null;
   }
 
+  const { type } = obj;
+
+  if (
+    type === HAND_EVENT_TYPES.RESIZE_START ||
+    type === HAND_EVENT_TYPES.RESIZE_MOVE ||
+    type === HAND_EVENT_TYPES.RESIZE_END
+  ) {
+    return parseResizeEvent(obj, viewport);
+  }
+
   const handId = obj.handId ?? obj.hand_id;
   if (!handId || typeof handId !== "string") {
     return null;
   }
 
-  const { type } = obj;
   if (
     type === HAND_EVENT_TYPES.PINCH_START ||
     type === HAND_EVENT_TYPES.PINCH_END
@@ -67,6 +76,56 @@ export function parseHandEvent(data, viewport = null) {
       deltaRotation,
     };
   }
+  return null;
+}
+
+/**
+ * @param {object} obj
+ * @param {{ width: number, height: number } | null} viewport
+ */
+function parseResizeEvent(obj, viewport) {
+  const ownerHandId = obj.ownerHandId ?? obj.owner_hand_id;
+  const helperHandId = obj.helperHandId ?? obj.helper_hand_id;
+  if (
+    !ownerHandId ||
+    typeof ownerHandId !== "string" ||
+    !helperHandId ||
+    typeof helperHandId !== "string"
+  ) {
+    return null;
+  }
+
+  if (obj.type === HAND_EVENT_TYPES.RESIZE_END) {
+    return {
+      type: HAND_EVENT_TYPES.RESIZE_END,
+      ownerHandId,
+      helperHandId,
+    };
+  }
+
+  if (!isVec2(obj.position)) return null;
+
+  if (obj.type === HAND_EVENT_TYPES.RESIZE_START) {
+    return {
+      type: HAND_EVENT_TYPES.RESIZE_START,
+      ownerHandId,
+      helperHandId,
+      position: projectPoint(obj.position, viewport),
+    };
+  }
+
+  if (obj.type === HAND_EVENT_TYPES.RESIZE_MOVE) {
+    const delta = obj.delta ?? obj.delta_position;
+    if (!isVec2(delta)) return null;
+    return {
+      type: HAND_EVENT_TYPES.RESIZE_MOVE,
+      ownerHandId,
+      helperHandId,
+      position: projectPoint(obj.position, viewport),
+      delta: projectDelta(delta, viewport),
+    };
+  }
+
   return null;
 }
 
