@@ -137,7 +137,7 @@ describe("SceneObject geometry", () => {
     assert.equal(obj.height, 120);
   });
 
-  it("hosted widget keeps panel layout (height auto, no scene-object class)", () => {
+  it("hosted widget applies scene width/height to DOM", () => {
     const root = createMockRoot();
     const host = createMockElement("div");
     host.className = "panel media-panel";
@@ -147,22 +147,74 @@ describe("SceneObject geometry", () => {
     const scene = new Scene({ root, createElement: createMockElement });
     const obj = scene.spawn({
       type: "widget",
-      id: "widget-spotify",
+      id: "widget-media",
       position: { x: 10, y: 20 },
       width: 240,
       height: 180,
       hostElement: host,
-      metadata: { kind: "spotify" },
+      metadata: { kind: "media" },
     });
     assert.equal(obj.type, "widget");
     assert.equal(obj.hosted, true);
     assert.equal(obj.element, host);
     assert.match(String(host.className), /scene-figure/);
     assert.doesNotMatch(String(host.className), /scene-object/);
-    assert.equal(host.style.height, "auto");
+    assert.equal(host.style.height, "180px");
     assert.equal(host.style.width, "240px");
+    assert.equal(host.style.overflow, "auto");
     assert.equal(host.style.transform, "translate(10px, 20px)");
-    assert.equal(host.style.overflow, "visible");
+  });
+
+  it("hosted widget resizeFromCorner changes width and height", () => {
+    const root = createMockRoot();
+    const host = createMockElement("div");
+    host.offsetWidth = 240;
+    host.offsetHeight = 180;
+    const scene = new Scene({ root, createElement: createMockElement });
+    const obj = scene.spawn({
+      type: "widget",
+      id: "widget-hosted",
+      position: { x: 10, y: 20 },
+      width: 240,
+      height: 180,
+      minWidth: 240,
+      minHeight: 180,
+      hostElement: host,
+    });
+    obj.resizeFromCorner("br", { x: 310, y: 400 });
+    assert.equal(obj.width, 300);
+    assert.equal(obj.height, 380);
+    assert.deepEqual(obj.position, { x: 10, y: 20 });
+    obj.render();
+    assert.equal(host.style.width, "300px");
+    assert.equal(host.style.height, "380px");
+    obj.resizeFromCorner("tl", { x: -40, y: -10 });
+    assert.equal(obj.width, 350);
+    assert.equal(obj.height, 410);
+    assert.deepEqual(obj.position, { x: -40, y: -10 });
+  });
+
+  it("hosted widget cannot shrink below content min size", () => {
+    const root = createMockRoot();
+    const host = createMockElement("div");
+    const scene = new Scene({ root, createElement: createMockElement });
+    const obj = scene.spawn({
+      type: "widget",
+      id: "widget-min",
+      position: { x: 100, y: 100 },
+      width: 300,
+      height: 220,
+      minWidth: 240,
+      minHeight: 180,
+      hostElement: host,
+    });
+    assert.equal(obj.minWidth, 240);
+    assert.equal(obj.minHeight, 180);
+    // Drag br inward past the content floor
+    obj.resizeFromCorner("br", { x: 150, y: 150 });
+    assert.equal(obj.width, 240);
+    assert.equal(obj.height, 180);
+    assert.deepEqual(obj.position, { x: 100, y: 100 });
   });
 });
 

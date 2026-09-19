@@ -33,7 +33,7 @@
   background: linear-gradient(145deg, rgba(61, 139, 253, 0.55), rgba(26, 108, 255, 0.35));
   border: 1px solid rgba(158, 193, 255, 0.7);
   box-shadow: 0 0 18px rgba(79, 210, 255, 0.2);
-  overflow: hidden;
+  overflow: visible;
 }
 
 /*
@@ -44,46 +44,132 @@
   pointer-events: auto;
   will-change: transform;
   user-select: none;
+  /* Geometry box: Scene width/height; content scrolls inside */
+  overflow: auto;
 }
 
-.scene-figure.is-interactive {
-  outline: 1px solid rgba(154, 238, 255, 0.25);
+.scene-figure.is-interactive,
+.scene-object.is-interactive {
+  outline: 1px solid rgba(154, 238, 255, 0.28);
 }
 
-.scene-figure.is-hovered {
-  outline: 2px solid rgba(255, 180, 80, 0.85);
+/* Hand over object — “you can pinch this” */
+.scene-figure.is-hovered,
+.scene-object.is-hovered {
+  outline: 2px solid rgba(255, 180, 80, 0.9);
   box-shadow:
-    inset 0 0 24px rgba(79, 210, 255, 0.05),
-    0 0 22px rgba(255, 140, 40, 0.4);
+    inset 0 0 24px rgba(79, 210, 255, 0.04),
+    0 0 22px rgba(255, 140, 40, 0.35);
 }
 
-.scene-figure.is-grabbed {
+.scene-object.is-hovered {
+  border-color: rgba(255, 200, 120, 0.9);
+}
+
+/* Grabbed — move affordance; handles appear via .scene-chrome */
+.scene-figure.is-grabbed,
+.scene-object.is-grabbed {
   outline: 2px solid #ffb040;
   box-shadow:
     inset 0 0 24px rgba(79, 210, 255, 0.05),
-    0 0 28px rgba(255, 100, 30, 0.55);
-}
-
-.scene-object.is-interactive {
-  outline: 1px solid rgba(154, 238, 255, 0.35);
-}
-
-/* Hand over object — feedback for hit-test debugging */
-.scene-object.is-hovered {
-  background: linear-gradient(145deg, rgba(255, 152, 48, 0.95), rgba(230, 100, 20, 0.75)) !important;
-  border-color: rgba(255, 200, 120, 0.95) !important;
-  box-shadow: 0 0 22px rgba(255, 140, 40, 0.55) !important;
-  outline: 2px solid rgba(255, 180, 80, 0.8);
+    0 0 28px rgba(255, 100, 30, 0.5);
+  z-index: 24 !important;
 }
 
 .scene-object.is-grabbed {
-  background: linear-gradient(145deg, rgba(255, 90, 40, 0.98), rgba(200, 50, 10, 0.85)) !important;
-  border-color: #ffd080 !important;
-  box-shadow: 0 0 28px rgba(255, 100, 30, 0.7) !important;
-  outline: 2px solid #ffb040;
+  border-color: #ffd080;
 }
 
-/* Mapped palm position from hand_gesture — one cursor per hand */
+.scene-figure.is-resizing,
+.scene-object.is-resizing {
+  outline-color: #7dffb0;
+  box-shadow:
+    inset 0 0 24px rgba(80, 255, 160, 0.06),
+    0 0 28px rgba(80, 255, 160, 0.45);
+}
+
+/* ---- Grab chrome: MOVE/RESIZE chip + corner handles ---- */
+
+.scene-chrome {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.scene-chrome.is-visible {
+  opacity: 1;
+}
+
+.scene-chrome__chip {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 176, 64, 0.85);
+  background: rgba(20, 24, 32, 0.82);
+  color: #ffd080;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.scene-chrome.is-resizing .scene-chrome__chip {
+  border-color: rgba(125, 255, 176, 0.9);
+  color: #b8ffd4;
+}
+
+.scene-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border-radius: 3px;
+  border: 2px solid rgba(255, 208, 128, 0.95);
+  background: rgba(255, 176, 64, 0.55);
+  box-shadow: 0 0 10px rgba(255, 140, 40, 0.45);
+  transform: translate(-50%, -50%);
+  transition: background 0.1s ease, border-color 0.1s ease, transform 0.1s ease;
+}
+
+.scene-handle--tl {
+  left: 0;
+  top: 0;
+}
+
+.scene-handle--tr {
+  left: 100%;
+  top: 0;
+}
+
+.scene-handle--bl {
+  left: 0;
+  top: 100%;
+}
+
+.scene-handle--br {
+  left: 100%;
+  top: 100%;
+}
+
+.scene-handle.is-active {
+  width: 18px;
+  height: 18px;
+  border-color: #7dffb0;
+  background: rgba(80, 255, 160, 0.7);
+  box-shadow: 0 0 14px rgba(80, 255, 160, 0.65);
+  transform: translate(-50%, -50%) scale(1.15);
+}
+
+/* Palm cursors — edge assist (near screen borders) or full debug (?debugHands=1) */
 .hand-pointer {
   position: absolute;
   left: 0;
@@ -100,6 +186,14 @@
   z-index: 30;
   will-change: transform;
   transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+  display: none;
+}
+
+.scene-root.is-debug-hands .hand-pointer,
+.hand-pointer.is-edge-assist,
+.hand-pointer.is-grabbing,
+.hand-pointer.is-resizing {
+  display: block;
 }
 
 .hand-pointer--left {
@@ -115,6 +209,12 @@
 
 .hand-pointer.is-visible {
   opacity: 1;
+}
+
+.hand-pointer.is-edge-assist {
+  border-color: rgba(255, 200, 120, 0.95);
+  background: rgba(255, 176, 64, 0.4);
+  box-shadow: 0 0 14px rgba(255, 160, 40, 0.55);
 }
 
 .hand-pointer.is-hovering {

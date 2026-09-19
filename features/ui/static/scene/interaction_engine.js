@@ -1,18 +1,24 @@
 import { HAND_EVENT_TYPES } from "./hand_input.js";
+import { clampPosition } from "./layout.js";
+
+/** Keep widgets away from screen corners (hand tracking dies there). */
+export const VIEWPORT_INSET = 48;
 
 /**
  * Thin HandEvent interpreter → SceneObject geometry.
  *
  * Protocol (hand_gesture / hand_canvas):
- *   pinch.start  → if no owner: hit-test → grab
- *   hand.move    → if owner: translate by delta
- *   resize.start → if owner grabbed: latch nearest corner
- *   resize.move  → corner follows helper position
+ *   pinch.start  → if no owner: hit-test → grab (latch cursor−object offset)
+ *   hand.move    → if owner (and not resizing): position = cursor − offset
+ *   resize.start → if owner grabbed AND helper is on the object:
+ *                  latch nearest corner + offset (UI spatial rule)
+ *   resize.move  → resizeFromCorner(corner, helper - offset)
  *   resize.end / pinch.end(owner|helper) → end resize;
  *                  pinch.end(owner) also releases grab
  *   onRelease / onScale (optional) fire when geometry settles
  *
- * No gesture detection here — only consume events.
+ * Palm cursors stay visible while free; hide for both hands once a
+ * widget is grabbed (chrome / handles take over).
  */
 export class InteractionEngine {
   /**
@@ -31,9 +37,9 @@ export class InteractionEngine {
     }
     this._scene = scene;
     this._pointers = pointers || pointer;
-    /** @type {{ handId: string, objectId: string } | null} */
+    /** @type {{ handId: string, objectId: string, offset: { x: number, y: number }, cursor: { x: number, y: number } } | null} */
     this.grabState = null;
-    /** @type {{ ownerHandId: string, helperHandId: string, objectId: string, corner: string } | null} */
+    /** @type {{ ownerHandId: string, helperHandId: string, objectId: string, corner: string, offset: { x: number, y: number } } | null} */
     this.resizeState = null;
     /** @type {string | null} */
     this.hoverObjectId = null;
@@ -85,8 +91,18 @@ export class InteractionEngine {
     const hit = this._hitTest(event.position);
     if (!hit) return;
 
-    this.grabState = { handId: event.handId, objectId: hit.id };
+    this.grabState = {
+      handId: event.handId,
+      objectId: hit.id,
+      cursor: { x: event.position.x, y: event.position.y },
+      // Keep the grab point under the cursor (absolute follow).
+      offset: {
+        x: event.position.x - hit.position.x,
+        y: event.position.y - hit.position.y,
+      },
+    };
     hit.grabbed = true;
+    hit.activeCorner = null;
     hit.render();
     this._cursor(event.handId, event.position);
   }
@@ -103,9 +119,14 @@ export class InteractionEngine {
 
     if (wasResizing) {
       this.resizeState = null;
+      if (resizedObj) {
+        resizedObj.activeCorner = null;
+        resizedObj.render();
+      }
       // Helper pinch-end ends resize without releasing the owner grab.
       if (resizedObj && (!this.grabState || this.grabState.handId !== event.handId)) {
         this._notify(resizedObj, "onScale");
+        this._relatchGrabOffset();
       }
     }
 
@@ -118,6 +139,7 @@ export class InteractionEngine {
     this.resizeState = null;
     if (obj) {
       obj.grabbed = false;
+      obj.activeCorner = null;
       obj.render();
       this._notify(obj, "onRelease");
     }
@@ -130,17 +152,39 @@ export class InteractionEngine {
 
     if (!this.grabState || this.grabState.handId !== event.handId) return;
 
+    this.grabState.cursor = { x: event.position.x, y: event.position.y };
+
+    // Owner anchors the figure while helper resizes — don't fight corner drag.
+    if (this.resizeState) return;
+
     const obj = this._scene.get(this.grabState.objectId);
     if (!obj) {
       this.grabState = null;
       this.resizeState = null;
       return;
     }
+    const { offset } = this.grabState;
     obj.position = {
-      x: obj.position.x + (event.delta?.x ?? 0),
-      y: obj.position.y + (event.delta?.y ?? 0),
+      x: event.position.x - offset.x,
+      y: event.position.y - offset.y,
     };
+    this._clampObject(obj);
     obj.render();
+  }
+
+  /**
+   * After geometry changes under an active grab, rebuild offset from the
+   * last known owner cursor so the next move does not jump the box.
+   */
+  _relatchGrabOffset() {
+    if (!this.grabState) return;
+    const obj = this._scene.get(this.grabState.objectId);
+    if (!obj) return;
+    const { cursor } = this.grabState;
+    this.grabState.offset = {
+      x: cursor.x - obj.position.x,
+      y: cursor.y - obj.position.y,
+    };
   }
 
   /** @param {import('./hand_input.js').ResizeStartEvent} event */
@@ -149,14 +193,31 @@ export class InteractionEngine {
     if (this.resizeState) return;
 
     const obj = this._scene.get(this.grabState.objectId);
-    if (!obj) return;
+    if (!obj || typeof obj.nearestCorner !== "function") return;
+
+    // Hitbox = the painted box. No corner halo outside the figure.
+    if (!obj.containsPoint?.(event.position)) {
+      this._cursor(event.helperHandId, event.position);
+      return;
+    }
+
+    const corner = obj.nearestCorner(event.position);
+    const cornerPt =
+      typeof obj.cornerPoint === "function"
+        ? obj.cornerPoint(corner)
+        : event.position;
+    const dx = event.position.x - cornerPt.x;
+    const dy = event.position.y - cornerPt.y;
 
     this.resizeState = {
       ownerHandId: event.ownerHandId,
       helperHandId: event.helperHandId,
       objectId: obj.id,
-      corner: obj.nearestCorner(event.position),
+      corner,
+      offset: { x: dx, y: dy },
     };
+    obj.activeCorner = corner;
+    obj.render();
     this._cursor(event.helperHandId, event.position);
   }
 
@@ -174,7 +235,12 @@ export class InteractionEngine {
       this.resizeState = null;
       return;
     }
-    obj.resizeFromCorner(this.resizeState.corner, event.position);
+    const { corner, offset } = this.resizeState;
+    obj.resizeFromCorner(corner, {
+      x: event.position.x - offset.x,
+      y: event.position.y - offset.y,
+    });
+    this._clampObject(obj);
     obj.render();
     this._cursor(event.helperHandId, event.position);
   }
@@ -190,7 +256,12 @@ export class InteractionEngine {
     }
     const obj = this._scene.get(this.resizeState.objectId);
     this.resizeState = null;
-    if (obj) this._notify(obj, "onScale");
+    if (obj) {
+      obj.activeCorner = null;
+      obj.render();
+      this._notify(obj, "onScale");
+      this._relatchGrabOffset();
+    }
   }
 
   /**
@@ -215,14 +286,46 @@ export class InteractionEngine {
    */
   _cursor(handId, point) {
     const hit = this._hitTest(point);
-    if (hit) this._setHover(hit.id);
-    else if (!this.grabState) this._setHover(null);
+    // Hover feedback tracks the real hitbox only — never sticky while far away.
+    this._setHover(hit?.id ?? null);
 
-    this._pointers?.setPosition?.(handId, point, {
+    if (!this._pointers) return;
+
+    // While grabbing, widget chrome is the affordance — hide both palms.
+    if (this.grabState) {
+      this._pointers.hide?.();
+      return;
+    }
+
+    this._pointers.setPosition?.(handId, point, {
       hovering: Boolean(hit),
-      grabbing: this.grabState?.handId === handId,
-      resizing: this.resizeState?.helperHandId === handId,
     });
+  }
+
+  /** @param {import('./scene_object.js').SceneObject} obj */
+  _clampObject(obj) {
+    const vp = this._viewport();
+    if (!vp || !obj) return;
+    const bounds =
+      typeof obj.getBounds === "function"
+        ? obj.getBounds()
+        : { width: obj.width, height: obj.height };
+    obj.position = clampPosition(
+      obj.position,
+      { width: bounds.width, height: bounds.height },
+      vp,
+      { margin: VIEWPORT_INSET }
+    );
+  }
+
+  /** @returns {{ width: number, height: number } | null} */
+  _viewport() {
+    const root = this._scene?._root;
+    if (!root) return null;
+    const width = root.clientWidth || root.offsetWidth || 0;
+    const height = root.clientHeight || root.offsetHeight || 0;
+    if (!(width > 0) || !(height > 0)) return null;
+    return { width, height };
   }
 
   /** @param {string | null} id */

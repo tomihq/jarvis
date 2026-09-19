@@ -9,6 +9,7 @@ import {
   planColumnLayout,
   saveSceneLayout,
 } from "./layout.js";
+import { VIEWPORT_INSET } from "./interaction_engine.js";
 
 /**
  * Wire Scene + InteractionEngine + FakeHandInput + HandGestureClient for the HUD.
@@ -44,6 +45,7 @@ export function initScene(rootEl) {
   scene = new Scene({ root });
   handInput = new FakeHandInput();
   handPointers = new HandPointers(root);
+  root.classList?.remove?.("is-debug-hands");
   engine = new InteractionEngine({
     handInput,
     scene,
@@ -244,15 +246,26 @@ export function adoptSceneWidgets(scene, root) {
       height: item.height,
     };
     const fromSave = saved[item.id];
-    const width = fromSave?.width > 0 ? fromSave.width : item.width;
-    const height = fromSave?.height > 0 ? fromSave.height : item.height;
+    // Content size measured in-flow = floor; saved size may grow but not shrink past it.
+    const minWidth = item.width;
+    const minHeight = item.height;
+    const width = Math.max(
+      minWidth,
+      fromSave?.width > 0 ? fromSave.width : item.width
+    );
+    const height = Math.max(
+      minHeight,
+      fromSave?.height > 0 ? fromSave.height : item.height
+    );
     const rawPos = fromSave
       ? { x: fromSave.x, y: fromSave.y }
       : { x: slot.x, y: slot.y };
-    const position = clampPosition(rawPos, { width, height }, {
-      width: rootW,
-      height: rootH,
-    });
+    const position = clampPosition(
+      rawPos,
+      { width, height },
+      { width: rootW, height: rootH },
+      { margin: VIEWPORT_INSET }
+    );
 
     try {
       const obj = scene.spawn({
@@ -262,6 +275,8 @@ export function adoptSceneWidgets(scene, root) {
         position,
         width,
         height,
+        minWidth,
+        minHeight,
         metadata: { kind: item.kind, column: item.column },
         hostElement: item.el,
       });
@@ -303,6 +318,24 @@ function centerInRoot(root, width, height) {
     x: Math.max(0, (rw - width) / 2),
     y: Math.max(0, (rh - height) / 2),
   };
+}
+
+/** Opt-in palm cursors for debugging hit projection. */
+function debugHandsEnabled() {
+  try {
+    if (typeof window === "undefined") return false;
+    if (window.jarvisDebugHands === true) return true;
+    if (
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem("jarvis.scene.debugHands") === "1"
+    ) {
+      return true;
+    }
+    const q = new URLSearchParams(window.location.search || "");
+    return q.get("debugHands") === "1";
+  } catch (_) {
+    return false;
+  }
 }
 
 if (typeof document !== "undefined") {

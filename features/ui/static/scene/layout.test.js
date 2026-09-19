@@ -97,4 +97,25 @@ describe("layout persistence", () => {
       { x: 0, y: 250 }
     );
   });
+
+  it("clampPosition inset margin keeps boxes off the edges", () => {
+    assert.deepEqual(
+      clampPosition(
+        { x: 0, y: 0 },
+        { width: 100, height: 50 },
+        { width: 400, height: 300 },
+        { margin: 40 }
+      ),
+      { x: 40, y: 40 }
+    );
+    assert.deepEqual(
+      clampPosition(
+        { x: 999, y: 999 },
+        { width: 100, height: 50 },
+        { width: 400, height: 300 },
+        { margin: 40 }
+      ),
+      { x: 260, y: 210 }
+    );
+  });
 });

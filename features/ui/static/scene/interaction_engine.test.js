@@ -25,10 +25,14 @@ function createMockElement(tag) {
   };
 }
 
-function createMockRoot() {
+function createMockRoot(size = {}) {
   const children = [];
   return {
     children,
+    clientWidth: size.width ?? 0,
+    clientHeight: size.height ?? 0,
+    offsetWidth: size.width ?? 0,
+    offsetHeight: size.height ?? 0,
     appendChild(el) {
       el.parentNode = this;
       children.push(el);
@@ -72,7 +76,8 @@ describe("InteractionEngine", () => {
       handId: "Left",
       position: { x: 10, y: 10 },
     });
-    assert.deepEqual(engine.grabState, { handId: "Left", objectId: "a" });
+    assert.equal(engine.grabState?.handId, "Left");
+    assert.equal(engine.grabState?.objectId, "a");
 
     handInput.emit({
       type: "pinch.start",
@@ -98,8 +103,8 @@ describe("InteractionEngine", () => {
     assert.equal(engine.grabState, null);
   });
 
-  it("owner hand.move translates by delta", () => {
-    const { scene, handInput } = setup();
+  it("owner hand.move follows cursor with grab offset", () => {
+    const { scene, handInput, engine } = setup();
     const obj = scene.spawn({
       type: "cube",
       id: "a",
@@ -107,15 +112,18 @@ describe("InteractionEngine", () => {
       position: { x: 10, y: 20 },
     });
     handInput.play([
+      // pinch at (15,25) → offset (5, 5)
       { type: "pinch.start", handId: "Left", position: { x: 15, y: 25 } },
       {
         type: "hand.move",
         handId: "Left",
         position: { x: 40, y: 50 },
-        delta: { x: 25, y: 30 },
+        delta: { x: 25, y: 25 },
       },
     ]);
-    assert.deepEqual(obj.position, { x: 35, y: 50 });
+    assert.deepEqual(engine.grabState?.offset, { x: 5, y: 5 });
+    // position = cursor − offset = (35, 45)
+    assert.deepEqual(obj.position, { x: 35, y: 45 });
   });
 
   it("helper hand.move does not translate", () => {
@@ -138,7 +146,32 @@ describe("InteractionEngine", () => {
     assert.deepEqual(obj.position, { x: 10, y: 20 });
   });
 
-  it("resize.start latches corner; resize.move follows helper", () => {
+  it("grab keeps box under cursor (no drift from delta integrate)", () => {
+    const { scene, handInput } = setup();
+    const obj = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 100, y: 100 },
+      width: 100,
+      height: 100,
+    });
+    handInput.play([
+      { type: "pinch.start", handId: "Left", position: { x: 150, y: 140 } },
+      {
+        type: "hand.move",
+        handId: "Left",
+        position: { x: 200, y: 180 },
+        // Deliberately wrong/noisy delta — absolute follow must ignore it
+        delta: { x: 999, y: -50 },
+      },
+    ]);
+    // offset = (50, 40); position = (150, 140)
+    assert.deepEqual(obj.position, { x: 150, y: 140 });
+    assert.equal(obj.containsPoint({ x: 200, y: 180 }), true);
+  });
+
+  it("resize.start latches corner; resize.move follows helper with offset", () => {
     const { scene, handInput, engine } = setup();
     const obj = scene.spawn({
       type: "cube",
@@ -149,6 +182,7 @@ describe("InteractionEngine", () => {
       height: 100,
     });
 
+    // br = (200,200); start at (195,195) → offset (-5,-5)
     handInput.play([
       { type: "pinch.start", handId: "Left", position: { x: 120, y: 120 } },
       {
@@ -167,8 +201,113 @@ describe("InteractionEngine", () => {
     ]);
 
     assert.equal(engine.resizeState?.corner, "br");
-    assert.equal(obj.width, 150);
-    assert.equal(obj.height, 140);
+    assert.deepEqual(engine.resizeState?.offset, { x: -5, y: -5 });
+    // target = (250,240) - (-5,-5) = (255,245)
+    assert.equal(obj.width, 155);
+    assert.equal(obj.height, 145);
+    assert.deepEqual(obj.position, { x: 100, y: 100 });
+  });
+
+  it("resize.start outside the box is ignored", () => {
+    const { scene, handInput, engine } = setup();
+    const obj = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 100, y: 100 },
+      width: 100,
+      height: 100,
+    });
+
+    handInput.play([
+      { type: "pinch.start", handId: "Left", position: { x: 120, y: 120 } },
+      {
+        type: "resize.start",
+        ownerHandId: "Left",
+        helperHandId: "Right",
+        // Just outside br — old 96px halo would have accepted this
+        position: { x: 210, y: 210 },
+      },
+      {
+        type: "resize.move",
+        ownerHandId: "Left",
+        helperHandId: "Right",
+        position: { x: 250, y: 250 },
+        delta: { x: 40, y: 40 },
+      },
+    ]);
+
+    assert.equal(engine.resizeState, null);
+    assert.equal(obj.width, 100);
+    assert.equal(obj.height, 100);
+    assert.deepEqual(obj.position, { x: 100, y: 100 });
+  });
+
+  it("resize.start far from every corner is ignored", () => {
+    const { scene, handInput, engine } = setup();
+    const obj = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 100, y: 100 },
+      width: 100,
+      height: 100,
+    });
+
+    handInput.play([
+      { type: "pinch.start", handId: "Left", position: { x: 120, y: 120 } },
+      {
+        type: "resize.start",
+        ownerHandId: "Left",
+        helperHandId: "Right",
+        position: { x: 400, y: 400 },
+      },
+      {
+        type: "resize.move",
+        ownerHandId: "Left",
+        helperHandId: "Right",
+        position: { x: 450, y: 450 },
+        delta: { x: 50, y: 50 },
+      },
+    ]);
+
+    assert.equal(engine.resizeState, null);
+    assert.equal(obj.width, 100);
+    assert.equal(obj.height, 100);
+    assert.deepEqual(obj.position, { x: 100, y: 100 });
+  });
+
+  it("resize.first move does not teleport corner to helper", () => {
+    const { scene, handInput } = setup();
+    const obj = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 100, y: 100 },
+      width: 100,
+      height: 100,
+    });
+
+    handInput.play([
+      { type: "pinch.start", handId: "Left", position: { x: 120, y: 120 } },
+      {
+        type: "resize.start",
+        ownerHandId: "Left",
+        helperHandId: "Right",
+        position: { x: 190, y: 205 },
+      },
+      {
+        // Same position as start → geometry unchanged (offset cancels teleport)
+        type: "resize.move",
+        ownerHandId: "Left",
+        helperHandId: "Right",
+        position: { x: 190, y: 205 },
+        delta: { x: 0, y: 0 },
+      },
+    ]);
+
+    assert.equal(obj.width, 100);
+    assert.equal(obj.height, 100);
     assert.deepEqual(obj.position, { x: 100, y: 100 });
   });
 
@@ -267,6 +406,7 @@ describe("InteractionEngine", () => {
       { type: "pinch.end", handId: "Left", position: { x: 40, y: 50 } },
     ]);
     assert.equal(releases, 1);
+    // offset (10,10); position = (30, 40)
     assert.deepEqual(obj.position, { x: 30, y: 40 });
   });
 
@@ -306,7 +446,65 @@ describe("InteractionEngine", () => {
       },
     ]);
     assert.equal(scales, 1);
-    assert.equal(obj.width, 150);
+    assert.equal(obj.width, 155);
+  });
+
+  it("resize.start sets activeCorner; resize.end clears it", () => {
+    const { scene, handInput } = setup();
+    const obj = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 100, y: 100 },
+      width: 100,
+      height: 100,
+    });
+    handInput.play([
+      { type: "pinch.start", handId: "Left", position: { x: 120, y: 120 } },
+      {
+        type: "resize.start",
+        ownerHandId: "Left",
+        helperHandId: "Right",
+        position: { x: 195, y: 195 },
+      },
+    ]);
+    assert.equal(obj.grabbed, true);
+    assert.equal(obj.activeCorner, "br");
+    handInput.emit({
+      type: "resize.end",
+      ownerHandId: "Left",
+      helperHandId: "Right",
+    });
+    assert.equal(obj.activeCorner, null);
+    assert.equal(obj.grabbed, true);
+  });
+
+  it("drag clamps widgets away from viewport edges", () => {
+    const scene = new Scene({
+      root: createMockRoot({ width: 400, height: 300 }),
+      createElement: createMockElement,
+    });
+    const handInput = new FakeHandInput();
+    new InteractionEngine({ handInput, scene });
+    const obj = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 50, y: 50 },
+      width: 80,
+      height: 60,
+    });
+    handInput.play([
+      { type: "pinch.start", handId: "Left", position: { x: 60, y: 60 } },
+      {
+        type: "hand.move",
+        handId: "Left",
+        position: { x: -100, y: -100 },
+        delta: { x: -160, y: -160 },
+      },
+    ]);
+    assert.equal(obj.position.x, 48);
+    assert.equal(obj.position.y, 48);
   });
 
   it("hand.rotate is ignored", () => {

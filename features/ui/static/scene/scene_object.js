@@ -42,6 +42,8 @@ export class SceneObject {
     this.hovered = false;
     /** @type {boolean} currently grabbed */
     this.grabbed = false;
+    /** @type {"tl"|"tr"|"bl"|"br"|null} active resize corner while grabbed */
+    this.activeCorner = null;
     this._createElement =
       createElement ||
       (typeof document !== "undefined"
@@ -51,6 +53,12 @@ export class SceneObject {
     this.element = null;
     /** @type {object | null} */
     this._root = null;
+    /** @type {object | null} */
+    this._chromeEl = null;
+    /** @type {object | null} */
+    this._chromeChip = null;
+    /** @type {Map<string, object> | null} */
+    this._chromeHandles = null;
   }
 
   /**
@@ -93,30 +101,78 @@ export class SceneObject {
     this.element.classList?.toggle?.("is-interactive", this.interactive);
     this.element.classList?.toggle?.("is-hovered", Boolean(this.hovered));
     this.element.classList?.toggle?.("is-grabbed", Boolean(this.grabbed));
+    this.element.classList?.toggle?.("is-resizing", Boolean(this.activeCorner));
     // Only paint a label when the box has no rich children (plain figures).
     const childCount = this.element.childElementCount;
     if (
       this.metadata.label != null &&
       "textContent" in this.element &&
-      !(typeof childCount === "number" && childCount > 0)
+      !(typeof childCount === "number" && childCount > 0) &&
+      !this._chromeEl
     ) {
       this.element.textContent = String(this.metadata.label);
+    }
+    this._syncChrome();
+  }
+
+  /**
+   * Grab affordance: corner handles + MOVE/RESIZE chip.
+   * No-op in headless mocks without appendChild.
+   */
+  _syncChrome() {
+    if (!this.element || !this._createElement) return;
+    if (typeof this.element.appendChild !== "function") return;
+
+    if (!this._chromeEl) {
+      const chrome = this._createElement("div");
+      chrome.className = "scene-chrome";
+      chrome.setAttribute?.("aria-hidden", "true");
+
+      const chip = this._createElement("div");
+      chip.className = "scene-chrome__chip";
+      chrome.appendChild?.(chip);
+
+      /** @type {Map<string, object>} */
+      const handles = new Map();
+      for (const corner of ["tl", "tr", "bl", "br"]) {
+        const handle = this._createElement("span");
+        handle.className = `scene-handle scene-handle--${corner}`;
+        if (handle.dataset) handle.dataset.corner = corner;
+        chrome.appendChild?.(handle);
+        handles.set(corner, handle);
+      }
+
+      this.element.appendChild(chrome);
+      this._chromeEl = chrome;
+      this._chromeChip = chip;
+      this._chromeHandles = handles;
+    }
+
+    const show = Boolean(this.grabbed);
+    this._chromeEl.classList?.toggle?.("is-visible", show);
+    this._chromeEl.classList?.toggle?.("is-resizing", Boolean(this.activeCorner));
+    if (this._chromeChip) {
+      this._chromeChip.textContent = this.activeCorner ? "RESIZE" : "MOVE";
+    }
+    if (this._chromeHandles) {
+      for (const [corner, handle] of this._chromeHandles) {
+        handle.classList?.toggle?.("is-active", this.activeCorner === corner);
+      }
     }
   }
 
   /**
    * Uniform scale about the figure center. Keeps hit-test bounds in sync.
    * @param {number} factor
-   * @param {{ min?: number, max?: number }} [limits]
+   * @param {{ min?: number, max?: number, minWidth?: number, minHeight?: number, maxWidth?: number, maxHeight?: number }} [limits]
    */
   scaleBy(factor, limits = {}) {
     if (!(factor > 0) || !Number.isFinite(factor)) return;
-    const min = limits.min ?? 48;
-    const max = limits.max ?? 900;
+    const { minW, minH, maxW, maxH } = sizeLimits(limits);
     const cx = this.position.x + this.width / 2;
     const cy = this.position.y + this.height / 2;
-    const nextW = clamp(this.width * factor, min, max);
-    const nextH = clamp(this.height * factor, min, max);
+    const nextW = clamp(this.width * factor, minW, maxW);
+    const nextH = clamp(this.height * factor, minH, maxH);
     this.width = nextW;
     this.height = nextH;
     this.position = {
@@ -129,14 +185,13 @@ export class SceneObject {
    * Corner-follow resize: move `corner` to `point`, keep the opposite corner fixed.
    * @param {"tl"|"tr"|"bl"|"br"} corner
    * @param {{ x: number, y: number }} point
-   * @param {{ min?: number, max?: number }} [limits]
+   * @param {{ min?: number, max?: number, minWidth?: number, minHeight?: number, maxWidth?: number, maxHeight?: number }} [limits]
    */
   resizeFromCorner(corner, point, limits = {}) {
     if (!point || typeof point.x !== "number" || typeof point.y !== "number") {
       return;
     }
-    const min = limits.min ?? 48;
-    const max = limits.max ?? 900;
+    const { minW, minH, maxW, maxH } = sizeLimits(limits);
     const b = this.getBounds();
     let left = b.x;
     let top = b.y;
@@ -164,21 +219,21 @@ export class SceneObject {
         return;
     }
 
-    if (right - left < min) {
-      if (corner === "tl" || corner === "bl") left = right - min;
-      else right = left + min;
+    if (right - left < minW) {
+      if (corner === "tl" || corner === "bl") left = right - minW;
+      else right = left + minW;
     }
-    if (bottom - top < min) {
-      if (corner === "tl" || corner === "tr") top = bottom - min;
-      else bottom = top + min;
+    if (bottom - top < minH) {
+      if (corner === "tl" || corner === "tr") top = bottom - minH;
+      else bottom = top + minH;
     }
-    if (right - left > max) {
-      if (corner === "tl" || corner === "bl") left = right - max;
-      else right = left + max;
+    if (right - left > maxW) {
+      if (corner === "tl" || corner === "bl") left = right - maxW;
+      else right = left + maxW;
     }
-    if (bottom - top > max) {
-      if (corner === "tl" || corner === "tr") top = bottom - max;
-      else bottom = top + max;
+    if (bottom - top > maxH) {
+      if (corner === "tl" || corner === "tr") top = bottom - maxH;
+      else bottom = top + maxH;
     }
 
     this.position = { x: left, y: top };
@@ -187,27 +242,43 @@ export class SceneObject {
   }
 
   /**
+   * Scene-space point for a corner id.
+   * @param {"tl"|"tr"|"bl"|"br"} corner
+   * @returns {{ x: number, y: number }}
+   */
+  cornerPoint(corner) {
+    const b = this.getBounds();
+    switch (corner) {
+      case "tl":
+        return { x: b.x, y: b.y };
+      case "tr":
+        return { x: b.x + b.width, y: b.y };
+      case "bl":
+        return { x: b.x, y: b.y + b.height };
+      case "br":
+      default:
+        return { x: b.x + b.width, y: b.y + b.height };
+    }
+  }
+
+  /**
    * Nearest corner id to a point (for helper latch).
    * @param {{ x: number, y: number }} point
    * @returns {"tl"|"tr"|"bl"|"br"}
    */
   nearestCorner(point) {
-    const b = this.getBounds();
-    const corners = {
-      tl: { x: b.x, y: b.y },
-      tr: { x: b.x + b.width, y: b.y },
-      bl: { x: b.x, y: b.y + b.height },
-      br: { x: b.x + b.width, y: b.y + b.height },
-    };
-    let best = "br";
+    /** @type {Array<"tl"|"tr"|"bl"|"br">} */
+    const ids = ["tl", "tr", "bl", "br"];
+    let best = /** @type {"tl"|"tr"|"bl"|"br"} */ ("br");
     let bestDist = Infinity;
-    for (const [id, c] of Object.entries(corners)) {
+    for (const id of ids) {
+      const c = this.cornerPoint(id);
       const dx = c.x - point.x;
       const dy = c.y - point.y;
       const d = dx * dx + dy * dy;
       if (d < bestDist) {
         bestDist = d;
-        best = /** @type {"tl"|"tr"|"bl"|"br"} */ (id);
+        best = id;
       }
     }
     return best;
@@ -262,4 +333,18 @@ export class SceneObject {
  */
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * @param {{ min?: number, max?: number, minWidth?: number, minHeight?: number, maxWidth?: number, maxHeight?: number }} limits
+ */
+function sizeLimits(limits = {}) {
+  const fallbackMin = limits.min ?? 48;
+  const fallbackMax = limits.max ?? 900;
+  return {
+    minW: limits.minWidth ?? fallbackMin,
+    minH: limits.minHeight ?? fallbackMin,
+    maxW: limits.maxWidth ?? fallbackMax,
+    maxH: limits.maxHeight ?? fallbackMax,
+  };
 }

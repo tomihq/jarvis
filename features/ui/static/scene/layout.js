@@ -126,17 +126,25 @@ export function saveSceneLayout(scene, storage = defaultStorage()) {
 }
 
 /**
- * Keep a restored point inside the scene root.
+ * Keep a box inside the scene root, optionally inset from the edges
+ * so widgets never sit flush in hard-to-reach corners.
+ *
  * @param {{ x: number, y: number }} position
  * @param {{ width: number, height: number }} size
  * @param {{ width: number, height: number }} root
+ * @param {{ margin?: number | { x?: number, y?: number } }} [opts]
  */
-export function clampPosition(position, size, root) {
-  const maxX = Math.max(0, (root.width || 0) - (size.width || 0));
-  const maxY = Math.max(0, (root.height || 0) - (size.height || 0));
+export function clampPosition(position, size, root, opts = {}) {
+  const raw = opts.margin ?? 0;
+  const mx = typeof raw === "number" ? raw : Number(raw.x) || 0;
+  const my = typeof raw === "number" ? raw : Number(raw.y) || 0;
+  const minX = Math.max(0, mx);
+  const minY = Math.max(0, my);
+  const maxX = Math.max(minX, (root.width || 0) - (size.width || 0) - mx);
+  const maxY = Math.max(minY, (root.height || 0) - (size.height || 0) - my);
   return {
-    x: Math.min(Math.max(0, position.x), maxX),
-    y: Math.min(Math.max(0, position.y), maxY),
+    x: Math.min(Math.max(minX, position.x), maxX),
+    y: Math.min(Math.max(minY, position.y), maxY),
   };
 }
 
