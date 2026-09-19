@@ -106,16 +106,16 @@ describe("SceneObject geometry", () => {
       type: "widget",
       id: "fig-1",
       position: { x: 0, y: 0 },
-      width: 100,
-      height: 80,
+      width: 300,
+      height: 200,
     });
     obj.scaleBy(2);
-    assert.equal(obj.width, 200);
-    assert.equal(obj.height, 160);
-    assert.deepEqual(obj.position, { x: -50, y: -40 });
+    assert.equal(obj.width, 600);
+    assert.equal(obj.height, 400);
+    assert.deepEqual(obj.position, { x: -150, y: -100 });
     obj.render();
-    assert.equal(obj.element.style.width, "200px");
-    assert.equal(obj.element.style.height, "160px");
+    assert.equal(obj.element.style.width, "600px");
+    assert.equal(obj.element.style.height, "400px");
   });
 
   it("resizeFromCorner moves br and keeps opposite fixed", () => {
@@ -127,14 +127,14 @@ describe("SceneObject geometry", () => {
       type: "widget",
       id: "fig-2",
       position: { x: 10, y: 20 },
-      width: 100,
-      height: 80,
+      width: 300,
+      height: 200,
     });
-    assert.equal(obj.nearestCorner({ x: 105, y: 95 }), "br");
-    obj.resizeFromCorner("br", { x: 160, y: 140 });
+    assert.equal(obj.nearestCorner({ x: 305, y: 215 }), "br");
+    obj.resizeFromCorner("br", { x: 360, y: 260 });
     assert.deepEqual(obj.position, { x: 10, y: 20 });
-    assert.equal(obj.width, 150);
-    assert.equal(obj.height, 120);
+    assert.equal(obj.width, 350);
+    assert.equal(obj.height, 240);
   });
 
   it("hosted widget applies scene width/height to DOM", () => {
@@ -215,6 +215,23 @@ describe("SceneObject geometry", () => {
     assert.equal(obj.width, 240);
     assert.equal(obj.height, 180);
     assert.deepEqual(obj.position, { x: 100, y: 100 });
+  });
+
+  it("widget cannot shrink below hand-ergonomics floor 240×160", () => {
+    const root = createMockRoot();
+    const scene = new Scene({ root, createElement: createMockElement });
+    const obj = scene.spawn({
+      type: "widget",
+      id: "widget-hand-floor",
+      position: { x: 100, y: 100 },
+      width: 300,
+      height: 220,
+    });
+    assert.equal(obj.minWidth, 240);
+    assert.equal(obj.minHeight, 160);
+    obj.resizeFromCorner("br", { x: 110, y: 110 });
+    assert.equal(obj.width, 240);
+    assert.equal(obj.height, 160);
   });
 });
 

@@ -56,7 +56,7 @@ function setup() {
 }
 
 describe("InteractionEngine", () => {
-  it("pinch.start hits → grab; second pinch does not steal", () => {
+  it("each hand can grab a different object at once", () => {
     const { scene, handInput, engine } = setup();
     scene.spawn({
       type: "cube",
@@ -76,15 +76,113 @@ describe("InteractionEngine", () => {
       handId: "Left",
       position: { x: 10, y: 10 },
     });
-    assert.equal(engine.grabState?.handId, "Left");
-    assert.equal(engine.grabState?.objectId, "a");
-
     handInput.emit({
       type: "pinch.start",
       handId: "Right",
       position: { x: 210, y: 210 },
     });
-    assert.equal(engine.grabState.objectId, "a");
+    assert.equal(engine.getGrab("Left")?.objectId, "a");
+    assert.equal(engine.getGrab("Right")?.objectId, "b");
+    assert.equal(engine.grabState, null); // two grabs → no sole grabState
+  });
+
+  it("second hand on same object helps resize; does not steal grab", () => {
+    const { scene, handInput, engine } = setup();
+    const obj = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 0, y: 0 },
+      width: 200,
+      height: 160,
+    });
+
+    handInput.emit({
+      type: "pinch.start",
+      handId: "Left",
+      position: { x: 40, y: 40 },
+    });
+    assert.equal(engine.getGrab("Left")?.objectId, "a");
+
+    handInput.emit({
+      type: "pinch.start",
+      handId: "Right",
+      position: { x: 190, y: 150 },
+    });
+    assert.equal(engine.getGrab("Right"), null);
+    assert.equal(engine.getGrab("Left")?.objectId, "a");
+    assert.ok(engine.resizeState);
+    assert.equal(engine.resizeState.ownerHandId, "Left");
+    assert.equal(engine.resizeState.helperHandId, "Right");
+    assert.equal(engine.resizeState.objectId, "a");
+    assert.equal(obj.activeCorner, "br");
+  });
+
+  it("two grabbed objects move independently", () => {
+    const { scene, handInput, engine } = setup();
+    const a = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 0, y: 0 },
+    });
+    const b = scene.spawn({
+      type: "cube",
+      id: "b",
+      interactive: true,
+      position: { x: 200, y: 200 },
+    });
+
+    handInput.play([
+      { type: "pinch.start", handId: "Left", position: { x: 10, y: 10 } },
+      { type: "pinch.start", handId: "Right", position: { x: 210, y: 210 } },
+      {
+        type: "hand.move",
+        handId: "Left",
+        position: { x: 40, y: 50 },
+        delta: { x: 30, y: 40 },
+      },
+      {
+        type: "hand.move",
+        handId: "Right",
+        position: { x: 250, y: 260 },
+        delta: { x: 40, y: 50 },
+      },
+    ]);
+
+    assert.deepEqual(a.position, { x: 30, y: 40 });
+    assert.deepEqual(b.position, { x: 240, y: 250 });
+    assert.equal(engine.getGrab("Left")?.objectId, "a");
+    assert.equal(engine.getGrab("Right")?.objectId, "b");
+  });
+
+  it("helper hand.move drives resize after pinch on owned object", () => {
+    const { scene, handInput, engine } = setup();
+    const obj = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 100, y: 100 },
+      width: 200,
+      height: 160,
+    });
+
+    handInput.play([
+      { type: "pinch.start", handId: "Left", position: { x: 120, y: 120 } },
+      { type: "pinch.start", handId: "Right", position: { x: 290, y: 250 } },
+      {
+        type: "hand.move",
+        handId: "Right",
+        position: { x: 320, y: 280 },
+        delta: { x: 30, y: 30 },
+      },
+    ]);
+
+    assert.ok(engine.resizeState);
+    assert.equal(engine.getGrab("Left")?.objectId, "a");
+    assert.equal(obj.width, 230);
+    assert.equal(obj.height, 190);
+    assert.deepEqual(obj.position, { x: 100, y: 100 });
   });
 
   it("pinch.start miss is a no-op", () => {
@@ -611,7 +709,51 @@ describe("InteractionEngine", () => {
       position: { x: 10, y: 10 },
       delta: { x: 0, y: 0 },
     });
-    assert.equal(engine.hoverObjectId, "a");
+    assert.deepEqual(engine.hoverObjectIds, ["a"]);
     assert.equal(obj.hovered, true);
+  });
+
+  it("each free hand can highlight a different object", () => {
+    const { scene, handInput, engine } = setup();
+    const a = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 0, y: 0 },
+    });
+    const b = scene.spawn({
+      type: "cube",
+      id: "b",
+      interactive: true,
+      position: { x: 200, y: 200 },
+    });
+
+    handInput.emit({
+      type: "hand.move",
+      handId: "Left",
+      position: { x: 10, y: 10 },
+      delta: { x: 0, y: 0 },
+    });
+    handInput.emit({
+      type: "hand.move",
+      handId: "Right",
+      position: { x: 210, y: 210 },
+      delta: { x: 0, y: 0 },
+    });
+
+    assert.equal(a.hovered, true);
+    assert.equal(b.hovered, true);
+    assert.deepEqual(engine.hoverObjectIds.sort(), ["a", "b"]);
+
+    // Right leaves — only a stays highlighted.
+    handInput.emit({
+      type: "hand.move",
+      handId: "Right",
+      position: { x: 500, y: 500 },
+      delta: { x: 0, y: 0 },
+    });
+    assert.equal(a.hovered, true);
+    assert.equal(b.hovered, false);
+    assert.deepEqual(engine.hoverObjectIds, ["a"]);
   });
 });

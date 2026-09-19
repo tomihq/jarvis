@@ -1,8 +1,11 @@
 import { SceneObject } from "../scene_object.js";
 
-/** Absolute floor so a broken measure never allows a postage-stamp panel. */
-const ABS_MIN_WIDTH = 160;
-const ABS_MIN_HEIGHT = 96;
+/**
+ * Hand-ergonomics floor: two mid-air pinches (grab + corner) need room
+ * so hands don't cross. Content floor may raise this further at adopt.
+ */
+const ABS_MIN_WIDTH = 240;
+const ABS_MIN_HEIGHT = 160;
 const ABS_MAX = 900;
 
 /**
@@ -14,8 +17,7 @@ const ABS_MAX = 900;
  *   Scene width/height → render() → DOM (clip content, no scroll).
  * There is no DOM → Scene height sync.
  *
- * minWidth / minHeight are the content-sized floor (measured at adopt):
- * the user cannot shrink past what the panel needs to show its chrome.
+ * minWidth / minHeight = max(hand floor 240×160, content size at adopt).
  */
 export class WidgetObject extends SceneObject {
   /**
@@ -43,7 +45,7 @@ export class WidgetObject extends SceneObject {
       descriptor.width ??
       readSize(host, "offsetWidth") ??
       readSize(host, "clientWidth") ??
-      220;
+      240;
     const naturalH =
       descriptor.height ??
       readSize(host, "offsetHeight") ??
@@ -158,14 +160,6 @@ export class WidgetObject extends SceneObject {
    * @param {{ min?: number, max?: number, minWidth?: number, minHeight?: number }} [limits]
    */
   resizeFromCorner(corner, point, limits = {}) {
-    if (!this._hostElement) {
-      super.resizeFromCorner(corner, point, {
-        min: 48,
-        max: ABS_MAX,
-        ...limits,
-      });
-      return;
-    }
     super.resizeFromCorner(corner, point, {
       max: ABS_MAX,
       ...limits,
@@ -175,15 +169,11 @@ export class WidgetObject extends SceneObject {
   }
 
   /**
-   * Uniform scale about center — hosted panels use the same content floor.
+   * Uniform scale about center — same hand / content floor as resize.
    * @param {number} factor
    * @param {{ min?: number, max?: number, minWidth?: number, minHeight?: number }} [limits]
    */
   scaleBy(factor, limits = {}) {
-    if (!this._hostElement) {
-      super.scaleBy(factor, { min: 48, max: ABS_MAX, ...limits });
-      return;
-    }
     super.scaleBy(factor, {
       max: ABS_MAX,
       ...limits,
