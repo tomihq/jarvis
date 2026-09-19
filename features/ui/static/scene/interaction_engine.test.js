@@ -244,6 +244,71 @@ describe("InteractionEngine", () => {
     assert.equal(engine.resizeState, null);
   });
 
+  it("pinch.end(owner) calls onRelease", () => {
+    const { scene, handInput } = setup();
+    const obj = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 0, y: 0 },
+    });
+    let releases = 0;
+    obj.onRelease = () => {
+      releases += 1;
+    };
+    handInput.play([
+      { type: "pinch.start", handId: "Left", position: { x: 10, y: 10 } },
+      {
+        type: "hand.move",
+        handId: "Left",
+        position: { x: 40, y: 50 },
+        delta: { x: 30, y: 40 },
+      },
+      { type: "pinch.end", handId: "Left", position: { x: 40, y: 50 } },
+    ]);
+    assert.equal(releases, 1);
+    assert.deepEqual(obj.position, { x: 30, y: 40 });
+  });
+
+  it("resize.end calls onScale", () => {
+    const { scene, handInput } = setup();
+    const obj = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 100, y: 100 },
+      width: 100,
+      height: 100,
+    });
+    let scales = 0;
+    obj.onScale = () => {
+      scales += 1;
+    };
+    handInput.play([
+      { type: "pinch.start", handId: "Left", position: { x: 120, y: 120 } },
+      {
+        type: "resize.start",
+        ownerHandId: "Left",
+        helperHandId: "Right",
+        position: { x: 195, y: 195 },
+      },
+      {
+        type: "resize.move",
+        ownerHandId: "Left",
+        helperHandId: "Right",
+        position: { x: 250, y: 240 },
+        delta: { x: 55, y: 45 },
+      },
+      {
+        type: "resize.end",
+        ownerHandId: "Left",
+        helperHandId: "Right",
+      },
+    ]);
+    assert.equal(scales, 1);
+    assert.equal(obj.width, 150);
+  });
+
   it("hand.rotate is ignored", () => {
     const { scene, handInput, engine } = setup();
     const obj = scene.spawn({

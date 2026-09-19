@@ -83,7 +83,7 @@
   outline: 2px solid #ffb040;
 }
 
-/* Mapped palm position from hand_gesture */
+/* Mapped palm position from hand_gesture — one cursor per hand */
 .hand-pointer {
   position: absolute;
   left: 0;
@@ -102,6 +102,17 @@
   transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease;
 }
 
+.hand-pointer--left {
+  border-color: rgba(120, 220, 255, 0.95);
+  background: rgba(80, 200, 255, 0.4);
+}
+
+.hand-pointer--right {
+  border-color: rgba(180, 160, 255, 0.95);
+  background: rgba(150, 120, 255, 0.4);
+  box-shadow: 0 0 16px rgba(160, 130, 255, 0.55);
+}
+
 .hand-pointer.is-visible {
   opacity: 1;
 }
@@ -115,6 +126,14 @@
 .hand-pointer.is-grabbing {
   border-color: #ff6a2a;
   background: rgba(255, 90, 40, 0.55);
+  width: 28px;
+  height: 28px;
+}
+
+.hand-pointer.is-resizing {
+  border-color: #7dffb0;
+  background: rgba(80, 255, 160, 0.45);
+  box-shadow: 0 0 18px rgba(80, 255, 160, 0.55);
   width: 28px;
   height: 28px;
 }

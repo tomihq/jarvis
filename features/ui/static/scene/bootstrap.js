@@ -2,7 +2,7 @@ import { Scene } from "./scene.js";
 import { FakeHandInput } from "./fake_hand_input.js";
 import { InteractionEngine } from "./interaction_engine.js";
 import { HandGestureClient } from "../hand/hand_gesture_client.js";
-import { HandPointer } from "./hand_pointer.js";
+import { HandPointers } from "./hand_pointer.js";
 import {
   clampPosition,
   loadSavedLayout,
@@ -19,7 +19,7 @@ let scene = null;
 let handInput = null;
 let engine = null;
 let gestureClient = null;
-let handPointer = null;
+let handPointers = null;
 
 export function initScene(rootEl) {
   const root = rootEl || document.getElementById("scene-root");
@@ -36,14 +36,18 @@ export function initScene(rootEl) {
     engine.dispose();
     engine = null;
   }
+  if (handPointers) {
+    handPointers.destroy();
+    handPointers = null;
+  }
 
   scene = new Scene({ root });
   handInput = new FakeHandInput();
-  handPointer = new HandPointer(root);
+  handPointers = new HandPointers(root);
   engine = new InteractionEngine({
     handInput,
     scene,
-    pointer: handPointer,
+    pointers: handPointers,
   });
   gestureClient = new HandGestureClient({
     handInput,
@@ -68,7 +72,7 @@ export function initScene(rootEl) {
     handInput,
     engine,
     gestureClient,
-    handPointer,
+    handPointers,
     handleSceneEvent,
     adoptSceneWidgets: () => adoptSceneWidgets(scene, root),
   };

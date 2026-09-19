@@ -10,6 +10,7 @@ import { HAND_EVENT_TYPES } from "./hand_input.js";
  *   resize.move  → corner follows helper position
  *   resize.end / pinch.end(owner|helper) → end resize;
  *                  pinch.end(owner) also releases grab
+ *   onRelease / onScale (optional) fire when geometry settles
  *
  * No gesture detection here — only consume events.
  */
@@ -89,12 +90,20 @@ export class InteractionEngine {
 
   /** @param {import('./hand_input.js').PinchEvent} event */
   _pinchEnd(event) {
-    if (
+    const wasResizing =
       this.resizeState &&
       (event.handId === this.resizeState.ownerHandId ||
-        event.handId === this.resizeState.helperHandId)
-    ) {
+        event.handId === this.resizeState.helperHandId);
+    const resizedObj = wasResizing
+      ? this._scene.get(this.resizeState.objectId)
+      : null;
+
+    if (wasResizing) {
       this.resizeState = null;
+      // Helper pinch-end ends resize without releasing the owner grab.
+      if (resizedObj && (!this.grabState || this.grabState.handId !== event.handId)) {
+        this._notify(resizedObj, "onScale");
+      }
     }
 
     this._pointerAt(event.position);
@@ -107,6 +116,7 @@ export class InteractionEngine {
     if (obj) {
       obj.grabbed = false;
       obj.render();
+      this._notify(obj, "onRelease");
     }
   }
 
@@ -174,7 +184,25 @@ export class InteractionEngine {
     ) {
       return;
     }
+    const obj = this._scene.get(this.resizeState.objectId);
     this.resizeState = null;
+    if (obj) this._notify(obj, "onScale");
+  }
+
+  /**
+   * Optional layout hooks (e.g. localStorage persist from bootstrap).
+   * @param {import('./scene_object.js').SceneObject} obj
+   * @param {"onRelease" | "onScale"} hook
+   */
+  _notify(obj, hook) {
+    const fn = obj?.[hook];
+    if (typeof fn === "function") {
+      try {
+        fn(obj);
+      } catch (err) {
+        console.warn(`[scene] ${hook} failed:`, err?.message || err);
+      }
+    }
   }
 
   /** @param {{ x: number, y: number }} point */
