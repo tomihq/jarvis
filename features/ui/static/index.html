@@ -31,7 +31,7 @@
       </header>
 
       <aside class="hud-left">
-        <div class="panel atmo-panel" data-scene-widget="atmo" aria-hidden="true">
+        <div class="panel atmo-panel" data-scene-widget="atmo" data-scene-column="left" aria-hidden="true">
           <p class="panel-label">ATMO // LOCAL</p>
           <div class="atmo-core">
             <p id="atmo-temp" class="atmo-temp">--°</p>
@@ -56,7 +56,7 @@
           </div>
           <div class="atmo-scan" aria-hidden="true"></div>
         </div>
-        <div class="panel media-panel" data-scene-widget="spotify" data-status="idle">
+        <div class="panel media-panel" data-scene-widget="spotify" data-scene-column="left" data-status="idle">
           <p class="panel-label">MEDIA // SPOTIFY</p>
           <div class="media-core">
             <img id="media-art" class="media-art" alt="" hidden />
@@ -86,7 +86,7 @@
             </button>
           </div>
         </div>
-        <div class="panel bars-panel" aria-hidden="true">
+        <div class="panel bars-panel" data-scene-widget="bars" data-scene-column="left" aria-hidden="true">
           <p class="panel-label">SYS // LOAD</p>
           <div class="bars">
             <div class="bar" style="--w: 78%"><span></span></div>
@@ -97,14 +97,14 @@
             <div class="bar" style="--w: 48%"><span></span></div>
           </div>
         </div>
-        <div class="panel log-panel" aria-hidden="true">
+        <div class="panel log-panel" data-scene-widget="log" data-scene-column="left" aria-hidden="true">
           <p class="panel-label">COMMS // LOG</p>
           <pre id="sys-log" class="sys-log"></pre>
         </div>
       </aside>
 
       <aside class="hud-right" aria-hidden="true">
-        <div class="panel radar-panel">
+        <div class="panel radar-panel" data-scene-widget="radar" data-scene-column="right">
           <p class="panel-label">SCAN // FIELD</p>
           <div class="radar">
             <span class="radar-sweep"></span>
@@ -113,11 +113,11 @@
             <span class="radar-dot"></span>
           </div>
         </div>
-        <div class="panel wave-panel">
+        <div class="panel wave-panel" data-scene-widget="wave" data-scene-column="right">
           <p class="panel-label">AUDIO // OUT</p>
           <canvas id="wave" class="wave" width="280" height="64"></canvas>
         </div>
-        <div class="panel meta-panel">
+        <div class="panel meta-panel" data-scene-widget="link" data-scene-column="right">
           <p class="panel-label">LINK // STATUS</p>
           <p id="link-status" class="meta-line">WS · CONNECTING</p>
           <p id="session-status" class="meta-line">SESSION · STANDBY</p>

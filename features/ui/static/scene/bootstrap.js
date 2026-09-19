@@ -3,6 +3,12 @@ import { FakeHandInput } from "./fake_hand_input.js";
 import { InteractionEngine } from "./interaction_engine.js";
 import { HandGestureClient } from "../hand/hand_gesture_client.js";
 import { HandPointer } from "./hand_pointer.js";
+import {
+  clampPosition,
+  loadSavedLayout,
+  planColumnLayout,
+  saveSceneLayout,
+} from "./layout.js";
 
 /**
  * Wire Scene + InteractionEngine + FakeHandInput + HandGestureClient for the HUD.
@@ -159,9 +165,11 @@ export function handleSceneEvent(msg) {
 }
 
 /**
- * Promote HUD panels marked `[data-scene-widget]` into Scene figures so the
- * InteractionEngine can grab / move / scale them. Panels keep their own CSS;
- * only geometry (position + width) is driven by the figure model.
+ * Promote HUD panels marked `[data-scene-widget]` into Scene figures.
+ *
+ * 1. Measure all panels while still in document flow (avoids cascade overlap).
+ * 2. Place with a deterministic left/right column plan (never stacked on load).
+ * 3. Prefer last free-drag positions from localStorage when present.
  *
  * @param {import('./scene.js').Scene} scene
  * @param {object} root
@@ -172,41 +180,90 @@ export function adoptSceneWidgets(scene, root) {
     return [];
   }
 
-  const adopted = [];
-  const nodes = document.querySelectorAll("[data-scene-widget]");
+  const nodes = [...document.querySelectorAll("[data-scene-widget]")];
+  if (!nodes.length) return [];
+
+  const rootW =
+    root.clientWidth ||
+    root.offsetWidth ||
+    (typeof window !== "undefined" ? window.innerWidth : 800);
+  const rootH =
+    root.clientHeight ||
+    root.offsetHeight ||
+    (typeof window !== "undefined" ? window.innerHeight : 600);
+
+  // Phase 1 — measure everything before any reparent.
+  const measured = [];
   for (const el of nodes) {
     const kind =
       String(el.getAttribute("data-scene-widget") || "widget").trim() || "widget";
     const id = el.id || `widget-${kind}`;
     if (scene.get(id)) continue;
+    const columnAttr = String(el.getAttribute("data-scene-column") || "").toLowerCase();
+    const column = columnAttr === "right" ? "right" : "left";
+    const width = Math.max(
+      1,
+      el.offsetWidth ||
+        (typeof el.getBoundingClientRect === "function"
+          ? el.getBoundingClientRect().width
+          : 0) ||
+        280
+    );
+    const height = Math.max(
+      1,
+      el.offsetHeight ||
+        (typeof el.getBoundingClientRect === "function"
+          ? el.getBoundingClientRect().height
+          : 0) ||
+        120
+    );
+    measured.push({ el, id, kind, column, width, height });
+  }
 
-    const rootRect =
-      typeof root.getBoundingClientRect === "function"
-        ? root.getBoundingClientRect()
-        : { left: 0, top: 0 };
-    const rect =
-      typeof el.getBoundingClientRect === "function"
-        ? el.getBoundingClientRect()
-        : { left: 0, top: 0, width: 220, height: 160 };
+  const planned = planColumnLayout(
+    measured.map(({ id, column, width, height }) => ({
+      id,
+      column,
+      width,
+      height,
+    })),
+    { rootWidth: rootW, rootHeight: rootH }
+  );
+  const saved = loadSavedLayout();
 
-    const width = Math.max(1, rect.width || el.offsetWidth || 220);
-    const height = Math.max(1, rect.height || el.offsetHeight || 160);
-    const position = {
-      x: Math.max(0, (rect.left || 0) - (rootRect.left || 0)),
-      y: Math.max(0, (rect.top || 0) - (rootRect.top || 0)),
+  const adopted = [];
+  for (const item of measured) {
+    const slot = planned.get(item.id) || {
+      x: 24,
+      y: 96,
+      width: item.width,
+      height: item.height,
     };
+    const fromSave = saved[item.id];
+    const width = fromSave?.width > 0 ? fromSave.width : item.width;
+    const height = fromSave?.height > 0 ? fromSave.height : item.height;
+    const rawPos = fromSave
+      ? { x: fromSave.x, y: fromSave.y }
+      : { x: slot.x, y: slot.y };
+    const position = clampPosition(rawPos, { width, height }, {
+      width: rootW,
+      height: rootH,
+    });
 
     try {
       const obj = scene.spawn({
         type: "widget",
-        id,
+        id: item.id,
         interactive: true,
         position,
         width,
         height,
-        metadata: { kind },
-        hostElement: el,
+        metadata: { kind: item.kind, column: item.column },
+        hostElement: item.el,
       });
+      const persist = () => saveSceneLayout(scene);
+      obj.onRelease = persist;
+      obj.onScale = persist;
       adopted.push(obj);
     } catch (err) {
       console.warn("[scene] adopt widget failed:", err?.message || err);
