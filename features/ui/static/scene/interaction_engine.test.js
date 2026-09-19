@@ -97,6 +97,61 @@ describe("InteractionEngine grab", () => {
     assert.equal(engine.grabState, null);
   });
 
+  it("grabs using last palm when pinch tip is slightly off the cube", () => {
+    const { scene, handInput, engine } = setup();
+    const cube = scene.spawn({
+      type: "cube",
+      id: "cube-1",
+      interactive: true,
+      position: { x: 0, y: 0 },
+    });
+
+    handInput.play([
+      {
+        type: "hand.move",
+        handId: "right",
+        position: { x: 40, y: 40 },
+        delta: { x: 0, y: 0 },
+      },
+      {
+        // Pinch mid-point outside the 96×96 cube; palm was inside.
+        type: "pinch.start",
+        handId: "right",
+        position: { x: 120, y: 40 },
+      },
+    ]);
+
+    assert.equal(engine.grabState?.objectId, "cube-1");
+    assert.equal(cube.grabbed, true);
+  });
+
+  it("grabs when fist closes first then palm enters the cube", () => {
+    const { scene, handInput, engine } = setup();
+    const cube = scene.spawn({
+      type: "cube",
+      id: "cube-1",
+      interactive: true,
+      position: { x: 0, y: 0 },
+    });
+
+    handInput.play([
+      {
+        type: "pinch.start",
+        handId: "right",
+        position: { x: 500, y: 500 },
+      },
+      {
+        type: "hand.move",
+        handId: "right",
+        position: { x: 30, y: 30 },
+        delta: { x: -470, y: -470 },
+      },
+    ]);
+
+    assert.equal(engine.grabState?.objectId, "cube-1");
+    assert.equal(cube.grabbed, true);
+  });
+
   it("pinch.end releases grab", () => {
     const { scene, handInput, engine } = setup();
     const cube = scene.spawn({

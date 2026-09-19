@@ -3,7 +3,11 @@ import { HAND_EVENT_TYPES } from "./hand_input.js";
 /**
  * Transforms HandEvent → SceneObject mutations (grab / move / release).
  * Move only while pinching (hand_gesture pinch = closed hand).
- * Hit-test uses the object bounds (no padding) so the cursor must be on the cube.
+ *
+ * Pinch position (thumb–index) can differ from palm (hand.move / hover).
+ * We remember pinching state + last palm so grab still works when:
+ * - fist closes slightly off the cube while palm is on it, or
+ * - fist closes first, then palm enters the cube.
  */
 export class InteractionEngine {
   /**
@@ -26,6 +30,10 @@ export class InteractionEngine {
     this.grabState = null;
     /** @type {string | null} */
     this.hoverObjectId = null;
+    /** @type {Set<string>} */
+    this._pinching = new Set();
+    /** @type {Map<string, { x: number, y: number }>} */
+    this._lastPalm = new Map();
     this._unsubscribe = handInput.onEvent((event) => this._onHandEvent(event));
   }
 
@@ -37,6 +45,8 @@ export class InteractionEngine {
     }
     this._clearHover();
     this.grabState = null;
+    this._pinching.clear();
+    this._lastPalm.clear();
     this._pointer?.hide?.();
   }
 
@@ -65,35 +75,33 @@ export class InteractionEngine {
    * @param {import('./hand_input.js').PinchEvent} event
    */
   _onPinchStart(event) {
-    this._updateHover(event.position);
-    this._syncPointer(event.position);
+    this._pinching.add(event.handId);
+    const palm = this._lastPalm.get(event.handId);
+    // Prefer palm (matches orange hover cursor); fall back to pinch tip.
+    const hoverPoint = palm || event.position;
+    this._updateHover(hoverPoint);
+    this._syncPointer(hoverPoint);
+
     if (this.grabState) {
       return;
     }
-    const hit = this._hitTest(event.position);
+
+    const hit =
+      this._hitTest(hoverPoint) ||
+      (palm ? this._hitTest(event.position) : null) ||
+      this._hitTest(event.position);
     if (!hit) {
       return;
     }
-    this.grabState = {
-      handId: event.handId,
-      objectId: hit.id,
-      offset: {
-        x: event.position.x - hit.position.x,
-        y: event.position.y - hit.position.y,
-      },
-    };
-    hit.grabbed = true;
-    if (typeof hit.onGrab === "function") {
-      hit.onGrab({ handId: event.handId, position: event.position });
-    }
-    hit.render();
-    this._syncPointer(event.position);
+
+    this._beginGrab(event.handId, hit, hoverPoint);
   }
 
   /**
    * @param {import('./hand_input.js').PinchEvent} event
    */
   _onPinchEnd(event) {
+    this._pinching.delete(event.handId);
     if (!this.grabState || this.grabState.handId !== event.handId) {
       this._updateHover(event.position);
       this._syncPointer(event.position);
@@ -116,6 +124,11 @@ export class InteractionEngine {
    * @param {import('./hand_input.js').HandMoveEvent} event
    */
   _onMove(event) {
+    this._lastPalm.set(event.handId, {
+      x: event.position.x,
+      y: event.position.y,
+    });
+
     if (this.grabState && this.grabState.handId === event.handId) {
       this._followGrabbed(event);
       this._updateHover(event.position);
@@ -124,7 +137,40 @@ export class InteractionEngine {
     }
 
     this._updateHover(event.position);
+
+    // Fist already closed, palm entered the cube afterward.
+    if (this._pinching.has(event.handId) && !this.grabState) {
+      const hit = this._hitTest(event.position);
+      if (hit) {
+        this._beginGrab(event.handId, hit, event.position);
+        this._syncPointer(event.position);
+        return;
+      }
+    }
+
     this._syncPointer(event.position);
+  }
+
+  /**
+   * @param {string} handId
+   * @param {import('./scene_object.js').SceneObject} hit
+   * @param {{ x: number, y: number }} position
+   */
+  _beginGrab(handId, hit, position) {
+    this.grabState = {
+      handId,
+      objectId: hit.id,
+      offset: {
+        x: position.x - hit.position.x,
+        y: position.y - hit.position.y,
+      },
+    };
+    hit.grabbed = true;
+    if (typeof hit.onGrab === "function") {
+      hit.onGrab({ handId, position });
+    }
+    hit.render();
+    this._syncPointer(position);
   }
 
   /**
