@@ -69,6 +69,27 @@ describe("handleSceneEvent", () => {
     assert.deepEqual(obj.position, { x: 12, y: 34 });
   });
 
+  it("spawn widget creates a mutable geometric figure", () => {
+    const obj = handleSceneEvent({
+      type: "scene",
+      action: "spawn",
+      objectType: "widget",
+      id: "ws-widget-1",
+      interactive: true,
+      position: { x: 40, y: 50 },
+      width: 200,
+      height: 120,
+      metadata: { kind: "spotify" },
+    });
+    assert.ok(obj);
+    assert.equal(obj.type, "widget");
+    assert.equal(obj.metadata.kind, "spotify");
+    assert.equal(obj.width, 200);
+    assert.equal(obj.height, 120);
+    assert.equal(typeof obj.scaleBy, "function");
+    assert.equal(typeof obj.containsPoint, "function");
+  });
+
   it("remove drops the object", () => {
     handleSceneEvent({
       type: "scene",
@@ -114,13 +135,14 @@ describe("handleSceneEvent", () => {
     const obj = handleSceneEvent({
       type: "scene",
       action: "spawn",
-      objectType: "rectangle",
+      objectType: "cube",
       id: "centered-1",
+      width: 140,
+      height: 140,
     });
     assert.ok(obj);
-    // 140×140 default → (1000-140)/2 , (800-140)/2
+    // 140×140 → (1000-140)/2 , (800-140)/2
     assert.deepEqual(obj.position, { x: 430, y: 330 });
-    assert.equal(obj.metadata.label, "rectangle");
     api.gestureClient.disconnect();
   });
 });

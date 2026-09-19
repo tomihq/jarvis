@@ -1,8 +1,8 @@
 import { SceneObject } from "../scene_object.js";
 
 /**
- * First interactive object: a rectangle labeled "cube".
- * Not a 3D cube — a DOM rectangle that can grow into richer types later.
+ * Test / infrastructure stand-in for a hand-interactive DOM rect.
+ * Not exposed to Jarvis tools — product widgets register their own types.
  */
 export class CubeObject extends SceneObject {
   /**

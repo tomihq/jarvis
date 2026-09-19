@@ -562,16 +562,16 @@ TOOL_METADATA = {
         "example": "I don't understand this — what am I looking at?",
     },
     "scene_spawn": {
-        "summary": "Spawn a rectangle on the HUD (centered if no x/y).",
-        "example": "Spawn rectangle.",
+        "summary": "Spawn an interactive HUD object (hand-grabbable).",
+        "example": "Put the weather card on the HUD.",
     },
     "scene_remove": {
         "summary": "Remove a HUD scene object by id.",
-        "example": "Remove that cube.",
+        "example": "Remove that HUD object.",
     },
     "scene_update": {
         "summary": "Update HUD scene object metadata (label / interactive).",
-        "example": "Make the cube non-interactive.",
+        "example": "Make that HUD object non-interactive.",
     },
 }
 

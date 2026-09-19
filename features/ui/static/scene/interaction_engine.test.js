@@ -379,13 +379,15 @@ describe("InteractionEngine move", () => {
     assert.deepEqual(cube.position, { x: 20, y: 30 });
   });
 
-  it("ignores hand.rotate in MVP", () => {
+  it("hand.rotate while grabbed scales the figure about its center", () => {
     const { scene, handInput, engine } = setup();
-    scene.spawn({
+    const cube = scene.spawn({
       type: "cube",
       id: "cube-1",
       interactive: true,
       position: { x: 0, y: 0 },
+      width: 100,
+      height: 100,
     });
 
     handInput.play([
@@ -395,13 +397,45 @@ describe("InteractionEngine move", () => {
         position: { x: 10, y: 10 },
       },
       {
+        type: "hand.move",
+        handId: "right",
+        position: { x: 10, y: 10 },
+        delta: { x: 0, y: 0 },
+      },
+      {
         type: "hand.rotate",
         handId: "right",
-        deltaRotation: 0.5,
+        deltaRotation: Math.log(1.2) / 0.35,
       },
     ]);
 
     assert.equal(engine.grabState.objectId, "cube-1");
+    assert.ok(Math.abs(cube.width - 120) < 0.01);
+    assert.ok(Math.abs(cube.height - 120) < 0.01);
+    // Center stayed near (50, 50) → top-left ≈ ( -10, -10 ) after grow
+    assert.ok(Math.abs(cube.position.x - -10) < 0.01);
+    assert.ok(Math.abs(cube.position.y - -10) < 0.01);
+  });
+
+  it("hand.rotate without grab is a no-op", () => {
+    const { scene, handInput } = setup();
+    const cube = scene.spawn({
+      type: "cube",
+      id: "cube-1",
+      interactive: true,
+      position: { x: 0, y: 0 },
+      width: 100,
+      height: 100,
+    });
+
+    handInput.emit({
+      type: "hand.rotate",
+      handId: "right",
+      deltaRotation: 0.5,
+    });
+
+    assert.equal(cube.width, 100);
+    assert.equal(cube.height, 100);
   });
 });
 

@@ -1,9 +1,9 @@
 import { createObject } from "./object_factory.js";
 
 /**
- * HUD scene: source of truth for visual objects.
+ * HUD scene: source of truth for visual figures.
  * Jarvis: spawn / remove / update metadata.
- * Hand interaction mutates position via InteractionEngine (later steps).
+ * Hand interaction mutates geometry (position / size) via InteractionEngine.
  */
 export class Scene {
   /**

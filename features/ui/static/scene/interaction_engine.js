@@ -1,13 +1,17 @@
 import { HAND_EVENT_TYPES } from "./hand_input.js";
 
 /**
- * Transforms HandEvent → SceneObject mutations (grab / move / release).
+ * Transforms HandEvent → SceneObject geometry mutations
+ * (grab / move / scale / release). Content type is irrelevant — every
+ * interactive figure is the same mutable box.
+ *
  * Move only while pinching (hand_gesture pinch = closed hand).
+ * Scale via hand.rotate while grabbed.
  *
  * Pinch position (thumb–index) can differ from palm (hand.move / hover).
  * We remember pinching state + last palm so grab still works when:
- * - fist closes slightly off the cube while palm is on it, or
- * - fist closes first, then palm enters the cube.
+ * - fist closes slightly off the figure while palm is on it, or
+ * - fist closes first, then palm enters the figure.
  */
 export class InteractionEngine {
   /**
@@ -65,10 +69,43 @@ export class InteractionEngine {
         this._onMove(event);
         break;
       case HAND_EVENT_TYPES.ROTATE:
+        this._onRotate(event);
         break;
       default:
         break;
     }
+  }
+
+  /**
+   * Scale the grabbed figure about its center (hand.rotate → scaleBy).
+   * @param {import('./hand_input.js').HandRotateEvent} event
+   */
+  _onRotate(event) {
+    if (!this.grabState || this.grabState.handId !== event.handId) {
+      return;
+    }
+    const obj = this._scene.get(this.grabState.objectId);
+    if (!obj || typeof obj.scaleBy !== "function") {
+      return;
+    }
+    const delta = event.deltaRotation;
+    if (typeof delta !== "number" || !Number.isFinite(delta) || delta === 0) {
+      return;
+    }
+    // Small angular deltas → gentle size change; exp keeps factor > 0.
+    const factor = Math.exp(delta * 0.35);
+    obj.scaleBy(factor);
+    const palm = this._lastPalm.get(event.handId);
+    if (palm) {
+      this.grabState.offset = {
+        x: palm.x - obj.position.x,
+        y: palm.y - obj.position.y,
+      };
+    }
+    if (typeof obj.onScale === "function") {
+      obj.onScale({ handId: event.handId, factor, deltaRotation: delta });
+    }
+    obj.render();
   }
 
   /**

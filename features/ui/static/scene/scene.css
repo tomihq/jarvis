@@ -28,6 +28,42 @@
   box-shadow: 0 0 18px rgba(79, 210, 255, 0.25);
 }
 
+/* Spawned (non-hosted) widgets: plain geometric box. */
+.scene-object--widget {
+  background: linear-gradient(145deg, rgba(61, 139, 253, 0.55), rgba(26, 108, 255, 0.35));
+  border: 1px solid rgba(158, 193, 255, 0.7);
+  box-shadow: 0 0 18px rgba(79, 210, 255, 0.2);
+  overflow: hidden;
+}
+
+/*
+ * Hosted HUD panels (spotify, atmo, …): keep panel chrome.
+ * Only outline feedback — never change display/flex of the panel.
+ */
+.scene-figure {
+  pointer-events: auto;
+  will-change: transform;
+  user-select: none;
+}
+
+.scene-figure.is-interactive {
+  outline: 1px solid rgba(154, 238, 255, 0.25);
+}
+
+.scene-figure.is-hovered {
+  outline: 2px solid rgba(255, 180, 80, 0.85);
+  box-shadow:
+    inset 0 0 24px rgba(79, 210, 255, 0.05),
+    0 0 22px rgba(255, 140, 40, 0.4);
+}
+
+.scene-figure.is-grabbed {
+  outline: 2px solid #ffb040;
+  box-shadow:
+    inset 0 0 24px rgba(79, 210, 255, 0.05),
+    0 0 28px rgba(255, 100, 30, 0.55);
+}
+
 .scene-object.is-interactive {
   outline: 1px solid rgba(154, 238, 255, 0.35);
 }

@@ -1,6 +1,9 @@
 """HUD scene tools: spawn / remove / update metadata only.
 
 Hand grab/move/release stays in the frontend InteractionEngine.
+
+Register new interactive HUD object types in KNOWN_OBJECT_TYPES as they ship.
+Generic shapes (cube / rectangle) are not spawnable.
 """
 
 from __future__ import annotations
@@ -10,13 +13,10 @@ from typing import Any
 
 from features.ui.events import bus
 
-KNOWN_OBJECT_TYPES = frozenset({"cube", "rectangle"})
-# Wire aliases → HUD object type (DOM rectangle).
-_OBJECT_TYPE_ALIASES = {
-    "cube": "cube",
-    "rectangle": "cube",
-    "rect": "cube",
-}
+# Product types Jarvis may spawn. Add entries as HUD widgets ship.
+KNOWN_OBJECT_TYPES: frozenset[str] = frozenset({"widget"})
+
+_BLOCKED_GENERIC = frozenset({"cube", "rectangle", "rect"})
 
 
 def scene_spawn(
@@ -27,25 +27,31 @@ def scene_spawn(
     object_id: str | None = None,
 ) -> dict[str, Any]:
     """
-    Spawn a visual object on the Jarvis HUD scene.
+    Spawn an interactive object on the Jarvis HUD scene.
 
-    Use when the user asks to show/create a cube, rectangle, or scene object.
     Omit x/y to spawn centered on the HUD. Do not use this to move or rotate
     objects — hand interaction owns that.
 
     Args:
-        object_type: Object kind to create. Supported: "cube", "rectangle".
+        object_type: Registered HUD object kind (see KNOWN_OBJECT_TYPES).
         interactive: Whether hand gestures can grab/move it (default True).
         x: Optional initial X position in scene pixels (omit with y for center).
         y: Optional initial Y position in scene pixels (omit with x for center).
         object_id: Optional stable id; generated if omitted.
     """
-    raw = (object_type or "").strip().lower()
-    kind = _OBJECT_TYPE_ALIASES.get(raw)
-    if kind is None:
+    kind = (object_type or "").strip().lower()
+    if not kind:
+        return {"ok": False, "error": "object_type is required"}
+    if kind in _BLOCKED_GENERIC:
         return {
             "ok": False,
-            "error": f"Unknown object_type '{object_type}'. Supported: {sorted(KNOWN_OBJECT_TYPES)}",
+            "error": "Generic shapes (cube/rectangle) are not available",
+        }
+    if kind not in KNOWN_OBJECT_TYPES:
+        supported = sorted(KNOWN_OBJECT_TYPES) or ["(none registered yet)"]
+        return {
+            "ok": False,
+            "error": f"Unknown object_type '{object_type}'. Supported: {supported}",
         }
 
     oid = object_id or f"{kind}-{uuid.uuid4().hex[:8]}"

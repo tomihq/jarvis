@@ -55,6 +55,8 @@ export function initScene(rootEl) {
   });
   gestureClient.connect();
 
+  scheduleAdoptWidgets(scene, root);
+
   const api = {
     scene,
     handInput,
@@ -62,6 +64,7 @@ export function initScene(rootEl) {
     gestureClient,
     handPointer,
     handleSceneEvent,
+    adoptSceneWidgets: () => adoptSceneWidgets(scene, root),
   };
   if (typeof window !== "undefined") {
     window.jarvisScene = api;
@@ -99,25 +102,25 @@ export function handleSceneEvent(msg) {
       console.warn("[scene] spawn requires objectType");
       return null;
     }
-    const width = 140;
-    const height = 140;
+    const width =
+      typeof msg.width === "number" ? msg.width : undefined;
+    const height =
+      typeof msg.height === "number" ? msg.height : undefined;
     let position = msg.position;
     if (!position || typeof position.x !== "number" || typeof position.y !== "number") {
-      position = centerInRoot(scene._root, width, height);
+      // Fallback size for centering before the object ctor applies defaults.
+      const cw = width ?? 140;
+      const ch = height ?? 140;
+      position = centerInRoot(scene._root, cw, ch);
     }
-    const rawType = String(objectType).toLowerCase();
-    const isRectAlias = rawType === "rectangle" || rawType === "rect";
     const descriptor = {
-      type: isRectAlias ? "cube" : objectType,
+      type: objectType,
       id: msg.id,
       interactive: msg.interactive !== false,
       position,
-      metadata: {
-        ...(isRectAlias ? { label: "rectangle" } : {}),
-        ...(msg.metadata || {}),
-      },
-      width,
-      height,
+      metadata: msg.metadata || {},
+      ...(width != null ? { width } : {}),
+      ...(height != null ? { height } : {}),
     };
     try {
       return scene.spawn(descriptor);
@@ -153,6 +156,73 @@ export function handleSceneEvent(msg) {
 
   console.warn("[scene] unknown action:", action);
   return null;
+}
+
+/**
+ * Promote HUD panels marked `[data-scene-widget]` into Scene figures so the
+ * InteractionEngine can grab / move / scale them. Panels keep their own CSS;
+ * only geometry (position + width) is driven by the figure model.
+ *
+ * @param {import('./scene.js').Scene} scene
+ * @param {object} root
+ */
+export function adoptSceneWidgets(scene, root) {
+  if (!scene || !root) return [];
+  if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") {
+    return [];
+  }
+
+  const adopted = [];
+  const nodes = document.querySelectorAll("[data-scene-widget]");
+  for (const el of nodes) {
+    const kind =
+      String(el.getAttribute("data-scene-widget") || "widget").trim() || "widget";
+    const id = el.id || `widget-${kind}`;
+    if (scene.get(id)) continue;
+
+    const rootRect =
+      typeof root.getBoundingClientRect === "function"
+        ? root.getBoundingClientRect()
+        : { left: 0, top: 0 };
+    const rect =
+      typeof el.getBoundingClientRect === "function"
+        ? el.getBoundingClientRect()
+        : { left: 0, top: 0, width: 220, height: 160 };
+
+    const width = Math.max(1, rect.width || el.offsetWidth || 220);
+    const height = Math.max(1, rect.height || el.offsetHeight || 160);
+    const position = {
+      x: Math.max(0, (rect.left || 0) - (rootRect.left || 0)),
+      y: Math.max(0, (rect.top || 0) - (rootRect.top || 0)),
+    };
+
+    try {
+      const obj = scene.spawn({
+        type: "widget",
+        id,
+        interactive: true,
+        position,
+        width,
+        height,
+        metadata: { kind },
+        hostElement: el,
+      });
+      adopted.push(obj);
+    } catch (err) {
+      console.warn("[scene] adopt widget failed:", err?.message || err);
+    }
+  }
+  return adopted;
+}
+
+/** Wait for layout before measuring panel boxes. */
+function scheduleAdoptWidgets(scene, root) {
+  const run = () => adoptSceneWidgets(scene, root);
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => requestAnimationFrame(run));
+  } else {
+    run();
+  }
 }
 
 /**

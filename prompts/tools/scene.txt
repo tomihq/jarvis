@@ -4,18 +4,16 @@ AVAILABLE SCENE TOOLS
 - scene_remove
 - scene_update
 
-Use these when the user asks to show, create, hide, or relabel a HUD
-scene object (for example a cube or rectangle).
+These put interactive objects on the Jarvis HUD. After spawn, hand gestures
+own grab / move / scale / release — do NOT move or rotate objects with tools.
 
-Supported object_type: "cube" or "rectangle" (both spawn the same
-interactive rectangle on the HUD).
+Do NOT spawn generic shapes (cube, rectangle, rect). Those are gone.
 
-When the user says "spawn rectangle", "show a rectangle", "spawn a cube",
-or similar: call scene_spawn with object_type "rectangle" (or "cube") and
-DO NOT pass x/y — the HUD places it in the center of the screen.
+Supported object_type: "widget" — a mutable geometric figure. Content kind
+(spotify, weather, …) is irrelevant to interaction; it is still one box.
 
-After spawning, do NOT move or rotate the object with tools — hand
-gesture interaction on the HUD owns grab/move/release.
+When spawning: omit x/y so the HUD centers it, unless the user asks for a
+specific position.
 
-Reply briefly after a successful spawn/remove/update (e.g. "Rectangle ready.").
+Reply briefly after a successful spawn/remove/update.
 If the tool returns ok: false, say so using the error field.

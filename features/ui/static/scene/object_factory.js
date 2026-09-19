@@ -1,7 +1,14 @@
 import { CubeObject } from "./objects/cube.js";
+import { WidgetObject } from "./objects/widget.js";
 
+/**
+ * Registry of HUD figure types.
+ * All product widgets share WidgetObject (one geometric figure).
+ * cube remains for InteractionEngine / Scene unit tests only.
+ */
 const REGISTRY = {
   cube: CubeObject,
+  widget: WidgetObject,
 };
 
 /**

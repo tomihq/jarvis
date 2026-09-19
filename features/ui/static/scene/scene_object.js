@@ -1,6 +1,9 @@
 /**
- * Base scene object: model state + render() → DOM.
- * Neither Jarvis nor HandInput mutate the DOM directly.
+ * Unique mutable geometric figure for the HUD scene.
+ *
+ * Content (spotify, weather, pepe, …) does not matter: InteractionEngine only
+ * mutates geometry (position / size). Neither Jarvis nor HandInput touch the DOM
+ * directly — they change this model and call render().
  */
 
 export class SceneObject {
@@ -67,8 +70,6 @@ export class SceneObject {
       }
       this.element.style = this.element.style || {};
       this.element.style.position = "absolute";
-      this.element.style.width = `${this.width}px`;
-      this.element.style.height = `${this.height}px`;
       this.element.style.boxSizing = "border-box";
     }
     this._root = root;
@@ -82,13 +83,46 @@ export class SceneObject {
   render() {
     if (!this.element || !this.element.style) return;
     const { x, y } = this.position;
+    this.element.style.position = "absolute";
+    this.element.style.left = "0";
+    this.element.style.top = "0";
+    this.element.style.width = `${this.width}px`;
+    this.element.style.height = `${this.height}px`;
+    this.element.style.boxSizing = "border-box";
     this.element.style.transform = `translate(${x}px, ${y}px)`;
     this.element.classList?.toggle?.("is-interactive", this.interactive);
     this.element.classList?.toggle?.("is-hovered", Boolean(this.hovered));
     this.element.classList?.toggle?.("is-grabbed", Boolean(this.grabbed));
-    if (this.metadata.label != null && "textContent" in this.element) {
+    // Only paint a label when the box has no rich children (plain figures).
+    const childCount = this.element.childElementCount;
+    if (
+      this.metadata.label != null &&
+      "textContent" in this.element &&
+      !(typeof childCount === "number" && childCount > 0)
+    ) {
       this.element.textContent = String(this.metadata.label);
     }
+  }
+
+  /**
+   * Uniform scale about the figure center. Keeps hit-test bounds in sync.
+   * @param {number} factor
+   * @param {{ min?: number, max?: number }} [limits]
+   */
+  scaleBy(factor, limits = {}) {
+    if (!(factor > 0) || !Number.isFinite(factor)) return;
+    const min = limits.min ?? 48;
+    const max = limits.max ?? 900;
+    const cx = this.position.x + this.width / 2;
+    const cy = this.position.y + this.height / 2;
+    const nextW = clamp(this.width * factor, min, max);
+    const nextH = clamp(this.height * factor, min, max);
+    this.width = nextW;
+    this.height = nextH;
+    this.position = {
+      x: cx - nextW / 2,
+      y: cy - nextH / 2,
+    };
   }
 
   /** Detach from DOM without clearing model state. */
@@ -131,4 +165,13 @@ export class SceneObject {
       point.y <= b.y + b.height
     );
   }
+}
+
+/**
+ * @param {number} value
+ * @param {number} min
+ * @param {number} max
+ */
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
 }

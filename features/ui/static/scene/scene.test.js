@@ -50,8 +50,9 @@ function createMockRoot() {
 }
 
 describe("object_factory", () => {
-  it("registers cube type", () => {
+  it("registers cube and widget types", () => {
     assert.ok(knownTypes().includes("cube"));
+    assert.ok(knownTypes().includes("widget"));
   });
 
   it("creates a cube from descriptor", () => {
@@ -66,11 +67,83 @@ describe("object_factory", () => {
     assert.equal(obj.interactive, true);
   });
 
+  it("creates a widget figure regardless of content kind", () => {
+    const spotify = createObject({
+      type: "widget",
+      id: "w-spotify",
+      metadata: { kind: "spotify" },
+      createElement: createMockElement,
+    });
+    const pepe = createObject({
+      type: "widget",
+      id: "w-pepe",
+      metadata: { kind: "pepe" },
+      createElement: createMockElement,
+    });
+    assert.equal(spotify.type, "widget");
+    assert.equal(pepe.type, "widget");
+    assert.equal(spotify.metadata.kind, "spotify");
+    assert.equal(pepe.metadata.kind, "pepe");
+    assert.equal(typeof spotify.scaleBy, "function");
+    assert.equal(typeof pepe.containsPoint, "function");
+  });
+
   it("rejects unknown types", () => {
     assert.throws(
       () => createObject({ type: "earth", id: "e1" }),
       /Unknown scene object type/
     );
+  });
+});
+
+describe("SceneObject geometry", () => {
+  it("scaleBy grows about center and render writes size", () => {
+    const scene = new Scene({
+      root: createMockRoot(),
+      createElement: createMockElement,
+    });
+    const obj = scene.spawn({
+      type: "widget",
+      id: "fig-1",
+      position: { x: 0, y: 0 },
+      width: 100,
+      height: 80,
+    });
+    obj.scaleBy(2);
+    assert.equal(obj.width, 200);
+    assert.equal(obj.height, 160);
+    assert.deepEqual(obj.position, { x: -50, y: -40 });
+    obj.render();
+    assert.equal(obj.element.style.width, "200px");
+    assert.equal(obj.element.style.height, "160px");
+  });
+
+  it("hosted widget keeps panel layout (height auto, no scene-object class)", () => {
+    const root = createMockRoot();
+    const host = createMockElement("div");
+    host.className = "panel media-panel";
+    host.offsetWidth = 240;
+    host.offsetHeight = 180;
+    host.childElementCount = 3;
+    const scene = new Scene({ root, createElement: createMockElement });
+    const obj = scene.spawn({
+      type: "widget",
+      id: "widget-spotify",
+      position: { x: 10, y: 20 },
+      width: 240,
+      height: 180,
+      hostElement: host,
+      metadata: { kind: "spotify" },
+    });
+    assert.equal(obj.type, "widget");
+    assert.equal(obj.hosted, true);
+    assert.equal(obj.element, host);
+    assert.match(String(host.className), /scene-figure/);
+    assert.doesNotMatch(String(host.className), /scene-object/);
+    assert.equal(host.style.height, "auto");
+    assert.equal(host.style.width, "240px");
+    assert.equal(host.style.transform, "translate(10px, 20px)");
+    assert.equal(host.style.overflow, "visible");
   });
 });
 
