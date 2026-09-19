@@ -37,7 +37,7 @@ export class HandPointers {
   /**
    * @param {string} handId
    * @param {{ x: number, y: number }} position
-   * @param {{ hovering?: boolean, grabbing?: boolean, resizing?: boolean, edgeAssist?: boolean }} [state]
+   * @param {{ hovering?: boolean }} [state]
    */
   setPosition(handId, position, state = {}) {
     const id = normalizeHandId(handId);
@@ -52,9 +52,6 @@ export class HandPointers {
     }
     el.classList?.add?.("is-visible");
     el.classList?.toggle?.("is-hovering", Boolean(state.hovering));
-    el.classList?.toggle?.("is-grabbing", Boolean(state.grabbing));
-    el.classList?.toggle?.("is-resizing", Boolean(state.resizing));
-    el.classList?.toggle?.("is-edge-assist", Boolean(state.edgeAssist));
 
     if (entry.timer) clearTimeout(entry.timer);
     entry.timer = setTimeout(() => this.hide(id), STALE_MS);
@@ -75,10 +72,7 @@ export class HandPointers {
       entry.position = null;
       entry.el.classList?.remove?.(
         "is-visible",
-        "is-hovering",
-        "is-grabbing",
-        "is-resizing",
-        "is-edge-assist"
+        "is-hovering"
       );
       return;
     }

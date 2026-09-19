@@ -11,7 +11,7 @@ const ABS_MAX = 900;
  * InteractionEngine only sees a box it can move and scale.
  *
  * Geometry is unidirectional:
- *   Scene width/height → render() → DOM (overflow inside the box).
+ *   Scene width/height → render() → DOM (clip content, no scroll).
  * There is no DOM → Scene height sync.
  *
  * minWidth / minHeight are the content-sized floor (measured at adopt):
@@ -122,7 +122,7 @@ export class WidgetObject extends SceneObject {
 
   /**
    * Scene geometry → DOM. Hosted panels get explicit width/height;
-   * content adapts inside via overflow (no inverse DOM sync).
+   * content is clipped (no scrollbars).
    */
   render() {
     if (!this._hostElement) {
@@ -140,7 +140,7 @@ export class WidgetObject extends SceneObject {
     this.element.style.width = `${this.width}px`;
     this.element.style.height = `${this.height}px`;
     this.element.style.maxHeight = "none";
-    this.element.style.overflow = "auto";
+    this.element.style.overflow = "hidden";
     this.element.style.boxSizing = "border-box";
     this.element.style.transform = `translate(${x}px, ${y}px)`;
     this.element.style.zIndex = "21";

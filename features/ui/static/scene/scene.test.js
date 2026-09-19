@@ -161,7 +161,7 @@ describe("SceneObject geometry", () => {
     assert.doesNotMatch(String(host.className), /scene-object/);
     assert.equal(host.style.height, "180px");
     assert.equal(host.style.width, "240px");
-    assert.equal(host.style.overflow, "auto");
+    assert.equal(host.style.overflow, "hidden");
     assert.equal(host.style.transform, "translate(10px, 20px)");
   });
 

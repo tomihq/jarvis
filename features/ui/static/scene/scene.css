@@ -44,8 +44,8 @@
   pointer-events: auto;
   will-change: transform;
   user-select: none;
-  /* Geometry box: Scene width/height; content scrolls inside */
-  overflow: auto;
+  /* Geometry box: Scene width/height; clip content, no scrollbars */
+  overflow: hidden;
 }
 
 .scene-figure.is-interactive,
@@ -169,7 +169,7 @@
   transform: translate(-50%, -50%) scale(1.15);
 }
 
-/* Palm cursors — edge assist (near screen borders) or full debug (?debugHands=1) */
+/* Palm cursors — always on while free; hidden by JS when a widget is grabbed */
 .hand-pointer {
   position: absolute;
   left: 0;
@@ -186,14 +186,6 @@
   z-index: 30;
   will-change: transform;
   transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease;
-  display: none;
-}
-
-.scene-root.is-debug-hands .hand-pointer,
-.hand-pointer.is-edge-assist,
-.hand-pointer.is-grabbing,
-.hand-pointer.is-resizing {
-  display: block;
 }
 
 .hand-pointer--left {
@@ -211,29 +203,8 @@
   opacity: 1;
 }
 
-.hand-pointer.is-edge-assist {
-  border-color: rgba(255, 200, 120, 0.95);
-  background: rgba(255, 176, 64, 0.4);
-  box-shadow: 0 0 14px rgba(255, 160, 40, 0.55);
-}
-
 .hand-pointer.is-hovering {
   border-color: #ffb040;
   background: rgba(255, 152, 48, 0.45);
   box-shadow: 0 0 18px rgba(255, 140, 40, 0.7);
-}
-
-.hand-pointer.is-grabbing {
-  border-color: #ff6a2a;
-  background: rgba(255, 90, 40, 0.55);
-  width: 28px;
-  height: 28px;
-}
-
-.hand-pointer.is-resizing {
-  border-color: #7dffb0;
-  background: rgba(80, 255, 160, 0.45);
-  box-shadow: 0 0 18px rgba(80, 255, 160, 0.55);
-  width: 28px;
-  height: 28px;
 }

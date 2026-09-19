@@ -320,24 +320,6 @@ function centerInRoot(root, width, height) {
   };
 }
 
-/** Opt-in palm cursors for debugging hit projection. */
-function debugHandsEnabled() {
-  try {
-    if (typeof window === "undefined") return false;
-    if (window.jarvisDebugHands === true) return true;
-    if (
-      typeof localStorage !== "undefined" &&
-      localStorage.getItem("jarvis.scene.debugHands") === "1"
-    ) {
-      return true;
-    }
-    const q = new URLSearchParams(window.location.search || "");
-    return q.get("debugHands") === "1";
-  } catch (_) {
-    return false;
-  }
-}
-
 if (typeof document !== "undefined") {
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", () => initScene());
