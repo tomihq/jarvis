@@ -47,11 +47,31 @@ export class Scene {
       createElement: descriptor.createElement || this._createElement,
     });
     this._objects.set(id, obj);
+    this.bringToFront(id);
     if (this._root) {
       obj.attach(this._root);
     } else {
       obj.render();
     }
+    return obj;
+  }
+
+  /**
+   * Raise an object above every other figure (paint + hit-test).
+   * @param {string} id
+   * @returns {import('./scene_object.js').SceneObject | null}
+   */
+  bringToFront(id) {
+    const obj = this._objects.get(id);
+    if (!obj) return null;
+    let maxZ = 20;
+    for (const other of this._objects.values()) {
+      if (other === obj) continue;
+      const z = Number(other.zIndex) || 0;
+      if (z > maxZ) maxZ = z;
+    }
+    obj.zIndex = maxZ + 1;
+    obj.render();
     return obj;
   }
 

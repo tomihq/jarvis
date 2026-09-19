@@ -103,6 +103,78 @@ describe("InteractionEngine", () => {
     assert.equal(engine.grabState, null);
   });
 
+  it("overlapping pinch prefers higher zIndex", () => {
+    const { scene, handInput, engine } = setup();
+    const bottom = scene.spawn({
+      type: "cube",
+      id: "bottom",
+      interactive: true,
+      position: { x: 0, y: 0 },
+    });
+    const top = scene.spawn({
+      type: "cube",
+      id: "top",
+      interactive: true,
+      position: { x: 10, y: 10 },
+    });
+    // Force stack contrary to spawn order: bottom sits above.
+    bottom.zIndex = 50;
+    top.zIndex = 10;
+    bottom.render();
+    top.render();
+
+    handInput.emit({
+      type: "pinch.start",
+      handId: "Left",
+      position: { x: 20, y: 20 },
+    });
+    assert.equal(engine.grabState?.objectId, "bottom");
+    assert.ok(bottom.zIndex > top.zIndex);
+  });
+
+  it("grab raises object so later overlapping pinch still hits it", () => {
+    const { scene, handInput, engine } = setup();
+    const a = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 0, y: 0 },
+    });
+    const b = scene.spawn({
+      type: "cube",
+      id: "b",
+      interactive: true,
+      position: { x: 100, y: 100 },
+    });
+    a.zIndex = 10;
+    b.zIndex = 20;
+    a.render();
+    b.render();
+
+    handInput.emit({
+      type: "pinch.start",
+      handId: "Left",
+      position: { x: 5, y: 5 },
+    });
+    assert.equal(engine.grabState?.objectId, "a");
+    assert.ok(a.zIndex > b.zIndex);
+    handInput.emit({
+      type: "pinch.end",
+      handId: "Left",
+      position: { x: 5, y: 5 },
+    });
+
+    // b overlaps a, but a stayed on top after the grab.
+    b.position = { x: 0, y: 0 };
+    b.render();
+    handInput.emit({
+      type: "pinch.start",
+      handId: "Right",
+      position: { x: 20, y: 20 },
+    });
+    assert.equal(engine.grabState?.objectId, "a");
+  });
+
   it("owner hand.move follows cursor with grab offset", () => {
     const { scene, handInput, engine } = setup();
     const obj = scene.spawn({

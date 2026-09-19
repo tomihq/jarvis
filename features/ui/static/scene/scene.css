@@ -73,7 +73,6 @@
   box-shadow:
     inset 0 0 24px rgba(79, 210, 255, 0.05),
     0 0 28px rgba(255, 100, 30, 0.5);
-  z-index: 24 !important;
 }
 
 .scene-object.is-grabbed {
@@ -169,7 +168,7 @@
   transform: translate(-50%, -50%) scale(1.15);
 }
 
-/* Palm cursors — always on while free; hidden by JS when a widget is grabbed */
+/* Palm cursors — per hand; JS hides a hand while it grabs or helps resize */
 .hand-pointer {
   position: absolute;
   left: 0;

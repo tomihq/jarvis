@@ -143,7 +143,7 @@ export class WidgetObject extends SceneObject {
     this.element.style.overflow = "hidden";
     this.element.style.boxSizing = "border-box";
     this.element.style.transform = `translate(${x}px, ${y}px)`;
-    this.element.style.zIndex = "21";
+    this.element.style.zIndex = String(this.zIndex);
     this.element.classList?.toggle?.("is-interactive", this.interactive);
     this.element.classList?.toggle?.("is-hovered", Boolean(this.hovered));
     this.element.classList?.toggle?.("is-grabbed", Boolean(this.grabbed));

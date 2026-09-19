@@ -38,6 +38,8 @@ export class SceneObject {
     this.metadata = { ...metadata };
     this.width = width;
     this.height = height;
+    /** @type {number} paint / hit-test stack (higher = on top) */
+    this.zIndex = 21;
     /** @type {boolean} hand pointer over this object */
     this.hovered = false;
     /** @type {boolean} currently grabbed */
@@ -98,6 +100,7 @@ export class SceneObject {
     this.element.style.height = `${this.height}px`;
     this.element.style.boxSizing = "border-box";
     this.element.style.transform = `translate(${x}px, ${y}px)`;
+    this.element.style.zIndex = String(this.zIndex);
     this.element.classList?.toggle?.("is-interactive", this.interactive);
     this.element.classList?.toggle?.("is-hovered", Boolean(this.hovered));
     this.element.classList?.toggle?.("is-grabbed", Boolean(this.grabbed));

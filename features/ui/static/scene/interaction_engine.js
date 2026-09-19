@@ -8,7 +8,8 @@ export const VIEWPORT_INSET = 48;
  * Thin HandEvent interpreter → SceneObject geometry.
  *
  * Protocol (hand_gesture / hand_canvas):
- *   pinch.start  → if no owner: hit-test → grab (latch cursor−object offset)
+ *   pinch.start  → if no owner: hit-test (highest zIndex) → grab + bringToFront
+ *                  latch cursor−object offset
  *   hand.move    → if owner (and not resizing): position = cursor − offset
  *   resize.start → if owner grabbed AND helper is on the object:
  *                  latch nearest corner + offset (UI spatial rule)
@@ -17,8 +18,8 @@ export const VIEWPORT_INSET = 48;
  *                  pinch.end(owner) also releases grab
  *   onRelease / onScale (optional) fire when geometry settles
  *
- * Palm cursors stay visible while free; hide for both hands once a
- * widget is grabbed (chrome / handles take over).
+ * Palm cursors: visible while a hand is free. Hidden per-hand when that
+ * hand is busy (owner grab, or helper resize). The other hand stays visible.
  */
 export class InteractionEngine {
   /**
@@ -90,6 +91,9 @@ export class InteractionEngine {
 
     const hit = this._hitTest(event.position);
     if (!hit) return;
+
+    // Topmost under the pinch wins; raise it so paint matches grab.
+    this._scene.bringToFront?.(hit.id);
 
     this.grabState = {
       handId: event.handId,
@@ -286,14 +290,20 @@ export class InteractionEngine {
    */
   _cursor(handId, point) {
     const hit = this._hitTest(point);
-    // Hover feedback tracks the real hitbox only — never sticky while far away.
-    this._setHover(hit?.id ?? null);
+    const isOwner = this.grabState?.handId === handId;
+    const isHelper = this.resizeState?.helperHandId === handId;
+
+    // Owner already owns the figure — don't let its motion clear hover.
+    // Free hand (and helper before latch) still aim for hover feedback.
+    if (!isOwner) {
+      this._setHover(hit?.id ?? null);
+    }
 
     if (!this._pointers) return;
 
-    // While grabbing, widget chrome is the affordance — hide both palms.
-    if (this.grabState) {
-      this._pointers.hide?.();
+    // Busy hands: chrome is the affordance. Free hand keeps its cursor.
+    if (isOwner || isHelper) {
+      this._pointers.hide?.(handId);
       return;
     }
 
@@ -350,9 +360,12 @@ export class InteractionEngine {
 
   /** @param {{ x: number, y: number }} point */
   _hitTest(point) {
-    const list = this._scene.interactiveObjects();
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      const obj = list[i];
+    // Highest zIndex first so overlapping figures pick the one on top.
+    const list = this._scene
+      .interactiveObjects()
+      .slice()
+      .sort((a, b) => (Number(b.zIndex) || 0) - (Number(a.zIndex) || 0));
+    for (const obj of list) {
       if (obj.containsPoint?.(point)) return obj;
     }
     return null;

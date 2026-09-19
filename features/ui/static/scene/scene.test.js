@@ -284,6 +284,19 @@ describe("Scene", () => {
     assert.equal(list[0].id, "a");
   });
 
+  it("bringToFront raises zIndex above siblings", () => {
+    const scene = new Scene({
+      root: createMockRoot(),
+      createElement: createMockElement,
+    });
+    const a = scene.spawn({ type: "cube", id: "a" });
+    const b = scene.spawn({ type: "cube", id: "b" });
+    assert.ok(b.zIndex > a.zIndex);
+    scene.bringToFront("a");
+    assert.ok(a.zIndex > b.zIndex);
+    assert.equal(a.element.style.zIndex, String(a.zIndex));
+  });
+
   it("render sets transform from position", () => {
     const scene = new Scene({
       root: createMockRoot(),
