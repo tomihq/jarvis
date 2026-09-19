@@ -19,9 +19,10 @@ export class InteractionEngine {
    * @param {object} opts
    * @param {import('./hand_input.js').HandInput} opts.handInput
    * @param {import('./scene.js').Scene} opts.scene
-   * @param {import('./hand_pointer.js').HandPointer | null} [opts.pointer]
+   * @param {import('./hand_pointer.js').HandPointers | null} [opts.pointers]
+   * @param {import('./hand_pointer.js').HandPointers | null} [opts.pointer] deprecated alias
    */
-  constructor({ handInput, scene, pointer = null }) {
+  constructor({ handInput, scene, pointers = null, pointer = null }) {
     if (!handInput || typeof handInput.onEvent !== "function") {
       throw new Error("InteractionEngine requires handInput with onEvent");
     }
@@ -29,7 +30,7 @@ export class InteractionEngine {
       throw new Error("InteractionEngine requires scene");
     }
     this._scene = scene;
-    this._pointer = pointer;
+    this._pointers = pointers || pointer;
     /** @type {{ handId: string, objectId: string } | null} */
     this.grabState = null;
     /** @type {{ ownerHandId: string, helperHandId: string, objectId: string, corner: string } | null} */
@@ -45,7 +46,8 @@ export class InteractionEngine {
     this._setHover(null);
     this.resizeState = null;
     this.grabState = null;
-    this._pointer?.hide?.();
+    this._pointers?.hide?.();
+    this._pointers?.destroy?.();
   }
 
   /** @param {import('./hand_input.js').HandEvent} event */
@@ -77,8 +79,8 @@ export class InteractionEngine {
 
   /** @param {import('./hand_input.js').PinchEvent} event */
   _pinchStart(event) {
-    this._pointerAt(event.position);
-    if (this.grabState) return; // owner locked; wait for resize.*
+    this._cursor(event.handId, event.position);
+    if (this.grabState) return;
 
     const hit = this._hitTest(event.position);
     if (!hit) return;
@@ -86,6 +88,7 @@ export class InteractionEngine {
     this.grabState = { handId: event.handId, objectId: hit.id };
     hit.grabbed = true;
     hit.render();
+    this._cursor(event.handId, event.position);
   }
 
   /** @param {import('./hand_input.js').PinchEvent} event */
@@ -106,7 +109,7 @@ export class InteractionEngine {
       }
     }
 
-    this._pointerAt(event.position);
+    this._cursor(event.handId, event.position);
 
     if (!this.grabState || this.grabState.handId !== event.handId) return;
 
@@ -118,11 +121,12 @@ export class InteractionEngine {
       obj.render();
       this._notify(obj, "onRelease");
     }
+    this._cursor(event.handId, event.position);
   }
 
   /** @param {import('./hand_input.js').HandMoveEvent} event */
   _move(event) {
-    this._pointerAt(event.position);
+    this._cursor(event.handId, event.position);
 
     if (!this.grabState || this.grabState.handId !== event.handId) return;
 
@@ -153,7 +157,7 @@ export class InteractionEngine {
       objectId: obj.id,
       corner: obj.nearestCorner(event.position),
     };
-    this._pointerAt(event.position);
+    this._cursor(event.helperHandId, event.position);
   }
 
   /** @param {import('./hand_input.js').ResizeMoveEvent} event */
@@ -172,7 +176,7 @@ export class InteractionEngine {
     }
     obj.resizeFromCorner(this.resizeState.corner, event.position);
     obj.render();
-    this._pointerAt(event.position);
+    this._cursor(event.helperHandId, event.position);
   }
 
   /** @param {import('./hand_input.js').ResizeEndEvent} event */
@@ -205,12 +209,19 @@ export class InteractionEngine {
     }
   }
 
-  /** @param {{ x: number, y: number }} point */
-  _pointerAt(point) {
-    this._setHover(this._hitTest(point)?.id ?? null);
-    this._pointer?.setPosition?.(point, {
-      hovering: Boolean(this.hoverObjectId),
-      grabbing: Boolean(this.grabState),
+  /**
+   * @param {string} handId
+   * @param {{ x: number, y: number }} point
+   */
+  _cursor(handId, point) {
+    const hit = this._hitTest(point);
+    if (hit) this._setHover(hit.id);
+    else if (!this.grabState) this._setHover(null);
+
+    this._pointers?.setPosition?.(handId, point, {
+      hovering: Boolean(hit),
+      grabbing: this.grabState?.handId === handId,
+      resizing: this.resizeState?.helperHandId === handId,
     });
   }
 
