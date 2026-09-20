@@ -1,15 +1,30 @@
 /**
  * Hand input contract (2D events only).
  *
+ * Aligned to hand_gesture wire protocol:
+ *   hand.move              → free palm (hover / cursor)
+ *   pinch.start|move|end   → thumb–index (create / stretch / helper-resize)
+ *   grab.start|move|end    → fist (select + move figure)
+ *
+ * Bimanual resize is derived by the consumer (1st pinch = owner,
+ * 2nd pinch on same object = helper). No resize.* on the wire.
+ *
  * Projection from 3D hand tracking → 2D HandEvent belongs in the external
- * hand-geometry adapter, not in the HUD.
+ * hand-geometry adapter / HandGestureClient, not in the HUD.
  *
  * @typedef {{ x: number, y: number }} Vec2
  *
  * @typedef {object} PinchEvent
- * @property {"pinch.start" | "pinch.end"} type
+ * @property {"pinch.start" | "pinch.move" | "pinch.end"} type
  * @property {string} handId
  * @property {Vec2} position
+ * @property {Vec2} [delta] present on pinch.move
+ *
+ * @typedef {object} GrabEvent
+ * @property {"grab.start" | "grab.move" | "grab.end"} type
+ * @property {string} handId
+ * @property {Vec2} position
+ * @property {Vec2} [delta] present on grab.move
  *
  * @typedef {object} HandMoveEvent
  * @property {"hand.move"} type
@@ -17,31 +32,7 @@
  * @property {Vec2} position
  * @property {Vec2} delta
  *
- * @typedef {object} HandRotateEvent
- * @property {"hand.rotate"} type
- * @property {string} handId
- * @property {number} deltaRotation
- * @description Owner may still emit this; InteractionEngine ignores it for geometry.
- *
- * @typedef {object} ResizeStartEvent
- * @property {"resize.start"} type
- * @property {string} ownerHandId
- * @property {string} helperHandId
- * @property {Vec2} position
- *
- * @typedef {object} ResizeMoveEvent
- * @property {"resize.move"} type
- * @property {string} ownerHandId
- * @property {string} helperHandId
- * @property {Vec2} position
- * @property {Vec2} delta
- *
- * @typedef {object} ResizeEndEvent
- * @property {"resize.end"} type
- * @property {string} ownerHandId
- * @property {string} helperHandId
- *
- * @typedef {PinchEvent | HandMoveEvent | HandRotateEvent | ResizeStartEvent | ResizeMoveEvent | ResizeEndEvent} HandEvent
+ * @typedef {PinchEvent | GrabEvent | HandMoveEvent} HandEvent
  *
  * @typedef {() => void} Unsubscribe
  *
@@ -51,10 +42,10 @@
 
 export const HAND_EVENT_TYPES = Object.freeze({
   PINCH_START: "pinch.start",
+  PINCH_MOVE: "pinch.move",
   PINCH_END: "pinch.end",
+  GRAB_START: "grab.start",
+  GRAB_MOVE: "grab.move",
+  GRAB_END: "grab.end",
   MOVE: "hand.move",
-  ROTATE: "hand.rotate",
-  RESIZE_START: "resize.start",
-  RESIZE_MOVE: "resize.move",
-  RESIZE_END: "resize.end",
 });

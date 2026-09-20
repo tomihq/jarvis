@@ -12,28 +12,24 @@ describe("FakeHandInput", () => {
 
     input.play([
       {
-        type: HAND_EVENT_TYPES.PINCH_START,
+        type: HAND_EVENT_TYPES.GRAB_START,
         handId: "right",
         position: { x: 10, y: 20 },
       },
       {
-        type: HAND_EVENT_TYPES.MOVE,
+        type: HAND_EVENT_TYPES.GRAB_MOVE,
         handId: "right",
         position: { x: 15, y: 25 },
         delta: { x: 5, y: 5 },
       },
       {
-        type: HAND_EVENT_TYPES.PINCH_END,
+        type: HAND_EVENT_TYPES.GRAB_END,
         handId: "right",
         position: { x: 15, y: 25 },
       },
     ]);
 
-    assert.deepEqual(types, [
-      "pinch.start",
-      "hand.move",
-      "pinch.end",
-    ]);
+    assert.deepEqual(types, ["grab.start", "grab.move", "grab.end"]);
   });
 
   it("hand.move includes position and delta", () => {
@@ -55,6 +51,21 @@ describe("FakeHandInput", () => {
     assert.equal(received.type, "hand.move");
     assert.deepEqual(received.position, { x: 40, y: 50 });
     assert.deepEqual(received.delta, { x: 2, y: -1 });
+  });
+
+  it("accepts pinch.move", () => {
+    const input = new FakeHandInput();
+    let received = null;
+    input.onEvent((e) => {
+      received = e;
+    });
+    input.emit({
+      type: "pinch.move",
+      handId: "left",
+      position: { x: 1, y: 2 },
+      delta: { x: 0, y: 1 },
+    });
+    assert.equal(received.type, "pinch.move");
   });
 
   it("unsubscribe stops delivery", () => {
@@ -98,21 +109,14 @@ describe("FakeHandInput", () => {
       () => input.emit({ type: "wave", handId: "right" }),
       /Unknown HandEvent/
     );
-  });
-
-  it("accepts hand.rotate shape for future use", () => {
-    const input = new FakeHandInput();
-    /** @type {import('./hand_input.js').HandEvent | null} */
-    let received = null;
-    input.onEvent((e) => {
-      received = e;
-    });
-    input.emit({
-      type: "hand.rotate",
-      handId: "right",
-      deltaRotation: 0.12,
-    });
-    assert.equal(received.type, "hand.rotate");
-    assert.equal(received.deltaRotation, 0.12);
+    assert.throws(
+      () =>
+        input.emit({
+          type: "resize.start",
+          handId: "right",
+          position: { x: 0, y: 0 },
+        }),
+      /Unknown HandEvent/
+    );
   });
 });

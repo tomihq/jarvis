@@ -56,45 +56,30 @@ function assertValidEvent(event) {
     throw new Error("HandEvent must be an object");
   }
   const { type } = event;
-  if (
-    type === HAND_EVENT_TYPES.RESIZE_START ||
-    type === HAND_EVENT_TYPES.RESIZE_MOVE ||
-    type === HAND_EVENT_TYPES.RESIZE_END
-  ) {
-    if (!event.ownerHandId || typeof event.ownerHandId !== "string") {
-      throw new Error("resize.* requires ownerHandId");
-    }
-    if (!event.helperHandId || typeof event.helperHandId !== "string") {
-      throw new Error("resize.* requires helperHandId");
-    }
-    if (type === HAND_EVENT_TYPES.RESIZE_END) return;
-    assertVec2(event.position, "position");
-    if (type === HAND_EVENT_TYPES.RESIZE_MOVE) {
-      assertVec2(event.delta, "delta");
-    }
-    return;
-  }
   if (!event.handId || typeof event.handId !== "string") {
     throw new Error("HandEvent.handId is required");
   }
+
   if (
     type === HAND_EVENT_TYPES.PINCH_START ||
-    type === HAND_EVENT_TYPES.PINCH_END
+    type === HAND_EVENT_TYPES.PINCH_END ||
+    type === HAND_EVENT_TYPES.GRAB_START ||
+    type === HAND_EVENT_TYPES.GRAB_END
   ) {
     assertVec2(event.position, "position");
     return;
   }
-  if (type === HAND_EVENT_TYPES.MOVE) {
+
+  if (
+    type === HAND_EVENT_TYPES.PINCH_MOVE ||
+    type === HAND_EVENT_TYPES.GRAB_MOVE ||
+    type === HAND_EVENT_TYPES.MOVE
+  ) {
     assertVec2(event.position, "position");
     assertVec2(event.delta, "delta");
     return;
   }
-  if (type === HAND_EVENT_TYPES.ROTATE) {
-    if (typeof event.deltaRotation !== "number") {
-      throw new Error("hand.rotate requires numeric deltaRotation");
-    }
-    return;
-  }
+
   throw new Error(`Unknown HandEvent type: ${type}`);
 }
 

@@ -7,12 +7,11 @@ const DEFAULT_MAX_RECONNECT_DELAY_MS = 5000;
 
 /**
  * hand_gesture wire protocol uses snake_case + normalized coords
- * (y origin at bottom). UI HandEvent uses camelCase + scene pixels
- * (y origin at top).
+ * (same axes as the HUD: origin top-left, y down). UI HandEvent uses
+ * camelCase + scene pixels.
  *
- * Parse and validate a raw payload. Returns a UI HandEvent or null.
- * If `viewport` is provided, normalized positions/deltas are projected
- * to pixels; if omitted, values are passed through as-is (tests / pixels).
+ * pinch.move / grab.move often omit delta on the wire — position is
+ * absolute, so delta defaults to {0,0}. hand.move still requires delta.
  *
  * @param {unknown} data
  * @param {{ width: number, height: number } | null} [viewport]
@@ -32,15 +31,6 @@ export function parseHandEvent(data, viewport = null) {
   }
 
   const { type } = obj;
-
-  if (
-    type === HAND_EVENT_TYPES.RESIZE_START ||
-    type === HAND_EVENT_TYPES.RESIZE_MOVE ||
-    type === HAND_EVENT_TYPES.RESIZE_END
-  ) {
-    return parseResizeEvent(obj, viewport);
-  }
-
   const handId = obj.handId ?? obj.hand_id;
   if (!handId || typeof handId !== "string") {
     return null;
@@ -48,7 +38,9 @@ export function parseHandEvent(data, viewport = null) {
 
   if (
     type === HAND_EVENT_TYPES.PINCH_START ||
-    type === HAND_EVENT_TYPES.PINCH_END
+    type === HAND_EVENT_TYPES.PINCH_END ||
+    type === HAND_EVENT_TYPES.GRAB_START ||
+    type === HAND_EVENT_TYPES.GRAB_END
   ) {
     if (!isVec2(obj.position)) return null;
     return {
@@ -57,70 +49,25 @@ export function parseHandEvent(data, viewport = null) {
       position: projectPoint(obj.position, viewport),
     };
   }
-  if (type === HAND_EVENT_TYPES.MOVE) {
-    const delta = obj.delta ?? obj.delta_position;
-    if (!isVec2(obj.position) || !isVec2(delta)) return null;
-    return {
-      type,
-      handId,
-      position: projectPoint(obj.position, viewport),
-      delta: projectDelta(delta, viewport),
-    };
-  }
-  if (type === HAND_EVENT_TYPES.ROTATE) {
-    const deltaRotation = obj.deltaRotation ?? obj.delta_rotation;
-    if (typeof deltaRotation !== "number") return null;
-    return {
-      type,
-      handId,
-      deltaRotation,
-    };
-  }
-  return null;
-}
 
-/**
- * @param {object} obj
- * @param {{ width: number, height: number } | null} viewport
- */
-function parseResizeEvent(obj, viewport) {
-  const ownerHandId = obj.ownerHandId ?? obj.owner_hand_id;
-  const helperHandId = obj.helperHandId ?? obj.helper_hand_id;
   if (
-    !ownerHandId ||
-    typeof ownerHandId !== "string" ||
-    !helperHandId ||
-    typeof helperHandId !== "string"
+    type === HAND_EVENT_TYPES.PINCH_MOVE ||
+    type === HAND_EVENT_TYPES.GRAB_MOVE ||
+    type === HAND_EVENT_TYPES.MOVE
   ) {
-    return null;
-  }
-
-  if (obj.type === HAND_EVENT_TYPES.RESIZE_END) {
+    if (!isVec2(obj.position)) return null;
+    const rawDelta = obj.delta ?? obj.delta_position;
+    // pinch/grab moves are absolute; producer often omits delta.
+    const delta =
+      isVec2(rawDelta)
+        ? rawDelta
+        : type === HAND_EVENT_TYPES.MOVE
+          ? null
+          : { x: 0, y: 0 };
+    if (!delta) return null;
     return {
-      type: HAND_EVENT_TYPES.RESIZE_END,
-      ownerHandId,
-      helperHandId,
-    };
-  }
-
-  if (!isVec2(obj.position)) return null;
-
-  if (obj.type === HAND_EVENT_TYPES.RESIZE_START) {
-    return {
-      type: HAND_EVENT_TYPES.RESIZE_START,
-      ownerHandId,
-      helperHandId,
-      position: projectPoint(obj.position, viewport),
-    };
-  }
-
-  if (obj.type === HAND_EVENT_TYPES.RESIZE_MOVE) {
-    const delta = obj.delta ?? obj.delta_position;
-    if (!isVec2(delta)) return null;
-    return {
-      type: HAND_EVENT_TYPES.RESIZE_MOVE,
-      ownerHandId,
-      helperHandId,
+      type,
+      handId,
       position: projectPoint(obj.position, viewport),
       delta: projectDelta(delta, viewport),
     };
@@ -134,7 +81,7 @@ function isVec2(v) {
 }
 
 /**
- * Normalized (bottom-left origin) → scene pixels (top-left origin).
+ * Normalized → scene pixels (same origin: top-left, y down).
  * @param {{ x: number, y: number }} p
  * @param {{ width: number, height: number } | null} viewport
  */
@@ -144,7 +91,7 @@ function projectPoint(p, viewport) {
   }
   return {
     x: p.x * viewport.width,
-    y: (1 - p.y) * viewport.height,
+    y: p.y * viewport.height,
   };
 }
 
@@ -158,13 +105,30 @@ function projectDelta(d, viewport) {
   }
   return {
     x: d.x * viewport.width,
-    y: -d.y * viewport.height,
+    y: d.y * viewport.height,
   };
+}
+
+/**
+ * True when the HUD tab is visible and the window has focus.
+ * Gestures are suspended otherwise so the front does not consume them.
+ *
+ * @param {Document | null | undefined} doc
+ * @returns {boolean}
+ */
+export function isPageActive(doc = typeof document !== "undefined" ? document : null) {
+  if (!doc) return true;
+  if (doc.hidden) return false;
+  if (typeof doc.hasFocus === "function" && !doc.hasFocus()) return false;
+  return true;
 }
 
 /**
  * WebSocket consumer for hand_gesture → HandInput.emit.
  * No Scene / InteractionEngine knowledge.
+ *
+ * While the browser tab is hidden or unfocused, the socket is closed and
+ * inbound gestures are not parsed/emitted (suspended). Focus returns → reconnect.
  */
 export class HandGestureClient {
   /**
@@ -176,6 +140,9 @@ export class HandGestureClient {
    * @param {number} [opts.reconnectDelayMs]
    * @param {number} [opts.maxReconnectDelayMs]
    * @param {() => ({ width: number, height: number } | null)} [opts.getViewport]
+   * @param {() => boolean} [opts.isPageActive] override for tests / custom focus policy
+   * @param {Document | null} [opts.document] document used for focus listeners (default: global)
+   * @param {Window | null} [opts.window] window used for focus listeners (default: global)
    */
   constructor({
     handInput,
@@ -185,6 +152,9 @@ export class HandGestureClient {
     reconnectDelayMs = DEFAULT_RECONNECT_DELAY_MS,
     maxReconnectDelayMs = DEFAULT_MAX_RECONNECT_DELAY_MS,
     getViewport = null,
+    isPageActive: isPageActiveFn = null,
+    document: documentRef = undefined,
+    window: windowRef = undefined,
   }) {
     if (!handInput || typeof handInput.emit !== "function") {
       throw new Error("HandGestureClient requires handInput with emit()");
@@ -200,16 +170,33 @@ export class HandGestureClient {
     this._reconnectDelayMs = reconnectDelayMs;
     this._maxReconnectDelayMs = maxReconnectDelayMs;
     this._getViewport = typeof getViewport === "function" ? getViewport : null;
+    this._isPageActiveFn =
+      typeof isPageActiveFn === "function" ? isPageActiveFn : null;
+    this._document =
+      documentRef !== undefined
+        ? documentRef
+        : typeof document !== "undefined"
+          ? document
+          : null;
+    this._window =
+      windowRef !== undefined
+        ? windowRef
+        : typeof window !== "undefined"
+          ? window
+          : null;
 
     /** @type {WebSocket | null} */
     this._ws = null;
     this._desiredConnected = false;
+    this._suspended = false;
     this._reconnectTimer = null;
     this._currentDelay = reconnectDelayMs;
     this._connected = false;
     this._lastEventType = null;
     this._receivedCount = 0;
     this._rejectedCount = 0;
+    this._onFocusChange = () => this._syncFocusState();
+    this._focusListenersBound = false;
   }
 
   get url() {
@@ -221,21 +208,92 @@ export class HandGestureClient {
     return this._connected;
   }
 
+  /** @returns {boolean} */
+  get suspended() {
+    return this._suspended;
+  }
+
   connect() {
     this._desiredConnected = true;
-    this._openSocket();
+    this._bindFocusListeners();
+    this._syncFocusState();
   }
 
   disconnect() {
     this._desiredConnected = false;
+    this._unbindFocusListeners();
+    this._suspended = false;
     this._clearReconnectTimer();
     this._currentDelay = this._reconnectDelayMs;
     this._connected = false;
     this._closeSocket();
   }
 
+  /** @returns {boolean} */
+  _pageIsActive() {
+    if (this._isPageActiveFn) return !!this._isPageActiveFn();
+    return isPageActive(this._document);
+  }
+
+  _bindFocusListeners() {
+    if (this._focusListenersBound) return;
+    const doc = this._document;
+    const win = this._window;
+    if (doc?.addEventListener) {
+      doc.addEventListener("visibilitychange", this._onFocusChange);
+    }
+    if (win?.addEventListener) {
+      win.addEventListener("focus", this._onFocusChange);
+      win.addEventListener("blur", this._onFocusChange);
+    }
+    this._focusListenersBound = !!(doc?.addEventListener || win?.addEventListener);
+  }
+
+  _unbindFocusListeners() {
+    if (!this._focusListenersBound) return;
+    const doc = this._document;
+    const win = this._window;
+    if (doc?.removeEventListener) {
+      doc.removeEventListener("visibilitychange", this._onFocusChange);
+    }
+    if (win?.removeEventListener) {
+      win.removeEventListener("focus", this._onFocusChange);
+      win.removeEventListener("blur", this._onFocusChange);
+    }
+    this._focusListenersBound = false;
+  }
+
+  /**
+   * Suspend (close socket, drop gestures) when unfocused; resume on focus.
+   */
+  _syncFocusState() {
+    if (!this._desiredConnected) return;
+
+    const active = this._pageIsActive();
+    if (active) {
+      if (this._suspended) {
+        this._suspended = false;
+        console.info("[hand_gesture] resumed (tab focused)");
+      }
+      this._openSocket();
+      return;
+    }
+
+    if (!this._suspended) {
+      this._suspended = true;
+      console.info("[hand_gesture] suspended (tab unfocused)");
+    }
+    this._clearReconnectTimer();
+    this._connected = false;
+    this._closeSocket();
+  }
+
   _openSocket() {
     if (!this._desiredConnected) return;
+    if (!this._pageIsActive()) {
+      this._suspended = true;
+      return;
+    }
 
     if (this._ws) {
       const state = this._ws.readyState;
@@ -278,7 +336,7 @@ export class HandGestureClient {
       if (this._ws === ws) {
         this._ws = null;
       }
-      if (this._desiredConnected) {
+      if (this._desiredConnected && !this._suspended) {
         console.warn("[hand_gesture] disconnected; reconnecting…");
         this._scheduleReconnect();
       }
@@ -286,6 +344,9 @@ export class HandGestureClient {
   }
 
   _onMessage(event) {
+    // Belt-and-suspenders: ignore if we somehow still receive while suspended.
+    if (this._suspended || !this._pageIsActive()) return;
+
     const raw = event?.data;
     let parsed;
     if (typeof raw === "string") {
@@ -324,7 +385,8 @@ export class HandGestureClient {
   }
 
   _scheduleReconnect() {
-    if (!this._desiredConnected) return;
+    if (!this._desiredConnected || this._suspended) return;
+    if (!this._pageIsActive()) return;
     if (this._reconnectTimer != null) return;
 
     const delay = this._currentDelay;
