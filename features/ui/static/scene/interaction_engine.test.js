@@ -119,6 +119,41 @@ describe("InteractionEngine", () => {
     assert.equal(obj.activeCorner, "br");
   });
 
+  it("fist owner + second pinch derives resize; helper cursor corner-follows", () => {
+    const { scene, handInput, engine } = setup();
+    const obj = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 100, y: 100 },
+      width: 100,
+      height: 100,
+    });
+
+    handInput.play([
+      { type: "grab.start", handId: "Left", position: { x: 120, y: 120 } },
+      {
+        type: "pinch.start",
+        handId: "Right",
+        position: { x: 195, y: 195 },
+      },
+      {
+        type: "pinch.move",
+        handId: "Right",
+        position: { x: 250, y: 240 },
+        delta: { x: 55, y: 45 },
+      },
+    ]);
+
+    assert.equal(engine.getGrab("Left")?.objectId, "a");
+    assert.equal(engine.resizeState?.ownerHandId, "Left");
+    assert.equal(engine.resizeState?.helperHandId, "Right");
+    assert.equal(engine.resizeState?.corner, "br");
+    assert.equal(obj.width, 155);
+    assert.equal(obj.height, 145);
+    assert.deepEqual(obj.position, { x: 100, y: 100 });
+  });
+
   it("two grabbed objects move independently via grab.move", () => {
     const { scene, handInput, engine } = setup();
     const a = scene.spawn({
@@ -631,9 +666,9 @@ describe("InteractionEngine", () => {
     assert.equal(obj.position.y, 48);
   });
 
-  it("solo pinch.move stretches from nearest corner", () => {
+  it("solo Left pinch stretches tl (−x/−y); Right stretches br", () => {
     const { scene, handInput } = setup();
-    const obj = scene.spawn({
+    const leftObj = scene.spawn({
       type: "cube",
       id: "a",
       interactive: true,
@@ -642,16 +677,75 @@ describe("InteractionEngine", () => {
       height: 100,
     });
     handInput.play([
-      { type: "pinch.start", handId: "Left", position: { x: 195, y: 195 } },
+      { type: "pinch.start", handId: "Left", position: { x: 105, y: 105 } },
       {
         type: "pinch.move",
         handId: "Left",
+        position: { x: 50, y: 40 },
+        delta: { x: -55, y: -65 },
+      },
+      { type: "pinch.end", handId: "Left", position: { x: 50, y: 40 } },
+    ]);
+    // offset (5,5); target (45,35) → tl moves, br fixed at (200,200)
+    assert.deepEqual(leftObj.position, { x: 45, y: 35 });
+    assert.equal(leftObj.width, 155);
+    assert.equal(leftObj.height, 165);
+
+    const rightObj = scene.spawn({
+      type: "cube",
+      id: "b",
+      interactive: true,
+      position: { x: 100, y: 100 },
+      width: 100,
+      height: 100,
+    });
+    handInput.play([
+      { type: "pinch.start", handId: "Right", position: { x: 195, y: 195 } },
+      {
+        type: "pinch.move",
+        handId: "Right",
         position: { x: 250, y: 240 },
         delta: { x: 55, y: 45 },
       },
     ]);
-    assert.equal(obj.width, 155);
-    assert.equal(obj.height, 145);
+    assert.equal(rightObj.width, 155);
+    assert.equal(rightObj.height, 145);
+    assert.deepEqual(rightObj.position, { x: 100, y: 100 });
+  });
+
+  it("Right owner + Left helper resizes tl (−x/−y)", () => {
+    const { scene, handInput, engine } = setup();
+    const obj = scene.spawn({
+      type: "cube",
+      id: "a",
+      interactive: true,
+      position: { x: 100, y: 100 },
+      width: 100,
+      height: 100,
+    });
+
+    handInput.play([
+      { type: "grab.start", handId: "Right", position: { x: 150, y: 150 } },
+      {
+        type: "pinch.start",
+        handId: "Left",
+        position: { x: 110, y: 110 },
+      },
+      {
+        type: "pinch.move",
+        handId: "Left",
+        position: { x: 60, y: 50 },
+        delta: { x: -50, y: -60 },
+      },
+    ]);
+
+    assert.equal(engine.resizeState?.corner, "tl");
+    assert.equal(engine.resizeState?.helperHandId, "Left");
+    // latch at (110,110), tl=(100,100), offset=(10,10);
+    // target=(50,40) → left=50 top=40, br fixed
+    assert.deepEqual(obj.position, { x: 50, y: 40 });
+    assert.equal(obj.width, 150);
+    assert.equal(obj.height, 160);
   });
 
   it("hover follows palm pointer for feedback", () => {

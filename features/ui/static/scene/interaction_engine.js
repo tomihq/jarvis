@@ -14,16 +14,17 @@ export const VIEWPORT_INSET = 48;
 /**
  * Thin HandEvent interpreter → SceneObject geometry.
  *
- * Protocol (hand_gesture):
+ * Protocol (hand_gesture wire — no resize.* on the wire):
  *   hand.move              → free palm: hover / palm cursor only
- *   grab.start|move|end    → fist: select + translate figure
- *   pinch.start|move|end   → thumb–index: stretch / helper-resize
+ *   grab.start|move|end    → fist: select + translate
+ *   pinch.start|move|end   → thumb–index: solo stretch / helper
  *
- * Bimanual resize is derived (never arrives as resize.*):
- *   1st pinch on an object → pinch owner (anchor)
- *   2nd pinch on same object → helper; corner follows pinch.move
- *   pinch.end(helper) → end resize; owner pinch remains
- *   pinch.end(owner) → end resize + clear that hand's pinch
+ * Ownership + derived resize (consumer-side):
+ *   1st hand pinch OR fist on an object → owner
+ *   2nd hand pinch while owner still holds → resize.start
+ *   helper pinch.move → resize.move (corner-follow from helper cursor)
+ *   helper corner by hand: Left → tl (−x/−y), Right → br (+x/+y)
+ *   helper pinch.end / owner release → resize.end
  *
  * Palm cursors: visible while a hand is free. Hidden per-hand when that
  * hand is busy (grab or pinch/resize). The other hand stays visible.
@@ -145,8 +146,8 @@ export class InteractionEngine {
     const hit = this._hitTest(event.position);
     if (!hit) return;
 
-    // Already owned by another grab — do not steal.
-    if (this._grabForObject(hit.id)) return;
+    // Already owned (fist or pinch) — do not steal.
+    if (this._ownerForObject(hit.id)) return;
 
     this._scene.bringToFront?.(hit.id);
     this._setGrab(event.handId, {
@@ -199,6 +200,21 @@ export class InteractionEngine {
   _grabEnd(event) {
     this._cursor(event.handId, event.position);
 
+    const isResizeOwner =
+      this.resizeState &&
+      this._handKey(this.resizeState.ownerHandId) === this._handKey(event.handId);
+    const resizedObj = isResizeOwner
+      ? this._scene.get(this.resizeState.objectId)
+      : null;
+    if (isResizeOwner) {
+      this.resizeState = null;
+      if (resizedObj) {
+        resizedObj.activeCorner = null;
+        resizedObj.render();
+        this._notify(resizedObj, "onScale");
+      }
+    }
+
     const grab = this._getGrab(event.handId);
     if (!grab) return;
 
@@ -223,7 +239,8 @@ export class InteractionEngine {
     const hit = this._hitTest(event.position);
     if (!hit) return;
 
-    const owner = this._pinchForObject(hit.id);
+    // 2nd pinch while an owner (fist or pinch) still holds → derived resize.start
+    const owner = this._ownerForObject(hit.id);
     if (owner) {
       if (this._handKey(owner.handId) === this._handKey(event.handId)) return;
       this._beginResize({
@@ -235,21 +252,17 @@ export class InteractionEngine {
       return;
     }
 
-    // First pinch on this object → owner (anchor for stretch / bimanual resize).
-    // Latch nearest corner now so solo pinch.move can leave the box without
-    // losing the stretch handle.
+    // First pinch on this object → owner (+ solo stretch on helper-side corner).
+    // Left stretches toward −x/−y (tl); Right toward +x/+y (br).
     this._scene.bringToFront?.(hit.id);
     const pinch = {
       handId: event.handId,
       objectId: hit.id,
       cursor: { x: event.position.x, y: event.position.y },
     };
-    if (typeof hit.nearestCorner === "function") {
-      const corner = hit.nearestCorner(event.position);
-      const cornerPt =
-        typeof hit.cornerPoint === "function"
-          ? hit.cornerPoint(corner)
-          : event.position;
+    const corner = this._cornerForHand(event.handId);
+    if (corner && typeof hit.cornerPoint === "function") {
+      const cornerPt = hit.cornerPoint(corner);
       pinch._soloCorner = corner;
       pinch._soloOffset = {
         x: event.position.x - cornerPt.x,
@@ -383,28 +396,38 @@ export class InteractionEngine {
   }
 
   /**
-   * Latch helper pinch against an existing pinch owner.
+   * Derived resize.start: latch helper pinch against an existing owner
+   * (fist grab or pinch). Helper cursor drives corner-follow.
+   * Corner is chosen by helper hand, not nearest point:
+   *   Left  → tl (−x, −y)
+   *   Right → br (+x, +y)
    * @param {{ ownerHandId: string, helperHandId: string, objectId: string, position: { x: number, y: number } }} args
    */
   _beginResize({ ownerHandId, helperHandId, objectId, position }) {
     if (this.resizeState) return false;
-    const owner = this._getPinch(ownerHandId);
-    if (!owner || owner.objectId !== objectId) return false;
 
-    // Solo stretch on owner ends when helper joins.
-    if (owner._soloCorner) {
-      delete owner._soloCorner;
-      delete owner._soloOffset;
+    const grabOwner = this._getGrab(ownerHandId);
+    const pinchOwner = this._getPinch(ownerHandId);
+    const owns =
+      (grabOwner && grabOwner.objectId === objectId) ||
+      (pinchOwner && pinchOwner.objectId === objectId);
+    if (!owns) return false;
+
+    // Solo stretch on pinch-owner ends when helper joins.
+    if (pinchOwner?._soloCorner) {
+      delete pinchOwner._soloCorner;
+      delete pinchOwner._soloOffset;
     }
 
     const obj = this._scene.get(objectId);
-    if (!obj || typeof obj.nearestCorner !== "function") return false;
+    if (!obj) return false;
     if (!obj.containsPoint?.(position)) {
       this._cursor(helperHandId, position);
       return false;
     }
 
-    const corner = obj.nearestCorner(position);
+    const corner = this._cornerForHand(helperHandId);
+    if (!corner) return false;
     const cornerPt =
       typeof obj.cornerPoint === "function"
         ? obj.cornerPoint(corner)
@@ -423,6 +446,31 @@ export class InteractionEngine {
     obj.render();
     this._cursor(helperHandId, position);
     return true;
+  }
+
+  /**
+   * Resize axis by hand: Left → tl (−x/−y), Right → br (+x/+y).
+   * @param {string} handId
+   * @returns {"tl" | "br" | null}
+   */
+  _cornerForHand(handId) {
+    const key = this._handKey(handId);
+    if (key === "Left") return "tl";
+    if (key === "Right") return "br";
+    return null;
+  }
+
+  /**
+   * Active owner for an object: fist grab or pinch (first hand wins).
+   * @param {string} objectId
+   * @returns {{ handId: string, kind: "grab" | "pinch" } | null}
+   */
+  _ownerForObject(objectId) {
+    const grab = this._grabForObject(objectId);
+    if (grab) return { handId: grab.handId, kind: "grab" };
+    const pinch = this._pinchForObject(objectId);
+    if (pinch) return { handId: pinch.handId, kind: "pinch" };
+    return null;
   }
 
   /**

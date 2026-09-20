@@ -6,8 +6,8 @@
  *   pinch.start|move|end   → thumb–index (create / stretch / helper-resize)
  *   grab.start|move|end    → fist (select + move figure)
  *
- * Bimanual resize is derived by the consumer (1st pinch = owner,
- * 2nd pinch on same object = helper). No resize.* on the wire.
+ * Bimanual resize is derived by the consumer (1st hand pinch OR fist =
+ * owner; 2nd pinch while owner holds = helper). No resize.* on the wire.
  *
  * Projection from 3D hand tracking → 2D HandEvent belongs in the external
  * hand-geometry adapter / HandGestureClient, not in the HUD.
