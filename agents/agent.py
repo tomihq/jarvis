@@ -458,6 +458,7 @@ TOOLS = {
     "scene_spawn": scene_api.scene_spawn,
     "scene_remove": scene_api.scene_remove,
     "scene_update": scene_api.scene_update,
+    "scene_reset_layout": scene_api.scene_reset_layout,
 }
 
 
@@ -572,6 +573,10 @@ TOOL_METADATA = {
     "scene_update": {
         "summary": "Update HUD scene object metadata (label / interactive).",
         "example": "Make that HUD object non-interactive.",
+    },
+    "scene_reset_layout": {
+        "summary": "Reset the HUD canvas to the initial widget layout",
+        "example": "Reset the layout",
     },
 }
 

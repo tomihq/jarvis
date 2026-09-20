@@ -119,6 +119,26 @@ INTENT_EXAMPLES = {
         "last song again",
     ],
 
+    "reset_layout": [
+        "reset the layout",
+        "reset the ui",
+        "reset the canvas",
+        "reset the hud",
+        "restore the layout",
+        "put the widgets back",
+        "put everything back",
+        "reset the widgets",
+        "restore the widgets",
+        "leave the ui as it was",
+        "reinicia el layout",
+        "resetea la interfaz",
+        "resetea el canvas",
+        "vuelve a poner los widgets",
+        "restablece el layout",
+        "deja la ui como al principio",
+        "pon los widgets como estaban",
+    ],
+
     "help": [
         "what can you do",
         "what are your capabilities",

@@ -117,6 +117,7 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
             "scene_spawn",
             "scene_remove",
             "scene_update",
+            "scene_reset_layout",
         ),
         prompt_file="tools/scene.txt",
         enabled=lambda: True,

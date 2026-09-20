@@ -3,6 +3,7 @@ AVAILABLE SCENE TOOLS
 - scene_spawn
 - scene_remove
 - scene_update
+- scene_reset_layout
 
 These put interactive objects on the Jarvis HUD. After spawn, hand gestures
 own grab / move / scale / release — do NOT move or rotate objects with tools.
@@ -15,5 +16,9 @@ Supported object_type: "widget" — a mutable geometric figure. Content kind
 When spawning: omit x/y so the HUD centers it, unless the user asks for a
 specific position.
 
-Reply briefly after a successful spawn/remove/update.
+scene_reset_layout restores widgets to the initial left/right column plan
+and clears free-drag persistence. Prefer the voice shortcut when the user
+asks to reset the UI / layout / canvas.
+
+Reply briefly after a successful spawn/remove/update/reset.
 If the tool returns ok: false, say so using the error field.

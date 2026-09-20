@@ -5,6 +5,7 @@ import { HandGestureClient } from "../hand/hand_gesture_client.js";
 import { HandPointers } from "./hand_pointer.js";
 import {
   clampPosition,
+  clearSavedLayout,
   loadSavedLayout,
   planColumnLayout,
   saveSceneLayout,
@@ -77,6 +78,7 @@ export function initScene(rootEl) {
     handPointers,
     handleSceneEvent,
     adoptSceneWidgets: () => adoptSceneWidgets(scene, root),
+    resetSceneLayout: () => resetSceneLayout(scene, root),
   };
   if (typeof window !== "undefined") {
     window.jarvisScene = api;
@@ -164,6 +166,11 @@ export function handleSceneEvent(msg) {
       console.warn("[scene] update failed:", err.message || err);
       return null;
     }
+  }
+
+  if (action === "reset_layout") {
+    const root = scene._root;
+    return resetSceneLayout(scene, root);
   }
 
   console.warn("[scene] unknown action:", action);
@@ -289,6 +296,69 @@ export function adoptSceneWidgets(scene, root) {
     }
   }
   return adopted;
+}
+
+/**
+ * Restore widgets to the cold-start column plan (natural size + stacked
+ * left/right). Clears persisted free-drag geometry.
+ *
+ * @param {import('./scene.js').Scene} scene
+ * @param {object} root
+ * @returns {import('./scene_object.js').SceneObject[]}
+ */
+export function resetSceneLayout(scene, root) {
+  if (!scene) return [];
+  clearSavedLayout();
+
+  const widgets = scene.all().filter((o) => o.type === "widget");
+  if (!widgets.length) return [];
+
+  const rootW =
+    (root && (root.clientWidth || root.offsetWidth)) ||
+    (typeof window !== "undefined" ? window.innerWidth : 800);
+  const rootH =
+    (root && (root.clientHeight || root.offsetHeight)) ||
+    (typeof window !== "undefined" ? window.innerHeight : 600);
+
+  const items = widgets.map((w) => {
+    const column = w.metadata?.column === "right" ? "right" : "left";
+    const width = Math.max(
+      1,
+      Number(w.minWidth) > 0 ? Number(w.minWidth) : w.width || 280
+    );
+    const height = Math.max(
+      1,
+      Number(w.minHeight) > 0 ? Number(w.minHeight) : w.height || 120
+    );
+    return { id: w.id, column, width, height };
+  });
+
+  const planned = planColumnLayout(items, {
+    rootWidth: rootW,
+    rootHeight: rootH,
+  });
+
+  const updated = [];
+  for (const w of widgets) {
+    const slot = planned.get(w.id);
+    if (!slot) continue;
+    w.width = slot.width;
+    w.height = slot.height;
+    w.position = clampPosition(
+      { x: slot.x, y: slot.y },
+      { width: w.width, height: w.height },
+      { width: rootW, height: rootH },
+      { margin: VIEWPORT_INSET }
+    );
+    w.grabbed = false;
+    w.hovered = false;
+    w.activeCorner = null;
+    w.render();
+    updated.push(w);
+  }
+
+  saveSceneLayout(scene);
+  return updated;
 }
 
 /** Wait for layout before measuring panel boxes. */

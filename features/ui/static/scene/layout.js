@@ -126,6 +126,19 @@ export function saveSceneLayout(scene, storage = defaultStorage()) {
 }
 
 /**
+ * Drop persisted widget geometry (next adopt / reset uses column plan only).
+ * @param {object | null | undefined} storage
+ */
+export function clearSavedLayout(storage = defaultStorage()) {
+  if (!storage || typeof storage.removeItem !== "function") return;
+  try {
+    storage.removeItem(LAYOUT_STORAGE_KEY);
+  } catch (_) {
+    /* private mode */
+  }
+}
+
+/**
  * Keep a box inside the scene root, optionally inset from the edges
  * so widgets never sit flush in hard-to-reach corners.
  *

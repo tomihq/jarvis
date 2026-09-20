@@ -1,6 +1,7 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { handleSceneEvent, initScene } from "./bootstrap.js";
+import { LAYOUT_STORAGE_KEY } from "./layout.js";
 
 function createMockElement(tag) {
   return {
@@ -17,10 +18,14 @@ function createMockElement(tag) {
   };
 }
 
-function createMockRoot() {
+function createMockRoot(size = {}) {
   const children = [];
   const root = {
     children,
+    clientWidth: size.width ?? 1000,
+    clientHeight: size.height ?? 800,
+    offsetWidth: size.width ?? 1000,
+    offsetHeight: size.height ?? 800,
     appendChild(el) {
       el.parentNode = this;
       children.push(el);
@@ -143,6 +148,73 @@ describe("handleSceneEvent", () => {
     assert.ok(obj);
     // 140×140 → (1000-140)/2 , (800-140)/2
     assert.deepEqual(obj.position, { x: 430, y: 330 });
+    api.gestureClient.disconnect();
+  });
+
+  it("reset_layout restores widgets to column plan", () => {
+    const root = createMockRoot({ width: 1000, height: 800 });
+    globalThis.document = {
+      createElement: createMockElement,
+      getElementById: () => root,
+      readyState: "complete",
+      addEventListener() {},
+      querySelectorAll: () => [],
+    };
+    globalThis.localStorage = {
+      store: {},
+      getItem(k) {
+        return this.store[k] ?? null;
+      },
+      setItem(k, v) {
+        this.store[k] = String(v);
+      },
+      removeItem(k) {
+        delete this.store[k];
+      },
+    };
+    const api = initScene(root);
+    const left = handleSceneEvent({
+      type: "scene",
+      action: "spawn",
+      objectType: "widget",
+      id: "w-left",
+      position: { x: 400, y: 400 },
+      width: 400,
+      height: 300,
+      metadata: { column: "left" },
+    });
+    const right = handleSceneEvent({
+      type: "scene",
+      action: "spawn",
+      objectType: "widget",
+      id: "w-right",
+      position: { x: 10, y: 10 },
+      width: 400,
+      height: 300,
+      metadata: { column: "right" },
+    });
+    // Simulate content floor used by real adopt.
+    left.minWidth = 240;
+    left.minHeight = 160;
+    right.minWidth = 240;
+    right.minHeight = 160;
+
+    const updated = handleSceneEvent({
+      type: "scene",
+      action: "reset_layout",
+    });
+    assert.ok(Array.isArray(updated));
+    assert.equal(updated.length, 2);
+    assert.equal(left.width, 240);
+    assert.equal(left.height, 160);
+    // Column padX is 24, but clamp uses VIEWPORT_INSET (48).
+    assert.equal(left.position.x, 48);
+    assert.equal(left.position.y, 96);
+    assert.equal(right.width, 240);
+    assert.equal(right.height, 160);
+    assert.ok(right.position.x > 500);
+    assert.equal(right.position.y, 96);
+    assert.ok(globalThis.localStorage.getItem(LAYOUT_STORAGE_KEY));
     api.gestureClient.disconnect();
   });
 });

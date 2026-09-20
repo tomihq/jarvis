@@ -111,3 +111,14 @@ def scene_update(
 
     event = bus.emit_scene("update", **payload)
     return {"ok": True, "event": event}
+
+
+def scene_reset_layout() -> dict[str, Any]:
+    """
+    Restore the HUD canvas to its initial column layout.
+
+    Clears free-drag / resize persistence and puts widgets back where they
+    were on cold start. Does not go through the LLM — voice router only.
+    """
+    event = bus.emit_scene("reset_layout")
+    return {"ok": True, "event": event}

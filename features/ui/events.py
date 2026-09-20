@@ -93,7 +93,7 @@ class EventBus:
         self.emit("spotify", **payload)
 
     def emit_scene(self, action: str, **payload: Any) -> dict[str, Any]:
-        """Broadcast a HUD scene action (spawn / remove / update metadata)."""
+        """Broadcast a HUD scene action (spawn / remove / update / reset_layout)."""
         event = {"action": action, **payload}
         self.emit("scene", **event)
         return {"type": "scene", **event}

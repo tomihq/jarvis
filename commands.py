@@ -85,6 +85,17 @@ COMMANDS = {
         "dangerous": False,
     },
 
+    "reset_layout": {
+        "call": "scene_reset_layout",
+        "aliases": [
+            "reset the layout",
+            "reset the ui",
+            "put the widgets back",
+        ],
+        "summary": "Reset the HUD canvas to the initial layout",
+        "dangerous": False,
+    },
+
     "help": {
         "info_only": True,
         "summary": "Explain what I can do",

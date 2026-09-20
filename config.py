@@ -153,6 +153,7 @@ RESPONSES = {
     "spotify_resume": "Resumed.",
     "spotify_next": "Next.",
     "spotify_previous": "Previous.",
+    "reset_layout": "Layout reset.",
     "help": "Here's what I can do.",
 }
 

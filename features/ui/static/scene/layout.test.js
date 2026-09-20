@@ -5,6 +5,7 @@ import {
   planColumnLayout,
   loadSavedLayout,
   saveSceneLayout,
+  clearSavedLayout,
   clampPosition,
 } from "./layout.js";
 
@@ -50,7 +51,7 @@ describe("planColumnLayout", () => {
 });
 
 describe("layout persistence", () => {
-  /** @type {{ store: Record<string, string>, getItem: Function, setItem: Function }} */
+  /** @type {{ store: Record<string, string>, getItem: Function, setItem: Function, removeItem: Function }} */
   let memory;
 
   beforeEach(() => {
@@ -61,6 +62,9 @@ describe("layout persistence", () => {
       },
       setItem(key, value) {
         this.store[key] = String(value);
+      },
+      removeItem(key) {
+        delete this.store[key];
       },
     };
   });
@@ -86,6 +90,12 @@ describe("layout persistence", () => {
       height: 100,
     });
     assert.ok(memory.store[LAYOUT_STORAGE_KEY]);
+  });
+
+  it("clearSavedLayout removes persisted geometry", () => {
+    memory.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ a: { x: 1, y: 2 } }));
+    clearSavedLayout(memory);
+    assert.equal(memory.getItem(LAYOUT_STORAGE_KEY), null);
   });
 
   it("clampPosition keeps boxes inside the root", () => {
