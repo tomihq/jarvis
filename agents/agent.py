@@ -1,6 +1,4 @@
-from datetime import datetime
 import time
-from zoneinfo import ZoneInfo
 
 import ollama
 
@@ -9,7 +7,6 @@ from computer.fake_provider import FakeUIProvider
 from computer.ollama_vision import OllamaVisionProvider
 from computer.pyautogui_provider import PyAutoGUIProvider
 from computer.tools import ComputerTools
-from features.session.session_memory import SessionMemory
 from system.tools import SystemTools
 from tools.registry import weather
 from tools.calendar import _get_service, _parse_datetime
@@ -17,18 +14,21 @@ from tools.web_search import web_search
 from tools import scene as scene_api
 from tools import spotify as spotify_api
 from tools import tv as tv_api
+from tools import memory_tools
+from tools import task_tools
 from config import CTX_LENGTH, MODEL
 from agents.prompt_builder import (
-    build_system_prompt,
     enabled_tool_names,
     filter_tools,
 )
+from agents.runtime import TurnContext
 from agents.screen_safety import (
     blocks_side_effect,
     format_inspect_observation,
     tools_after_inspect,
 )
 from agents.tool_grounding import default_grounding
+from state.jarvis_state import JarvisState
 
 ui_provider = PyAutoGUIProvider()
 vision_provider = OllamaVisionProvider()
@@ -459,6 +459,15 @@ TOOLS = {
     "scene_remove": scene_api.scene_remove,
     "scene_update": scene_api.scene_update,
     "scene_reset_layout": scene_api.scene_reset_layout,
+    "memory_remember": memory_tools.memory_remember,
+    "memory_list": memory_tools.memory_list,
+    "memory_recall": memory_tools.memory_recall,
+    "tasks_create": task_tools.tasks_create,
+    "tasks_create_many": task_tools.tasks_create_many,
+    "tasks_list": task_tools.tasks_list,
+    "tasks_resolve": task_tools.tasks_resolve,
+    "tasks_complete": task_tools.tasks_complete,
+    "current_time": task_tools.current_time,
 }
 
 
@@ -578,49 +587,72 @@ TOOL_METADATA = {
         "summary": "Reset the HUD canvas to the initial widget layout",
         "example": "Reset the layout",
     },
+    "memory_remember": {
+        "summary": "Persist a preference, decision, fact, or project note",
+        "example": "Remember that I prefer you to challenge my technical decisions",
+    },
+    "memory_list": {
+        "summary": "List long-term memory entries",
+        "example": "What preferences have you stored about me?",
+    },
+    "memory_recall": {
+        "summary": "Search long-term memory by keyword",
+        "example": "What did we decide about private data for Jarvis?",
+    },
+    "tasks_create": {
+        "summary": "Create one open task (supports due_in_minutes / due_at_local)",
+        "example": "Remind me in an hour to watch Iron Man 3",
+    },
+    "tasks_create_many": {
+        "summary": "Create several open tasks at once",
+        "example": "I need to pass two OS classes and two Linear Algebra classes",
+    },
+    "tasks_list": {
+        "summary": "List tasks by status",
+        "example": "What do I still have pending?",
+    },
+    "tasks_resolve": {
+        "summary": "Find tasks by title/tag substring (not full spoken language)",
+        "example": "Find the task whose title contains Álgebra Lineal #1",
+    },
+    "tasks_complete": {
+        "summary": "Mark a task done by id or title substring",
+        "example": "Complete the task Álgebra Lineal #1",
+    },
+    "current_time": {
+        "summary": "Get the host's current local datetime",
+        "example": "What time is it? / what time is in one hour?",
+    },
 }
 
 class Agent:
-    def __init__(self, cfg: dict, memory: SessionMemory):
+    def __init__(
+        self,
+        cfg: dict,
+        state: JarvisState,
+        *,
+        actor: str = "general",
+    ):
         self.cfg = cfg
-        self.memory = memory
+        self.state = state
+        self.actor = actor
+        # Convenience for call sites that still expect .memory
+        self.memory = state.session
 
     def _active_tools(self) -> dict:
         return filter_tools(TOOLS)
 
-    def _system_message(self) -> dict:
-        now = datetime.now().astimezone()
-
-        return {
-            "role": "system",
-            "content": (
-                build_system_prompt()
-                + f"\nCurrent datetime: {now.isoformat()}"
-                + f"\nTimezone: "
-                + f"{self.cfg.get('calendar_timezone', 'America/Argentina/Buenos_Aires')}"
-                + f"\nHome city: "
-                + f"{self.cfg.get('home_city', 'Buenos Aires')}"
-                + f"\nHome country: "
-                + f"{self.cfg.get('home_country', 'Argentina')}"
-            ),
-        }
-
     def ask(self, text: str) -> str:
-        self.memory.remember_user(text)
+        turn = TurnContext(
+            state=self.state,
+            cfg=self.cfg,
+            actor=self.actor,
+        )
+        turn.remember_user(text)
         active_tools = self._active_tools()
         grounding = default_grounding(enabled_tool_names())
 
-        messages = [
-            {
-                "role": "system",
-                "content": (
-                    self._system_message()["content"]
-                    + "\n\n"
-                    + self.memory.events_context()
-                ),
-            },
-            *self.memory.history(),
-        ]
+        messages = turn.build_messages()
 
         tools_used: set[str] = set()
 
@@ -666,7 +698,7 @@ class Agent:
                     )
                     continue
 
-                self.memory.remember_assistant(verdict.answer)
+                turn.remember_assistant(verdict.answer)
                 return verdict.answer
 
             # Ejecutamos TODAS las tools que pidió esta iteración
@@ -734,7 +766,11 @@ class Agent:
                     )
                     if detail is not None:
                         detail = str(detail)
-                self.memory.remember_tool(name, detail=detail)
+                    # Prefer nested task title when completing/creating.
+                    task = result.get("task")
+                    if isinstance(task, dict) and task.get("title"):
+                        detail = str(task["title"])
+                turn.remember_tool(name, detail=detail)
 
                 messages.append({
                     "role": "tool",

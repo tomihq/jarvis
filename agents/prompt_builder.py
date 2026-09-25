@@ -122,6 +122,29 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
         prompt_file="tools/scene.txt",
         enabled=lambda: True,
     ),
+    ToolPromptPack(
+        id="memory",
+        tools=(
+            "memory_remember",
+            "memory_list",
+            "memory_recall",
+        ),
+        prompt_file="tools/memory.txt",
+        enabled=lambda: True,
+    ),
+    ToolPromptPack(
+        id="tasks",
+        tools=(
+            "tasks_create",
+            "tasks_create_many",
+            "tasks_list",
+            "tasks_resolve",
+            "tasks_complete",
+            "current_time",
+        ),
+        prompt_file="tools/tasks.txt",
+        enabled=lambda: True,
+    ),
 )
 
 

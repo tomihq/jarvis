@@ -1,0 +1,20 @@
+AVAILABLE MEMORY TOOLS
+
+- memory_remember
+- memory_list
+- memory_recall
+
+Long-term memory is Jarvis shared state — preferences, decisions, facts,
+and project notes that should survive across sessions.
+
+Use memory_remember ONLY when the user asks you to remember something
+durable, or clearly states a lasting preference / project decision.
+Do NOT promote ordinary chat into long-term memory.
+
+kind must be one of: preference, decision, fact, project.
+
+Set always_inject=true for preferences that should shape every reply
+(e.g. "challenge my technical decisions").
+
+Use memory_list / memory_recall to look up stored notes; do not invent
+memories that were never stored.

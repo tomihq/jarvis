@@ -1,0 +1,66 @@
+"""Per-turn agent runtime: prompt slices + session writes. Does not own stores."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from agents.prompt_builder import build_system_prompt
+from state.jarvis_state import JarvisState
+
+
+@dataclass
+class TurnContext:
+    """Context for one agent turn over shared Jarvis state."""
+
+    state: JarvisState
+    cfg: dict
+    actor: str = "general"
+
+    @property
+    def session(self):
+        return self.state.session
+
+    def system_content(self) -> str:
+        now = datetime.now().astimezone()
+        parts = [
+            build_system_prompt(),
+            f"Current datetime: {now.isoformat()}",
+            f"Timezone: "
+            f"{self.cfg.get('calendar_timezone', 'America/Argentina/Buenos_Aires')}",
+            f"Home city: {self.cfg.get('home_city', 'Buenos Aires')}",
+            f"Home country: {self.cfg.get('home_country', 'Argentina')}",
+            self.session.events_context(),
+        ]
+
+        ltm_slice = self.state.long_term.always_inject_context()
+        if ltm_slice:
+            parts.append(ltm_slice)
+
+        return "\n\n".join(parts)
+
+    def build_messages(self) -> list[dict]:
+        return [
+            {
+                "role": "system",
+                "content": self.system_content(),
+            },
+            *self.session.history(),
+        ]
+
+    def remember_user(self, text: str) -> None:
+        self.session.remember_user(text)
+
+    def remember_assistant(self, text: str) -> None:
+        self.session.remember_assistant(text)
+
+    def remember_tool(
+        self,
+        tool: str,
+        detail: str | None = None,
+    ) -> None:
+        self.session.remember_tool(
+            tool,
+            detail=detail,
+            actor=self.actor,
+        )

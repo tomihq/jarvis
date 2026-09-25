@@ -31,6 +31,9 @@ DATA_DIR = (
     / "jarvis-assistant"
 )
 
+MEMORY_DIR = DATA_DIR / "memory"
+TASKS_DIR = DATA_DIR / "tasks"
+
 MODEL = "qwen3:4b-instruct"
 CTX_LENGTH = 8192
 
@@ -211,3 +214,6 @@ def ensure_dirs():
         parents=True,
         exist_ok=True,
     )
+
+    MEMORY_DIR.mkdir(parents=True, exist_ok=True)
+    TASKS_DIR.mkdir(parents=True, exist_ok=True)

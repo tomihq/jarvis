@@ -1480,20 +1480,53 @@ User:
 
 The second message can be interpreted using context from the first.
 
-Session memory is distinct from persistent memory.
+## Shared state (not owned by agents)
+
+Jarvis keeps structured shared state separate from any single agent:
+
+```text
+JarvisState
+├── SessionMemory     — current conversation + recent events (RAM)
+├── LongTermMemory    — preferences / decisions / facts (JSON on disk)
+├── TaskStore         — open/done tasks (JSON on disk)
+└── PlanStore         — stub plan grouping (JSON; no agent tools yet)
+```
+
+Agents and other components (voice, future Morning Routine, UI) **use**
+these stores via APIs or tools. They do not embed `TaskStore` / memory
+implementations inside the General Agent.
 
 ```text
 Session memory
     ↓
 temporary conversational context
-(+ recent actions / events)
+(+ recent actions / events, tagged with actor)
 
-Persistent memory
+Long-term memory
     ↓
-information stored between sessions
+typed persistent notes (preference | decision | fact | project)
+always_inject subset → system prompt; rest via memory_* tools
+
+Tasks
+    ↓
+structured pending work; match by id or casefold substring (no NL in store)
 ```
 
-Current memory is session-scoped: a sliding window of messages and recent events. Persistent memory across sessions is not a current focus.
+Paths (local-first):
+
+```text
+~/.local/share/jarvis-assistant/memory/long_term.json
+~/.local/share/jarvis-assistant/tasks/tasks.json
+~/.local/share/jarvis-assistant/tasks/plans.json
+```
+
+Session memory resets on goodbye / idle timeout. Long-term memory and
+tasks persist across sessions. Ordinary chat is never auto-promoted to
+long-term memory.
+
+Orchestration (`jarvis.py`) wires one `JarvisState` per voice session.
+The agent runtime (`TurnContext`) builds the prompt for a turn; the
+General Agent reasons and calls tools — it does not own the stores.
 
 ---
 
