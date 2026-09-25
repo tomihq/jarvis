@@ -38,10 +38,11 @@ def test_computer_inspect_is_enabled_and_prompted():
         "computer_inspect": lambda prompt: None,
         "system_info": lambda: None,
     }
+    # Full machine packs still expose computer when no utterance filter.
     filtered = filter_tools(fake)
     assert "computer_inspect" in filtered
 
-    prompt = build_system_prompt()
+    prompt = build_system_prompt({"computer", "weather"})
     assert "computer_inspect" in prompt
     assert "I don't understand this" in prompt
     assert "Do NOT claim you cannot see the screen" in prompt

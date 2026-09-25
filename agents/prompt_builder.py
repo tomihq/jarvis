@@ -1,12 +1,137 @@
-"""Compose the agent system prompt from enabled tool packs."""
+"""Compose per-turn agent context: only the packs this utterance needs.
+
+Machine-level `enabled()` still gates integrations (Spotify configured, etc.).
+Utterance selection further drops heavy packs so Ollama does not receive
+every tool schema + prompt file on every turn.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+
+# Always available on the conversational path (small schemas / prompts).
+CORE_PACK_IDS: frozenset[str] = frozenset(
+    {
+        "memory",
+        "tasks",
+        "weather",
+        "web_search",
+    }
+)
+
+# Heavy / domain packs: included only when the utterance (or recent
+# session tool use) suggests them. Substrings are casefold-matched.
+PACK_TRIGGERS: dict[str, tuple[str, ...]] = {
+    "system": (
+        "open ",
+        "open\t",
+        "launch",
+        "start ",
+        "abrí",
+        "abri ",
+        "abre ",
+        "abrir",
+        "ejecut",
+        "flatpak",
+        "which ",
+        "application",
+        "aplicación",
+        "aplicacion",
+        "browser",
+        "navegador",
+        "process",
+        "proceso",
+        "system info",
+        "sistema operativo",
+        "what os",
+    ),
+    "computer": (
+        "click",
+        "clic",
+        "screen",
+        "pantalla",
+        "type ",
+        "escrib",
+        "scroll",
+        "hotkey",
+        "shortcut",
+        "atalho",
+        "desktop",
+        "mouse",
+        "cursor",
+        "inspect",
+        "look at",
+        "mirá",
+        "mira ",
+        "what am i looking",
+        "qué estoy viendo",
+        "que estoy viendo",
+        "ui ",
+        "button",
+        "botón",
+        "boton",
+    ),
+    "spotify": (
+        "spotify",
+        "song",
+        "music",
+        "música",
+        "musica",
+        "canción",
+        "cancion",
+        "playlist",
+        "pause",
+        "pausá",
+        "pausa",
+        "resume",
+        "skip",
+        "next track",
+        "previous track",
+        "siguiente canción",
+        "play ",
+        "poné ",
+        "pone ",
+        "reproduc",
+    ),
+    "tv": (
+        " tv",
+        "tv ",
+        "television",
+        "televisor",
+        "tele ",
+        "stremio",
+        "netflix",
+        "google tv",
+        "android tv",
+    ),
+    "scene": (
+        "hud",
+        "scene",
+        "widget",
+        "canvas",
+        "layout",
+        "reset the layout",
+        "reset layout",
+    ),
+    "calendar": (
+        "calendar",
+        "calendario",
+        "agenda",
+        "meeting",
+        "reunión",
+        "reunion",
+        "schedule",
+        "evento",
+        "events",
+        "what do i have",
+        "qué tengo",
+        "que tengo",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -62,7 +187,6 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
             "computer_click_visual",
             "computer_type_focused",
             "computer_inspect",
-            # locate / click_at are used via other tools; keep rules even so.
         ),
         prompt_file="tools/computer.txt",
         enabled=lambda: True,
@@ -148,34 +272,148 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
 )
 
 
+def _tool_to_pack() -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    for pack in TOOL_PROMPT_PACKS:
+        for tool in pack.tools:
+            mapping[tool] = pack.id
+    return mapping
+
+
 def _read_prompt(relative: str) -> str:
     return (PROMPTS_DIR / relative).read_text(encoding="utf-8").strip()
 
 
-def enabled_packs() -> list[ToolPromptPack]:
+def machine_enabled_packs() -> list[ToolPromptPack]:
+    """Packs whose integration is available on this host."""
     return [pack for pack in TOOL_PROMPT_PACKS if pack.enabled()]
 
 
-def enabled_tool_names() -> set[str]:
+def enabled_packs() -> list[ToolPromptPack]:
+    """Backward-compatible alias: all machine-enabled packs (no utterance filter)."""
+    return machine_enabled_packs()
+
+
+def pack_ids_from_triggers(text: str) -> set[str]:
+    """Gated pack ids whose trigger substrings appear in the utterance."""
+    hay = f" {text.casefold()} "
+    hit: set[str] = set()
+    for pack_id, triggers in PACK_TRIGGERS.items():
+        for trig in triggers:
+            if trig.casefold() in hay:
+                hit.add(pack_id)
+                break
+    return hit
+
+
+def pack_ids_from_session_events(
+    events: Iterable[dict] | None,
+) -> set[str]:
+    """Keep packs warm if a recent session tool belonged to them."""
+    if not events:
+        return set()
+    mapping = _tool_to_pack()
+    hit: set[str] = set()
+    for event in events:
+        if event.get("type") != "tool":
+            continue
+        name = event.get("name")
+        pack_id = mapping.get(name) if isinstance(name, str) else None
+        if pack_id:
+            hit.add(pack_id)
+    return hit
+
+
+def select_pack_ids(
+    utterance: str,
+    *,
+    session_events: Iterable[dict] | None = None,
+) -> set[str]:
+    """Core + trigger hits + recent tool packs, intersected with machine enablement."""
+    machine = {p.id for p in machine_enabled_packs()}
+    selected = set(CORE_PACK_IDS)
+    selected |= pack_ids_from_triggers(utterance)
+    selected |= pack_ids_from_session_events(session_events)
+    return selected & machine
+
+
+def packs_for_ids(pack_ids: set[str]) -> list[ToolPromptPack]:
+    return [
+        pack
+        for pack in TOOL_PROMPT_PACKS
+        if pack.id in pack_ids and pack.enabled()
+    ]
+
+
+def enabled_tool_names(pack_ids: set[str] | None = None) -> set[str]:
+    packs = (
+        packs_for_ids(pack_ids)
+        if pack_ids is not None
+        else machine_enabled_packs()
+    )
     names: set[str] = set()
-    for pack in enabled_packs():
+    for pack in packs:
         names.update(pack.tools)
     return names
 
 
-def build_system_prompt() -> str:
-    """Core + personality + prompt files for every enabled pack."""
+def build_system_prompt(pack_ids: set[str] | None = None) -> str:
+    """Core + personality + prompt files for the selected packs."""
+    packs = (
+        packs_for_ids(pack_ids)
+        if pack_ids is not None
+        else machine_enabled_packs()
+    )
     parts = [
         _read_prompt("system.txt"),
         _read_prompt("personality.txt"),
     ]
-    for pack in enabled_packs():
+    for pack in packs:
         if pack.prompt_file:
             parts.append(_read_prompt(pack.prompt_file))
     return "\n\n".join(parts)
 
 
-def filter_tools(all_tools: dict) -> dict:
-    """Return only tools whose pack is enabled."""
-    allowed = enabled_tool_names()
+def filter_tools(
+    all_tools: dict,
+    pack_ids: set[str] | None = None,
+) -> dict:
+    """Return only tools whose pack is selected (and machine-enabled)."""
+    allowed = enabled_tool_names(pack_ids)
     return {name: fn for name, fn in all_tools.items() if name in allowed}
+
+
+@dataclass(frozen=True)
+class TurnContextBundle:
+    """What one agent turn should send to the model."""
+
+    pack_ids: frozenset[str]
+    system_prompt: str
+    tool_names: frozenset[str]
+
+    def filter_tools(self, all_tools: dict) -> dict:
+        return {
+            name: fn
+            for name, fn in all_tools.items()
+            if name in self.tool_names
+        }
+
+
+class ContextBuilder:
+    """Build a lean system prompt + tool allowlist for one utterance."""
+
+    def build(
+        self,
+        utterance: str,
+        *,
+        session_events: Iterable[dict] | None = None,
+    ) -> TurnContextBundle:
+        pack_ids = select_pack_ids(
+            utterance,
+            session_events=session_events,
+        )
+        return TurnContextBundle(
+            pack_ids=frozenset(pack_ids),
+            system_prompt=build_system_prompt(pack_ids),
+            tool_names=frozenset(enabled_tool_names(pack_ids)),
+        )

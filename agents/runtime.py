@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from agents.prompt_builder import build_system_prompt
+from agents.prompt_builder import ContextBuilder, TurnContextBundle
 from state.jarvis_state import JarvisState
 
 
@@ -16,15 +16,31 @@ class TurnContext:
     state: JarvisState
     cfg: dict
     actor: str = "general"
+    bundle: TurnContextBundle | None = None
 
     @property
     def session(self):
         return self.state.session
 
+    def select_for_utterance(self, utterance: str) -> TurnContextBundle:
+        """Pick packs/tools for this turn (core + triggers + warm session)."""
+        self.bundle = ContextBuilder().build(
+            utterance,
+            session_events=self.session.recent_events(),
+        )
+        return self.bundle
+
     def system_content(self) -> str:
         now = datetime.now().astimezone()
+        if self.bundle is not None:
+            prompt = self.bundle.system_prompt
+        else:
+            from agents.prompt_builder import build_system_prompt
+
+            prompt = build_system_prompt()
+
         parts = [
-            build_system_prompt(),
+            prompt,
             f"Current datetime: {now.isoformat()}",
             f"Timezone: "
             f"{self.cfg.get('calendar_timezone', 'America/Argentina/Buenos_Aires')}",

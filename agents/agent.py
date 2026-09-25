@@ -17,10 +17,6 @@ from tools import tv as tv_api
 from tools import memory_tools
 from tools import task_tools
 from config import CTX_LENGTH, MODEL
-from agents.prompt_builder import (
-    enabled_tool_names,
-    filter_tools,
-)
 from agents.runtime import TurnContext
 from agents.screen_safety import (
     blocks_side_effect,
@@ -639,9 +635,6 @@ class Agent:
         # Convenience for call sites that still expect .memory
         self.memory = state.session
 
-    def _active_tools(self) -> dict:
-        return filter_tools(TOOLS)
-
     def ask(self, text: str) -> str:
         turn = TurnContext(
             state=self.state,
@@ -649,8 +642,13 @@ class Agent:
             actor=self.actor,
         )
         turn.remember_user(text)
-        active_tools = self._active_tools()
-        grounding = default_grounding(enabled_tool_names())
+        bundle = turn.select_for_utterance(text)
+        print(
+            f"[agent] packs={sorted(bundle.pack_ids)} "
+            f"tools={len(bundle.tool_names)}"
+        )
+        active_tools = bundle.filter_tools(TOOLS)
+        grounding = default_grounding(set(bundle.tool_names))
 
         messages = turn.build_messages()
 
