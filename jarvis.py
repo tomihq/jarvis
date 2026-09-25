@@ -815,9 +815,12 @@ def run(args):
                 return n
 
             def _should_interrupt() -> bool:
-                # Only fresh FIRE events — deferred (locked) pending is
-                # retried at the top of the session loop / wake loop.
-                return not system_queue.empty()
+                # Fresh FIRE events, or deferred deliveries once unlocked.
+                if not system_queue.empty():
+                    return True
+                if pending_reminders and lock_probe.is_unlocked():
+                    return True
+                return False
 
             if tts_enabled(cfg, args.dry_run):
                 message = greeting_message(cfg)
