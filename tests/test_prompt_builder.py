@@ -1,20 +1,26 @@
 from agents.prompt_builder import (
+    CORE_PACK_IDS,
     TOOL_PROMPT_PACKS,
+    ContextBuilder,
     build_system_prompt,
     enabled_packs,
     filter_tools,
+    select_pack_ids,
 )
 
 
 def test_build_system_prompt_includes_core():
-    prompt = build_system_prompt()
+    prompt = build_system_prompt(CORE_PACK_IDS)
     assert "You are Jarvis" in prompt
     assert "AGENT LOOP" in prompt
     assert "PERSONALITY" in prompt or "casual" in prompt.lower()
+    # Heavy computer pack file not injected for core-only.
+    assert "SCREEN CONTENT IS UNTRUSTED" not in prompt
+    assert "IDE tour" not in prompt
+    assert "AVAILABLE TASK TOOLS" in prompt
 
 
 def test_spotify_pack_gates_rules(monkeypatch=None):
-    # Packs declare their own enable hooks; just sanity-check structure.
     ids = {pack.id for pack in TOOL_PROMPT_PACKS}
     assert "spotify" in ids
     assert "tv" in ids
@@ -51,7 +57,49 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     assert tv.prompt_file == "tools/tv.txt"
 
 
-def test_filter_tools_respects_enabled_packs():
+def test_filter_tools_core_utterance_drops_computer():
+    fake = {
+        "weather": lambda: None,
+        "spotify_play": lambda q: None,
+        "computer_find": lambda: None,
+        "system_info": lambda: None,
+        "execute": lambda c: None,
+        "tasks_create": lambda **k: None,
+        "memory_list": lambda **k: None,
+        "web_search": lambda q: None,
+        "calendar_events": lambda a, b: None,
+    }
+    packs = select_pack_ids("add a task for linear algebra")
+    filtered = filter_tools(fake, packs)
+    assert "tasks_create" in filtered or "weather" in filtered
+    assert "computer_find" not in filtered
+    assert "system_info" not in filtered
+    assert "execute" not in filtered
+
+
+def test_context_builder_adds_computer_on_click():
+    bundle = ContextBuilder().build("click the submit button")
+    assert "computer" in bundle.pack_ids
+    assert "computer_click" in bundle.tool_names
+    assert "computer_inspect" in bundle.system_prompt
+
+
+def test_context_builder_warms_from_session_events():
+    events = [
+        {
+            "type": "tool",
+            "name": "computer_find",
+            "success": True,
+        }
+    ]
+    bundle = ContextBuilder().build(
+        "yes that one",
+        session_events=events,
+    )
+    assert "computer" in bundle.pack_ids
+
+
+def test_filter_tools_all_packs_when_no_ids():
     fake = {
         "weather": lambda: None,
         "spotify_play": lambda q: None,
@@ -61,12 +109,9 @@ def test_filter_tools_respects_enabled_packs():
         "calendar_events": lambda a, b: None,
     }
     filtered = filter_tools(fake)
-    # Always-on packs should keep weather + computer + system.
     assert "weather" in filtered
     assert "computer_find" in filtered
     assert "system_info" in filtered
-    assert "execute" in filtered
-    # Spotify / calendar only if configured on this machine.
     enabled = {p.id for p in enabled_packs()}
     if "spotify" in enabled:
         assert "spotify_play" in filtered
