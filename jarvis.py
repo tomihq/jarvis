@@ -691,16 +691,20 @@ def run(args):
     from scheduling.delayed_job_service import DelayedJobService
     from scheduling.delivery import (
         drain_system_events,
-        flush_pending_reminders,
+        offer_deferred_recovery,
     )
     from scheduling.execution_policy import SessionLockProbe
     from scheduling.system_queue import SystemEventQueue
     from state.delayed_job_store import DelayedJobStore
     from state.jarvis_state import DEFAULT_TASKS_PATH
+    from state.task_reminder_use_cases import get_overdue_intentions
     from state.task_store import TaskStore
 
     system_queue = SystemEventQueue()
     pending_reminders: list = []
+    # Last recovery brief spoken out-of-session — primed into SessionMemory
+    # on the next voice session, then cleared. Domain content only.
+    last_recovery_brief: list[str] = []
     lock_probe = SessionLockProbe()
     delayed_jobs = DelayedJobStore(DEFAULT_DELAYED_JOBS_PATH)
     # Process-lifetime TaskStore for reconcile / pre-trigger reads.
@@ -730,8 +734,13 @@ def run(args):
     print("[jarvis] Waiting for wake word...")
     print(f"[jarvis] UI: {ui.url}  (make ui)")
 
+    def _store_recovery_brief(line: str) -> None:
+        last_recovery_brief.clear()
+        if line:
+            last_recovery_brief.append(line)
+
     def deliver_out_of_session() -> int:
-        """Deliver reminders without an active voice session."""
+        """Handle fires outside a voice session (deliver or recover)."""
         user_name = cfg.get("user_name") or DEFAULT_USER_NAME
         speak_fn = lambda t: speak(
             t, enabled=tts_enabled(cfg, args.dry_run)
@@ -745,12 +754,18 @@ def run(args):
             pending=pending_reminders,
             user_name=user_name,
         )
-        n += flush_pending_reminders(
+        # Unlock recovery: concrete overdue brief + stash for next session.
+        process_tasks.reload()
+        delayed_jobs.reload()
+        overdue = get_overdue_intentions(process_tasks, delayed_jobs)
+        n += offer_deferred_recovery(
             pending_reminders,
             speak=speak_fn,
             add_transcript=transcript,
             probe=lock_probe,
             user_name=user_name,
+            overdue=overdue,
+            on_spoken=_store_recovery_brief,
         )
         return n
 
@@ -784,6 +799,9 @@ def run(args):
 
             state = JarvisState.create(delayed_jobs=delayed_jobs)
             state.bind_tools(delayed_job_service=delayed_service)
+            if last_recovery_brief:
+                state.session.remember_assistant(last_recovery_brief[0])
+                last_recovery_brief.clear()
             agent = Agent(cfg, state)
             session = AuthSession()
             last_activity = time.monotonic()
@@ -797,6 +815,10 @@ def run(args):
                 transcript = lambda role, text: bus.add_transcript(
                     role, text
                 )
+
+                def on_spoken(line: str) -> None:
+                    state.session.remember_assistant(line)
+
                 n = drain_system_events(
                     system_queue,
                     speak=speak_fn,
@@ -805,12 +827,19 @@ def run(args):
                     pending=pending_reminders,
                     user_name=user_name,
                 )
-                n += flush_pending_reminders(
+                process_tasks.reload()
+                delayed_jobs.reload()
+                overdue = get_overdue_intentions(
+                    process_tasks, delayed_jobs
+                )
+                n += offer_deferred_recovery(
                     pending_reminders,
                     speak=speak_fn,
                     add_transcript=transcript,
                     probe=lock_probe,
                     user_name=user_name,
+                    overdue=overdue,
+                    on_spoken=on_spoken,
                 )
                 return n
 

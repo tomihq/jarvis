@@ -1570,10 +1570,13 @@ Consequently:
 1. A Task may remain `OPEN` after its linked reminder has already fired
    or been marked `triggered`.
 2. An open Task whose reminder is overdue is still a pending intention —
-   and is a valid candidate for a **future** proactive recovery UX
-   (e.g. after unlock: "You had things planned earlier — want me to
-   remind you?"). That recovery experience is **not implemented yet**;
-   this section only records the domain rule it will build on.
+   and is a candidate for **proactive recovery**: when deferred fires
+   become deliverable, Jarvis reads overdue intentions, speaks a
+   **concrete brief** (task titles / messages), writes that line into
+   SessionMemory (or primes the next session if spoken out-of-session),
+   then clears the ephemeral deferred buffer. Lock/unlock is only a
+   delivery gate for TTS — not the source of truth for what is overdue.
+   Recovery does **not** complete or cancel Tasks.
 3. Completing or cancelling the Task ends the intention, regardless of
    whether its reminder already fired or was cancelled.
 4. The DelayedJob scheduler must **not** infer Task status from the
@@ -1598,14 +1601,17 @@ Do **not** treat an overdue reminder as a completed Task, and do **not**
 auto-delete the Task↔Reminder association solely because `fire_at`
 elapsed.
 
-Read-side helper for a future recovery UX (no unlock / TTS yet):
+Read-side helpers for recovery (pure domain — no lock / TTS):
 
 ```text
 get_overdue_intentions(tasks, jobs) → list[OverdueIntention]
+build_overdue_recovery_brief(tasks, jobs, deferred=...) → list[...]
+format_overdue_recovery_speech(items) → str
 ```
 
-Returns open Tasks linked to a non-cancelled reminder whose `fire_at`
-is already past. Scheduler remains unaware of this query.
+Returns / formats open Tasks linked to a non-cancelled reminder whose
+`fire_at` is already past (plus optional deferred standalone nudges).
+Scheduler remains unaware of this query.
 
 To move the notify time without changing the intention:
 

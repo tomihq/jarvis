@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, Sequence
 
 from state.delayed_job_store import DelayedJobStore
 from state.models import DelayedJob, Task
@@ -25,16 +25,25 @@ class _Notifyable(Protocol):
 
 @dataclass(frozen=True)
 class OverdueIntention:
-    """Open Task whose linked reminder's fire_at is already in the past.
+    """Open Task (or standalone nudge) whose reminder fire_at is past.
 
-    Reminder overdue ≠ Task completed. This is a candidate for a future
-    proactive recovery UX — not a signal to close the Task.
+    Reminder overdue ≠ Task completed. Recovery may surface these to the
+    user; it must not auto-complete the Task.
     """
 
     task_id: str
     task_title: str
     reminder_id: str
     originally_due_at: str
+    message: str = ""
+
+    def label(self) -> str:
+        """Spoken label: prefer task title, else reminder message."""
+        title = (self.task_title or "").strip()
+        if title:
+            return title
+        msg = (self.message or "").strip()
+        return msg or "a reminder"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -42,6 +51,7 @@ class OverdueIntention:
             "task_title": self.task_title,
             "reminder_id": self.reminder_id,
             "originally_due_at": self.originally_due_at,
+            "message": self.message,
         }
 
 
@@ -176,17 +186,70 @@ def get_overdue_intentions(
             continue
         if fire_at > clock:
             continue
+        payload_msg = str((job.payload or {}).get("message") or "").strip()
         out.append(
             OverdueIntention(
                 task_id=task.id,
                 task_title=task.title,
                 reminder_id=job.id,
                 originally_due_at=job.fire_at,
+                message=payload_msg,
             )
         )
 
     out.sort(key=lambda item: item.originally_due_at)
     return out
+
+
+def build_overdue_recovery_brief(
+    tasks: TaskStore,
+    jobs: DelayedJobStore,
+    *,
+    now: datetime | None = None,
+    deferred: Sequence[OverdueIntention] | None = None,
+) -> list[OverdueIntention]:
+    """Durable overdue intentions plus optional deferred standalone nudges.
+
+    Pure read — no scheduler, TTS, unlock, or LLM. Deduplicates by
+    ``reminder_id`` (store wins over deferred). Does not complete Tasks.
+    """
+    overdue = get_overdue_intentions(tasks, jobs, now=now)
+    by_id = {item.reminder_id: item for item in overdue}
+    for item in deferred or ():
+        if not item.reminder_id:
+            continue
+        if item.reminder_id in by_id:
+            continue
+        by_id[item.reminder_id] = item
+    out = list(by_id.values())
+    out.sort(key=lambda item: item.originally_due_at or item.reminder_id)
+    return out
+
+
+def format_overdue_recovery_speech(
+    items: Sequence[OverdueIntention],
+    *,
+    user_name: str = "Tom",
+) -> str:
+    """Concrete recovery line listing overdue labels — no offer question."""
+    items = list(items or [])
+    if not items:
+        return ""
+    name = (user_name or "Tom").strip() or "Tom"
+    labels = [item.label() for item in items]
+    if len(labels) == 1:
+        return (
+            f"Hey {name}, you had something planned earlier: "
+            f"{labels[0]}."
+        )
+    shown = labels[:5]
+    body = "; ".join(shown)
+    if len(labels) > 5:
+        body += f"; and {len(labels) - 5} more"
+    return (
+        f"Hey {name}, you had {len(labels)} things planned earlier: "
+        f"{body}."
+    )
 
 
 def reschedule_reminder(

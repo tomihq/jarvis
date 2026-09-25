@@ -4,9 +4,12 @@ from datetime import datetime, timedelta, timezone
 
 from state.delayed_job_store import DelayedJobStore
 from state.task_reminder_use_cases import (
+    OverdueIntention,
+    build_overdue_recovery_brief,
     complete_task_and_cancel_reminder,
     create_reminder_only,
     create_task_with_reminder,
+    format_overdue_recovery_speech,
     get_overdue_intentions,
 )
 from state.task_store import TaskStore
@@ -43,6 +46,8 @@ def test_open_task_with_overdue_reminder(tmp_path):
     assert found[0].task_title == "Salir a correr"
     assert found[0].reminder_id == job.id
     assert found[0].originally_due_at == _past()
+    assert found[0].message == "Es hora de salir a correr"
+    assert found[0].label() == "Salir a correr"
 
 
 def test_completed_task_excluded(tmp_path):
@@ -156,3 +161,60 @@ def test_sorted_by_originally_due_at(tmp_path):
     )
     found = get_overdue_intentions(tasks, jobs, now=_now())
     assert [x.task_title for x in found] == ["First", "Second"]
+
+
+def test_build_brief_merges_deferred_standalone(tmp_path):
+    tasks = TaskStore(tmp_path / "tasks.json")
+    jobs = DelayedJobStore(tmp_path / "jobs.json")
+    task, job = create_task_with_reminder(
+        tasks,
+        jobs,
+        title="Salir a correr",
+        message="go run",
+        fire_at=_past(),
+    )
+    jobs.mark_triggered(job.id)
+    deferred = [
+        OverdueIntention(
+            task_id="",
+            task_title="",
+            reminder_id="standalone-1",
+            originally_due_at=_past(),
+            message="Stretch your back",
+        ),
+        # Duplicate of durable overdue — store wins.
+        OverdueIntention(
+            task_id=task.id,
+            task_title="",
+            reminder_id=job.id,
+            originally_due_at=_past(),
+            message="ignored duplicate",
+        ),
+    ]
+    brief = build_overdue_recovery_brief(
+        tasks,
+        jobs,
+        now=_now(),
+        deferred=deferred,
+    )
+    assert len(brief) == 2
+    by_id = {item.reminder_id: item for item in brief}
+    assert by_id[job.id].task_title == "Salir a correr"
+    assert by_id["standalone-1"].label() == "Stretch your back"
+
+
+def test_format_overdue_recovery_speech_concrete():
+    line = format_overdue_recovery_speech(
+        [
+            OverdueIntention(
+                task_id="t1",
+                task_title="Salir a correr",
+                reminder_id="j1",
+                originally_due_at=_past(),
+            )
+        ],
+        user_name="Tom",
+    )
+    assert line == (
+        "Hey Tom, you had something planned earlier: Salir a correr."
+    )

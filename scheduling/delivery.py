@@ -1,16 +1,22 @@
 """Runtime delivery of ReminderTriggered events.
 
-DelayedJobService only emits events. Delivery speaks the reminder text
-directly (no session Agent) so chat history cannot derail the message.
+Immediate delivery (PC unlocked at fire time): speak the reminder TTS.
+Deferred (PC locked): hold events; on unlock speak a concrete recovery
+brief of overdue items — do NOT replay the original reminder TTS
+automatically, and do NOT ask "want me to go over them?" without content.
 """
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from scheduling.events import ReminderTriggered
 from scheduling.execution_policy import SessionLockProbe, may_deliver
 from scheduling.system_queue import SystemEventQueue
+from state.task_reminder_use_cases import (
+    OverdueIntention,
+    format_overdue_recovery_speech,
+)
 
 
 def _short(job_id: str) -> str:
@@ -34,6 +40,66 @@ def reminder_speech(
     return f"Hey {name}, {message}"
 
 
+def deferred_as_intentions(
+    pending: Sequence[ReminderTriggered],
+) -> list[OverdueIntention]:
+    """Map deferred FIRE events into OverdueIntention for brief merge.
+
+    Used for standalone nudges (no task_id) that
+    ``get_overdue_intentions`` excludes. Task-linked deferred events
+    are normally already covered by the durable overdue query.
+    """
+    out: list[OverdueIntention] = []
+    for event in pending:
+        msg = str((event.payload or {}).get("message") or "").strip()
+        out.append(
+            OverdueIntention(
+                task_id=event.task_id or "",
+                task_title="",
+                reminder_id=event.job_id,
+                originally_due_at="",
+                message=msg,
+            )
+        )
+    return out
+
+
+def recovery_brief_speech(
+    items: Sequence[OverdueIntention],
+    *,
+    user_name: str = "Tom",
+) -> str:
+    """Concrete recovery TTS from overdue / deferred items."""
+    return format_overdue_recovery_speech(items, user_name=user_name)
+
+
+# Back-compat alias for older call sites / tests.
+def recovery_offer_speech(
+    *,
+    deferred_count: int = 0,
+    overdue: Sequence[OverdueIntention] | None = None,
+    user_name: str = "Tom",
+) -> str:
+    """Deprecated name — prefer recovery_brief_speech.
+
+    If overdue is empty but deferred_count > 0, synthesizes placeholder
+    standalone intentions so count-only callers still get a concrete line.
+    """
+    items = list(overdue or [])
+    if not items and deferred_count > 0:
+        items = [
+            OverdueIntention(
+                task_id="",
+                task_title="",
+                reminder_id=f"deferred-{i}",
+                originally_due_at="",
+                message="a reminder",
+            )
+            for i in range(deferred_count)
+        ]
+    return recovery_brief_speech(items, user_name=user_name)
+
+
 def try_deliver_reminder(
     event: ReminderTriggered,
     *,
@@ -43,7 +109,7 @@ def try_deliver_reminder(
     pending: list[ReminderTriggered] | None = None,
     user_name: str = "Tom",
 ) -> bool:
-    """Deliver one reminder if policy allows.
+    """Deliver one reminder if policy allows (unlocked at fire time).
 
     Returns True if delivered.
     Returns False if deferred to pending (e.g. PC locked).
@@ -60,7 +126,7 @@ def try_deliver_reminder(
             f"[reminder] DEFER id={job} "
             f"(PC locked / policy) msg={msg!r}"
         )
-        if pending is not None:
+        if pending is not None and event not in pending:
             pending.append(event)
         return False
 
@@ -84,7 +150,7 @@ def drain_system_events(
     pending: list[ReminderTriggered] | None = None,
     user_name: str = "Tom",
 ) -> int:
-    """Deliver all currently queued ReminderTriggered events."""
+    """Deliver unlocked fires; defer locked ones into pending."""
     delivered = 0
     while True:
         event = queue.get_nowait()
@@ -108,33 +174,58 @@ def drain_system_events(
     return delivered
 
 
-def flush_pending_reminders(
+def offer_deferred_recovery(
     pending: list[ReminderTriggered],
     *,
     speak: Callable[[str], Any],
     add_transcript: Callable[[str, str], Any] | None = None,
     probe: SessionLockProbe | None = None,
     user_name: str = "Tom",
+    overdue: Sequence[OverdueIntention] | None = None,
+    on_spoken: Callable[[str], Any] | None = None,
 ) -> int:
-    """Retry deferred reminders (e.g. after unlock)."""
+    """After unlock: speak a concrete overdue brief (not a vague offer).
+
+    Requires non-empty ``pending`` (deferred fires). Durable ``overdue``
+    enriches labels; deferred standalone events fill gaps. Invokes
+    ``on_spoken`` with the same line before clearing ``pending``. If
+    still locked, leaves pending untouched and returns 0.
+    """
     if not pending:
         return 0
-    print(
-        f"[reminder] flush deferred queue "
-        f"({len(pending)} waiting)"
-    )
-    still: list[ReminderTriggered] = []
-    delivered = 0
-    for event in pending:
-        if try_deliver_reminder(
-            event,
-            speak=speak,
-            add_transcript=add_transcript,
-            probe=probe,
-            pending=still,
-            user_name=user_name,
-        ):
-            delivered += 1
+
+    # All deferred items used require_unlocked=True in practice; check once.
+    if not may_deliver(
+        require_unlocked=True,
+        require_user_present=False,
+        probe=probe,
+    ):
+        return 0
+
+    # Prefer durable overdue; merge deferred for standalone-only fires.
+    items = list(overdue or [])
+    seen = {item.reminder_id for item in items}
+    for item in deferred_as_intentions(pending):
+        if item.reminder_id in seen:
+            continue
+        items.append(item)
+        seen.add(item.reminder_id)
+
+    if not items:
+        items = deferred_as_intentions(pending)
+
+    line = recovery_brief_speech(items, user_name=user_name)
+    if not line:
+        pending.clear()
+        return 0
+
+    count = len(pending)
+    if on_spoken is not None:
+        on_spoken(line)
+    print(f"[reminder] RECOVERY BRIEF → TTS  spoken={line!r}")
+    if add_transcript is not None:
+        add_transcript("assistant", line)
+    speak(line)
     pending.clear()
-    pending.extend(still)
-    return delivered
+    print(f"[reminder] RECOVERY SPOKEN count={count}")
+    return count
