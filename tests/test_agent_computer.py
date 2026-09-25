@@ -1,8 +1,8 @@
 from agents.agent import Agent
-from features.session.session_memory import SessionMemory
+from state.jarvis_state import JarvisState
 
 
-memory = SessionMemory()
+state = JarvisState.create()
 
 agent = Agent(
     cfg={
@@ -10,7 +10,7 @@ agent = Agent(
         "home_city": "Buenos Aires",
         "home_country": "Argentina",
     },
-    memory=memory,
+    state=state,
 )
 
 answer = agent.ask(

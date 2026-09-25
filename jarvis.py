@@ -43,11 +43,11 @@ from config import (
 from agents.agent import Agent, TOOLS
 from agents.intent_router import IntentRouter
 from features.audio.speaker import speaker_accept_threshold, verify_current_speaker, verify_speaker_profile
-from features.session.session_memory import SessionMemory
 from features.audio.tts import speak
 from features.session.auth_session import AuthSession, SESSION_TIMEOUT
 from features.ui.events import bus
 from features.ui.server import UiServer
+from state.jarvis_state import JarvisState
 
 try:
     import openwakeword
@@ -384,7 +384,7 @@ def process_one_command(
     dry_run: bool,
     greeted: bool,
     agent: Agent,
-    memory: SessionMemory,
+    state: JarvisState,
     router: IntentRouter,
     session: AuthSession,
     idle_timeout_seconds: float,
@@ -548,7 +548,7 @@ def process_one_command(
                 dry_run,
             )
 
-            memory.remember_action(
+            state.session.remember_action(
                 action=action,
                 success=result == 0,
             )
@@ -689,8 +689,8 @@ def run(args):
             # New session
             # ─────────────────────────────────────
 
-            memory = SessionMemory()
-            agent = Agent(cfg, memory)
+            state = JarvisState.create()
+            agent = Agent(cfg, state)
             session = AuthSession()
             last_activity = time.monotonic()
 
@@ -723,7 +723,7 @@ def run(args):
                         args.dry_run,
                         greeted,
                         agent,
-                        memory,
+                        state,
                         router,
                         session,
                         idle_timeout_seconds=remaining,
@@ -744,7 +744,7 @@ def run(args):
 
                     print("[jarvis] Sleeping...")
 
-                    memory.reset()
+                    state.reset_session()
                     session.invalidate()
                     bus.set_session(False)
 

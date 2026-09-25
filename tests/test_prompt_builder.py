@@ -21,6 +21,8 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     assert "computer" in ids
     assert "system" in ids
     assert "scene" in ids
+    assert "memory" in ids
+    assert "tasks" in ids
 
     system = next(p for p in TOOL_PROMPT_PACKS if p.id == "system")
     assert "execute" in system.tools
@@ -30,6 +32,15 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     scene = next(p for p in TOOL_PROMPT_PACKS if p.id == "scene")
     assert "scene_spawn" in scene.tools
     assert scene.prompt_file == "tools/scene.txt"
+
+    memory = next(p for p in TOOL_PROMPT_PACKS if p.id == "memory")
+    assert "memory_remember" in memory.tools
+    assert memory.prompt_file == "tools/memory.txt"
+
+    tasks = next(p for p in TOOL_PROMPT_PACKS if p.id == "tasks")
+    assert "tasks_complete" in tasks.tools
+    assert "current_time" in tasks.tools
+    assert tasks.prompt_file == "tools/tasks.txt"
 
     spotify = next(p for p in TOOL_PROMPT_PACKS if p.id == "spotify")
     assert "spotify_play" in spotify.tools

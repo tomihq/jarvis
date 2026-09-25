@@ -55,6 +55,10 @@ Accuracy comes from **system design**, not parameter count:
 3. **Typed tools** — the model selects tools and arguments; code executes.
 4. **Bounded prompts and registry** — less ambiguity, less invention.
 5. **Bounded session memory** — short history; no novel re-prefill every turn.
+6. **Shared state outside the agent** — SessionMemory, LongTermMemory, and
+   TaskStore are Jarvis services. The LLM path uses `memory_*` / `tasks_*`
+   tools; orchestration may also call the same stores deterministically
+   (e.g. list tasks) without inventing a second source of truth.
 
 With that, a small local model (`qwen3:4b-instruct`) is enough for the slow path. The goal is not to beat a cloud frontier model; it is to **decide well with little compute**.
 
