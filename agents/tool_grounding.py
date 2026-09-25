@@ -7,6 +7,7 @@ Domain-specific claim detectors live here so the agent loop only asks
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 import re
 from typing import Any, Callable, Pattern
 
@@ -154,7 +155,13 @@ class ToolGrounding:
         for rule in self._rules:
             confirmed = self._confirmations.get(rule.name)
             if confirmed is not None:
-                return GroundingVerdict(answer=confirmed)
+                return GroundingVerdict(
+                    answer=confirmed,
+                    log=(
+                        f"replacing answer with grounded "
+                        f"{rule.name} confirmation"
+                    ),
+                )
 
         return GroundingVerdict(answer=answer)
 
@@ -309,20 +316,37 @@ def reminders_create_confirmation(result: dict) -> str | None:
 
 
 def reminders_list_confirmation(result: dict) -> str | None:
-    """Speak only what reminders_list returned — never invent from chat."""
+    """Speak only what reminders_list returned — never invent relative times."""
     if result.get("ok") is False:
         return f"Couldn't list reminders: {result.get('error', 'error')}"
     jobs = result.get("jobs") or []
     if not jobs:
         return "You don't have any pending reminders."
+
+    now = datetime.now().astimezone()
     lines: list[str] = []
     for job in jobs:
         payload = job.get("payload") or {}
         msg = str(payload.get("message") or "reminder").strip()
         fire_at = str(job.get("fire_at") or "")
         clock = fire_at[11:16] if len(fire_at) >= 16 else fire_at
+        relative = ""
+        if fire_at:
+            try:
+                stamp = datetime.fromisoformat(fire_at)
+                if stamp.tzinfo is None:
+                    stamp = stamp.astimezone()
+                mins = int(round((stamp - now).total_seconds() / 60.0))
+                if mins <= 0:
+                    relative = " (due now)"
+                elif mins == 1:
+                    relative = " (in 1 minute)"
+                else:
+                    relative = f" (in {mins} minutes)"
+            except ValueError:
+                relative = ""
         if clock:
-            lines.append(f"{msg} at {clock}")
+            lines.append(f"{msg} at {clock}{relative}")
         else:
             lines.append(msg)
     if len(lines) == 1:
@@ -356,10 +380,11 @@ TASKS_RULE = ActionGroundingRule(
         r"\bI\s+(created|added|scheduled|cancelled|canceled|deleted|"
         r"cleared|removed)\s+(all\s+)?(the\s+)?(a\s+)?(task|reminder)s?\b|"
         # Invented inventory (must come from reminders_list / tasks_list)
-        r"\bhere\s+are\s+(your\s+)?(pending\s+)?reminders?\b|"
+        r"\bhere\s+are\s+(your\s+)?(pending\s+|current\s+)?reminders?\b|"
         r"\b(you\s+have|you've\s+got)\s+"
         r"(\d+|one|two|three|no|any)\s+(pending\s+)?reminders?\b|"
         r"\b(you\s+don't\s+have|no)\s+(any\s+)?(pending\s+)?reminders?\b|"
+        r"\bfires\s+in\s+\d+\s+minutes?\b|"
         r"\bte\s+(aviso|recordar[eé]|recordaré)\b|"
         r"\b(agend[eé]|cre[eé]|program[eé]|borr[eé]|cancel[eé]|"
         r"elimin[eé])\s+(todos\s+los\s+|un\s+)?(recordatorio|tarea)s?\b|"
