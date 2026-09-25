@@ -83,7 +83,7 @@ def record_command_until_silence(
     Returns empty audio on idle timeout or unusable speech.
     """
 
-    audio, _partial, _timed_out = record_command_adaptive(
+    audio, _partial, _timed_out, _interrupted = record_command_adaptive(
         max_seconds=max_seconds,
         soft_silence_seconds=silence_seconds,
         hard_silence_seconds=silence_seconds,
@@ -109,7 +109,8 @@ def record_command_adaptive(
     minimum_rms: float = 0.006,
     transcribe_partial: Callable[[np.ndarray], str] | None = None,
     idle_timeout_seconds: float | None = None,
-) -> tuple[np.ndarray, str, bool]:
+    should_interrupt: Callable[[], bool] | None = None,
+) -> tuple[np.ndarray, str, bool, bool]:
     """
     Wait quietly for speech, then record until soft/hard silence endpointing.
 
@@ -119,9 +120,11 @@ def record_command_adaptive(
 
     ``max_seconds`` applies only after speech starts.
     ``idle_timeout_seconds`` caps how long to wait for onset (None = forever).
+    ``should_interrupt`` — polled while waiting for onset; if True, returns
+    empty audio with interrupted=True (e.g. reminder ready to deliver).
     False onsets reset and keep waiting without console noise.
 
-    Returns ``(audio, partial_text, idle_timed_out)``.
+    Returns ``(audio, partial_text, idle_timed_out, interrupted)``.
     """
 
     block_seconds = 0.03
@@ -220,10 +223,18 @@ def record_command_adaptive(
         while True:
             if (
                 not speech_started
+                and should_interrupt is not None
+                and should_interrupt()
+            ):
+                print("[command] Interrupted (system event).")
+                return empty, "", False, True
+
+            if (
+                not speech_started
                 and idle_deadline is not None
                 and time.monotonic() >= idle_deadline
             ):
-                return empty, "", True
+                return empty, "", True, False
 
             if speech_started and utterance_blocks >= max_blocks:
                 break
@@ -331,10 +342,11 @@ def record_command_adaptive(
         or not chunks
         or speech_blocks < min_speech_blocks
     ):
-        return empty, "", False
+        return empty, "", False, False
 
     return (
         _speech_audio_from_chunks(chunks, speech_start_index),
         partial_text,
+        False,
         False,
     )

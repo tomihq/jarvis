@@ -416,10 +416,12 @@ def process_one_command(
     router: IntentRouter,
     session: AuthSession,
     idle_timeout_seconds: float,
+    should_interrupt=None,
 ):
     bus.set_state("listening")
 
     partial_text = ""
+    interrupted = False
     if cfg.get("endpointing_enabled", True):
         def _partial(audio_buf: np.ndarray) -> str:
             return transcribe_audio(
@@ -428,16 +430,19 @@ def process_one_command(
                 cfg["language"],
             )
 
-        audio, partial_text, idle_timed_out = record_command_adaptive(
-            max_seconds=cfg["command_seconds"],
-            soft_silence_seconds=float(
-                cfg.get("soft_silence_seconds", 0.9)
-            ),
-            hard_silence_seconds=float(
-                cfg.get("hard_silence_seconds", 2.2)
-            ),
-            transcribe_partial=_partial,
-            idle_timeout_seconds=idle_timeout_seconds,
+        audio, partial_text, idle_timed_out, interrupted = (
+            record_command_adaptive(
+                max_seconds=cfg["command_seconds"],
+                soft_silence_seconds=float(
+                    cfg.get("soft_silence_seconds", 0.9)
+                ),
+                hard_silence_seconds=float(
+                    cfg.get("hard_silence_seconds", 2.2)
+                ),
+                transcribe_partial=_partial,
+                idle_timeout_seconds=idle_timeout_seconds,
+                should_interrupt=should_interrupt,
+            )
         )
     else:
         audio = record_command_until_silence(
@@ -445,6 +450,10 @@ def process_one_command(
             idle_timeout_seconds=idle_timeout_seconds,
         )
         idle_timed_out = not has_minimum_audio(audio)
+
+    if interrupted:
+        bus.set_state("listening")
+        return "system_event", greeted
 
     if not has_minimum_audio(audio):
         bus.set_state("listening")
@@ -723,31 +732,25 @@ def run(args):
 
     def deliver_out_of_session() -> int:
         """Deliver reminders without an active voice session."""
-        state = JarvisState.create(delayed_jobs=delayed_jobs)
-        state.bind_tools(delayed_job_service=delayed_service)
-        agent = Agent(cfg, state)
+        user_name = cfg.get("user_name") or DEFAULT_USER_NAME
+        speak_fn = lambda t: speak(
+            t, enabled=tts_enabled(cfg, args.dry_run)
+        )
+        transcript = lambda role, text: bus.add_transcript(role, text)
         n = drain_system_events(
             system_queue,
-            ask=agent.ask,
-            speak=lambda t: speak(
-                t, enabled=tts_enabled(cfg, args.dry_run)
-            ),
-            add_transcript=lambda role, text: bus.add_transcript(
-                role, text
-            ),
+            speak=speak_fn,
+            add_transcript=transcript,
             probe=lock_probe,
             pending=pending_reminders,
+            user_name=user_name,
         )
         n += flush_pending_reminders(
             pending_reminders,
-            ask=agent.ask,
-            speak=lambda t: speak(
-                t, enabled=tts_enabled(cfg, args.dry_run)
-            ),
-            add_transcript=lambda role, text: bus.add_transcript(
-                role, text
-            ),
+            speak=speak_fn,
+            add_transcript=transcript,
             probe=lock_probe,
+            user_name=user_name,
         )
         return n
 
@@ -786,32 +789,35 @@ def run(args):
             last_activity = time.monotonic()
 
             def deliver_in_session() -> int:
+                user_name = cfg.get("user_name") or DEFAULT_USER_NAME
+                speak_fn = lambda t: speak(
+                    t,
+                    enabled=tts_enabled(cfg, args.dry_run),
+                )
+                transcript = lambda role, text: bus.add_transcript(
+                    role, text
+                )
                 n = drain_system_events(
                     system_queue,
-                    ask=agent.ask,
-                    speak=lambda t: speak(
-                        t,
-                        enabled=tts_enabled(cfg, args.dry_run),
-                    ),
-                    add_transcript=lambda role, text: bus.add_transcript(
-                        role, text
-                    ),
+                    speak=speak_fn,
+                    add_transcript=transcript,
                     probe=lock_probe,
                     pending=pending_reminders,
+                    user_name=user_name,
                 )
                 n += flush_pending_reminders(
                     pending_reminders,
-                    ask=agent.ask,
-                    speak=lambda t: speak(
-                        t,
-                        enabled=tts_enabled(cfg, args.dry_run),
-                    ),
-                    add_transcript=lambda role, text: bus.add_transcript(
-                        role, text
-                    ),
+                    speak=speak_fn,
+                    add_transcript=transcript,
                     probe=lock_probe,
+                    user_name=user_name,
                 )
                 return n
+
+            def _should_interrupt() -> bool:
+                # Only fresh FIRE events — deferred (locked) pending is
+                # retried at the top of the session loop / wake loop.
+                return not system_queue.empty()
 
             if tts_enabled(cfg, args.dry_run):
                 message = greeting_message(cfg)
@@ -848,7 +854,12 @@ def run(args):
                         router,
                         session,
                         idle_timeout_seconds=remaining,
+                        should_interrupt=_should_interrupt,
                     )
+
+                if result == "system_event":
+                    # Reminder arrived while listening — deliver and continue.
+                    continue
 
                 if result in ("goodbye", "idle_timeout"):
                     if result == "idle_timeout":
