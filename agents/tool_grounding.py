@@ -12,11 +12,12 @@ from typing import Any, Callable, Pattern
 
 ConfirmFn = Callable[[dict], str | None]
 
-# Model sometimes "calls" tools as chat text: `.spotify_play("…")` / `spotify_pause()`.
+# Model sometimes "calls" tools as chat text: `.spotify_play("…")` /
+# `tasks_create_with_reminder(\n  title=…\n)` mixed into the spoken reply.
 # That must never reach TTS — only real response.message.tool_calls execute.
 _PROSE_TOOL_CALL = re.compile(
-    r"^\s*\.?([a-z][a-z0-9_]*)\s*\(.*\)\s*\.?\s*$",
-    re.IGNORECASE | re.DOTALL,
+    r"(?:^|[\s.])([a-z][a-z0-9_]*)\s*\(",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 _PROSE_TOOL_NUDGE = (
@@ -89,13 +90,12 @@ class ToolGrounding:
         return None
 
     def _prose_tool_name(self, answer: str) -> str | None:
-        match = _PROSE_TOOL_CALL.match(answer or "")
-        if not match:
-            return None
-        name = match.group(1)
-        if name not in self._tool_names:
-            return None
-        return name
+        """Detect tool-call syntax embedded in prose (not whole-answer-only)."""
+        for match in _PROSE_TOOL_CALL.finditer(answer or ""):
+            name = match.group(1)
+            if name in self._tool_names:
+                return name
+        return None
 
     def review(self, answer: str, tools_used: set[str]) -> GroundingVerdict:
         # Vision/explain turns never authorize actions — do not nudge or
@@ -282,7 +282,79 @@ TV_RULE = ActionGroundingRule(
     },
 )
 
-DEFAULT_RULES: list[ActionGroundingRule] = [SPOTIFY_RULE, TV_RULE]
+
+def tasks_create_with_reminder_confirmation(result: dict) -> str | None:
+    if result.get("ok") is False:
+        return f"Couldn't set that reminder: {result.get('error', 'error')}"
+    task = result.get("task") or {}
+    job = result.get("job") or {}
+    title = task.get("title") or "that"
+    fire_at = job.get("fire_at") or ""
+    if fire_at:
+        # Keep TTS short — local clock fragment if present.
+        clock = fire_at[11:16] if len(fire_at) >= 16 else fire_at
+        return f'Got it — "{title}" is set, I\'ll remind you at {clock}.'
+    return f'Got it — "{title}" is set with a reminder.'
+
+
+def reminders_create_confirmation(result: dict) -> str | None:
+    if result.get("ok") is False:
+        return f"Couldn't set that reminder: {result.get('error', 'error')}"
+    job = result.get("job") or {}
+    fire_at = job.get("fire_at") or ""
+    if fire_at:
+        clock = fire_at[11:16] if len(fire_at) >= 16 else fire_at
+        return f"Got it — I'll remind you at {clock}."
+    return "Got it — reminder scheduled."
+
+
+TASKS_RULE = ActionGroundingRule(
+    name="tasks",
+    tools=frozenset(
+        {
+            "tasks_create",
+            "tasks_create_many",
+            "tasks_create_with_reminder",
+            "tasks_complete",
+            "reminders_create",
+            "reminders_list",
+        }
+    ),
+    claim_pattern=re.compile(
+        r"("
+        r"\bI('ll| will)\s+remind\b|"
+        r"\bI('ve| have)\s+(just\s+)?(set|created|scheduled|added)\b.{0,40}"
+        r"\b(reminder|task|to-?do)\b|"
+        r"\b(reminder|task)\s+(is\s+)?(set|scheduled|created|added)\b|"
+        r"\bI\s+(created|added|scheduled)\s+(a\s+)?(task|reminder)\b|"
+        r"\bte\s+(aviso|recordar[eé]|recordaré)\b|"
+        r"\b(agend[eé]|cre[eé]|program[eé])\s+(un\s+)?(recordatorio|tarea)\b|"
+        r"\b(recordatorio|tarea)\s+(list[oa]|cread[oa]|programad[oa])\b"
+        r")",
+        re.IGNORECASE,
+    ),
+    nudge=(
+        "[Jarvis runtime] You claimed a task/reminder without calling a tool "
+        "this turn. Call tasks_create_with_reminder (task + remind me) or "
+        "reminders_create (nudge only) / tasks_create now via the real "
+        "tool-calling API — do NOT print function-call text. Then confirm "
+        "briefly from the tool result only."
+    ),
+    fallback=(
+        "I didn't actually schedule that yet — I need to call the reminder "
+        "tool properly. Say it again and I'll set it."
+    ),
+    confirmers={
+        "tasks_create_with_reminder": tasks_create_with_reminder_confirmation,
+        "reminders_create": reminders_create_confirmation,
+    },
+)
+
+DEFAULT_RULES: list[ActionGroundingRule] = [
+    SPOTIFY_RULE,
+    TV_RULE,
+    TASKS_RULE,
+]
 
 
 def default_grounding(active_tool_names: set[str]) -> ToolGrounding:

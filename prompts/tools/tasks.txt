@@ -13,9 +13,12 @@ AVAILABLE TASK TOOLS
 Tasks are structured Jarvis state (TaskStore), not chat memory.
 Any component may read/write the same store; you do not own it.
 
-Saying you will create a task is NOT enough — you MUST call
-tasks_create (or tasks_create_many / tasks_create_with_reminder)
-in THIS turn before confirming.
+Saying you will create a task is NOT enough — you MUST issue a real
+tool call (structured tool_calls) in THIS turn before confirming.
+
+NEVER write tool names or Python/function-call syntax in your spoken
+reply (e.g. never output "tasks_create_with_reminder(...)" as text).
+That does not run. Only the tool-calling API runs tools.
 
 The store does not understand language. Matching is by id or by a
 distinctive title substring (tasks_resolve / tasks_complete
@@ -24,31 +27,42 @@ title_contains).
 WHEN / DUE TIMES
 
 Relative phrases ("in an hour", "en una hora", "in 30 minutes"):
-- Call tasks_create with due_in_minutes (60, 30, …).
+- Use due_in_minutes (60, 30, …) on the create tool.
 - The tool uses the host clock — do NOT invent an ISO datetime.
 - Do NOT use calendar_events to learn what time it is now.
 
 Absolute clock today ("at 19:00", "a las 19"):
-- Call tasks_create with due_at_local="19:00".
+- Use due_at_local="19:00".
 
 REMINDERS ("avisame", "remind me", "recordame")
 
+The reminder `message` (what gets spoken later) MUST be in the same
+language as the user's latest request. Do not default to Spanish when
+the user spoke English, or vice versa.
+
 When the user wants both a to-do AND to be notified at a time:
-- Call tasks_create_with_reminder ONCE (title + fire time + optional
+- Call tasks_create_with_reminder once (title + fire time + optional
   message). Do NOT call tasks_create and reminders_create separately
   for that case — that can leave a partial Task without a reminder.
-- Example: "Mañana tengo que estudiar Álgebra y avisame a las 18"
-  → tasks_create_with_reminder(
-        title="Estudiar Álgebra",
-        message="Es hora de estudiar Álgebra",
-        due_at_local="18:00",
-      )
-- Example: "Avisame a las 19 que tengo que salir a correr"
-  → tasks_create_with_reminder(
-        title="Salir a correr",
-        message="Es hora de salir a correr",
-        due_at_local="19:00",
-      )
+- "Mañana tengo que estudiar Álgebra y avisame a las 18"
+  → tool tasks_create_with_reminder
+    title="Estudiar Álgebra"
+    message="Es hora de estudiar Álgebra"
+    due_at_local="18:00"
+- "Avisame a las 19 que tengo que salir a correr"
+  → tool tasks_create_with_reminder
+    title="Salir a correr"
+    message="Es hora de salir a correr"
+    due_at_local="19:00"
+- "Remind me in two hours to go for a run"
+  → tool tasks_create_with_reminder
+    title="Go for a run"
+    message="Time to go for a run"
+    due_in_minutes=120
+- "Remind me in one minute to go to the bathroom"
+  → tool reminders_create (or tasks_create_with_reminder)
+    message="Time to go to the bathroom"
+    due_in_minutes=1
 
 Use reminders_create only for a standalone nudge with no new Task.
 
@@ -65,8 +79,8 @@ If dues differ, call tasks_create once per item (not create_many).
 If an item also needs a reminder, use tasks_create_with_reminder.
 
 Example: "Iron Man in an hour; Linear Algebra at 19:00"
-→ tasks_create(title="Watch Iron Man 3", due_in_minutes=60)
-→ tasks_create(title="Linear Algebra class", due_at_local="19:00")
+→ tasks_create title="Watch Iron Man 3" due_in_minutes=60
+→ tasks_create title="Linear Algebra class" due_at_local="19:00"
 
 To complete work the user describes in natural language:
 1. Prefer tasks_list, pick the right id, then tasks_complete(task_id=...).
@@ -78,5 +92,5 @@ To complete work the user describes in natural language:
 4. If the tool returns ambiguous candidates, ask which one — do not guess.
 
 List pending work with tasks_list(status="open").
-Confirm briefly after create/complete using the tool result titles
-(include due when present).
+After a successful tool result, confirm in one short spoken sentence
+(title + when). Never paste tool syntax into the reply.

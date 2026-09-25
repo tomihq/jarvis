@@ -7,5 +7,8 @@ REMINDER TOOLS (also listed under tasks)
 Never invent fire times. Use due_in_minutes or due_at_local so the
 host clock resolves the timestamp.
 
+Write `message` in the same language the user used (English request →
+English message; Spanish request → Spanish message).
+
 When a reminder fires later, Jarvis delivers it as a system turn —
 you do not need to poll or reschedule it yourself.

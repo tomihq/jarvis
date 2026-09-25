@@ -61,7 +61,8 @@ def tasks_create_with_reminder(
 
     Args:
         title: Short task title.
-        message: Reminder text spoken later. Defaults to the title.
+        message: Reminder text spoken later. Same language as the user.
+            Defaults to the title.
         due: Optional absolute ISO datetime for the reminder.
         due_in_minutes: Optional offset from now.
         due_at_local: Optional local clock time today as HH:MM.
@@ -122,7 +123,8 @@ def reminders_create(
     to an existing task_id.
 
     Args:
-        message: Text to deliver when the reminder fires.
+        message: Text to deliver when the reminder fires. Use the same
+            language as the user's request.
         due: Optional absolute ISO datetime.
         due_in_minutes: Optional offset from now.
         due_at_local: Optional local clock time today as HH:MM.
