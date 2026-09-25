@@ -45,6 +45,8 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
 
     tasks = next(p for p in TOOL_PROMPT_PACKS if p.id == "tasks")
     assert "tasks_complete" in tasks.tools
+    assert "tasks_create_with_reminder" in tasks.tools
+    assert "reminders_create" in tasks.tools
     assert "current_time" in tasks.tools
     assert tasks.prompt_file == "tools/tasks.txt"
 

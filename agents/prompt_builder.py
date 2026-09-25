@@ -261,10 +261,13 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
         tools=(
             "tasks_create",
             "tasks_create_many",
+            "tasks_create_with_reminder",
             "tasks_list",
             "tasks_resolve",
             "tasks_complete",
             "current_time",
+            "reminders_create",
+            "reminders_list",
         ),
         prompt_file="tools/tasks.txt",
         enabled=lambda: True,

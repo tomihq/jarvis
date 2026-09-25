@@ -144,6 +144,10 @@ class TaskStore:
     def cancel(self, task_id: str) -> Task | None:
         return self.update(task_id, status="cancelled")
 
+    def reload(self) -> None:
+        """Re-read from disk (other process/session may have written)."""
+        self._load()
+
     def _load(self) -> None:
         if not self.path.exists():
             self._tasks = []

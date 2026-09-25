@@ -272,7 +272,18 @@ def load_wakeword_model():
         raise SystemExit(f"No pude cargar el modelo wake-word Jarvis: {exc}") from exc
 
 
-def wait_for_jarvis(wake_model, threshold: float):
+def wait_for_jarvis(
+    wake_model,
+    threshold: float,
+    *,
+    system_queue=None,
+    pending_reminders=None,
+    on_system_event=None,
+):
+    """Block until wake word, or return after delivering a system reminder.
+
+    Returns ("wake", score) or ("reminder", None).
+    """
 
     print(
         "[wake] Esperando "
@@ -281,6 +292,7 @@ def wait_for_jarvis(wake_model, threshold: float):
     )
 
     last_print = 0.0
+    lock_check_frames = 0
 
     with sd.InputStream(
         samplerate=SAMPLE_RATE,
@@ -290,6 +302,22 @@ def wait_for_jarvis(wake_model, threshold: float):
     ) as stream:
 
         while True:
+            if on_system_event is not None:
+                has_queued = (
+                    system_queue is not None
+                    and not system_queue.empty()
+                )
+                has_pending = bool(pending_reminders)
+                # Pending unlock: re-check ~1/s (12 frames @ 80ms).
+                lock_check_frames += 1
+                due_pending_check = has_pending and lock_check_frames >= 12
+                if due_pending_check:
+                    lock_check_frames = 0
+                if has_queued or due_pending_check:
+                    delivered = on_system_event()
+                    if delivered:
+                        return "reminder", None
+
             audio, overflowed = stream.read(
                 WAKE_BLOCK_SAMPLES
             )
@@ -343,7 +371,7 @@ def wait_for_jarvis(wake_model, threshold: float):
                 except Exception:
                     pass
 
-                return score
+                return "wake", score
 
 
 def load_whisper(cfg):
@@ -650,6 +678,33 @@ def run(args):
     spotify_poller = PlaybackPoller()
     spotify_poller.start()
 
+    from config import DEFAULT_DELAYED_JOBS_PATH
+    from scheduling.delayed_job_service import DelayedJobService
+    from scheduling.delivery import (
+        drain_system_events,
+        flush_pending_reminders,
+    )
+    from scheduling.execution_policy import SessionLockProbe
+    from scheduling.system_queue import SystemEventQueue
+    from state.delayed_job_store import DelayedJobStore
+    from state.jarvis_state import DEFAULT_TASKS_PATH
+    from state.task_store import TaskStore
+
+    system_queue = SystemEventQueue()
+    pending_reminders: list = []
+    lock_probe = SessionLockProbe()
+    delayed_jobs = DelayedJobStore(DEFAULT_DELAYED_JOBS_PATH)
+    # Process-lifetime TaskStore for reconcile / pre-trigger reads.
+    # Per-session JarvisState uses the same path (shared JSON).
+    process_tasks = TaskStore(DEFAULT_TASKS_PATH)
+    delayed_service = DelayedJobService(
+        delayed_jobs,
+        on_trigger=system_queue.put,
+        task_store=process_tasks,
+    )
+    delayed_service.start()
+    # Startup banner already printed by DelayedJobService.start()
+
     wake = load_wakeword_model()
     whisper = load_whisper(cfg)
 
@@ -666,6 +721,36 @@ def run(args):
     print("[jarvis] Waiting for wake word...")
     print(f"[jarvis] UI: {ui.url}  (make ui)")
 
+    def deliver_out_of_session() -> int:
+        """Deliver reminders without an active voice session."""
+        state = JarvisState.create(delayed_jobs=delayed_jobs)
+        state.bind_tools(delayed_job_service=delayed_service)
+        agent = Agent(cfg, state)
+        n = drain_system_events(
+            system_queue,
+            ask=agent.ask,
+            speak=lambda t: speak(
+                t, enabled=tts_enabled(cfg, args.dry_run)
+            ),
+            add_transcript=lambda role, text: bus.add_transcript(
+                role, text
+            ),
+            probe=lock_probe,
+            pending=pending_reminders,
+        )
+        n += flush_pending_reminders(
+            pending_reminders,
+            ask=agent.ask,
+            speak=lambda t: speak(
+                t, enabled=tts_enabled(cfg, args.dry_run)
+            ),
+            add_transcript=lambda role, text: bus.add_transcript(
+                role, text
+            ),
+            probe=lock_probe,
+        )
+        return n
+
     # ─────────────────────────────────────────
     # Main loop
     # ─────────────────────────────────────────
@@ -675,11 +760,16 @@ def run(args):
             bus.set_state("idle")
             bus.set_session(False)
 
-            # Esperamos "Hey Jarvis"
-            wait_for_jarvis(
+            kind, _score = wait_for_jarvis(
                 wake,
                 cfg["wake_threshold"],
+                system_queue=system_queue,
+                pending_reminders=pending_reminders,
+                on_system_event=deliver_out_of_session,
             )
+            if kind == "reminder":
+                # Delivered outside a voice session; keep waiting.
+                continue
 
             print("[jarvis] ✓ Session active")
             bus.set_session(True)
@@ -689,10 +779,39 @@ def run(args):
             # New session
             # ─────────────────────────────────────
 
-            state = JarvisState.create()
+            state = JarvisState.create(delayed_jobs=delayed_jobs)
+            state.bind_tools(delayed_job_service=delayed_service)
             agent = Agent(cfg, state)
             session = AuthSession()
             last_activity = time.monotonic()
+
+            def deliver_in_session() -> int:
+                n = drain_system_events(
+                    system_queue,
+                    ask=agent.ask,
+                    speak=lambda t: speak(
+                        t,
+                        enabled=tts_enabled(cfg, args.dry_run),
+                    ),
+                    add_transcript=lambda role, text: bus.add_transcript(
+                        role, text
+                    ),
+                    probe=lock_probe,
+                    pending=pending_reminders,
+                )
+                n += flush_pending_reminders(
+                    pending_reminders,
+                    ask=agent.ask,
+                    speak=lambda t: speak(
+                        t,
+                        enabled=tts_enabled(cfg, args.dry_run),
+                    ),
+                    add_transcript=lambda role, text: bus.add_transcript(
+                        role, text
+                    ),
+                    probe=lock_probe,
+                )
+                return n
 
             if tts_enabled(cfg, args.dry_run):
                 message = greeting_message(cfg)
@@ -710,6 +829,8 @@ def run(args):
             # ─────────────────────────────────────
 
             while True:
+                deliver_in_session()
+
                 remaining = SESSION_TIMEOUT - (
                     time.monotonic() - last_activity
                 )
@@ -765,6 +886,7 @@ def run(args):
                 cfg["cooldown_seconds"]
             )
     finally:
+        delayed_service.stop()
         spotify_poller.stop()
         ui.stop()
 

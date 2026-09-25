@@ -292,6 +292,8 @@ def tasks_complete(
     Prefer task_id when known. If title_contains matches several tasks,
     do not guess — return candidates so you can ask the user.
 
+    Also cancels any pending reminders linked to that task.
+
     Args:
         task_id: Exact task id when known.
         title_contains: Substring from the task title when id is unknown.
@@ -299,10 +301,7 @@ def tasks_complete(
     store = _store()
 
     if task_id:
-        task = store.complete(task_id)
-        if task is None:
-            return {"ok": False, "error": f"Unknown task id: {task_id}"}
-        return {"ok": True, "task": task.to_dict()}
+        return _complete_with_reminders(task_id)
 
     if not title_contains:
         return {
@@ -314,11 +313,7 @@ def tasks_complete(
         store.find(title_contains=title_contains, status="open")
     )
     if resolved.status == "matched" and resolved.task is not None:
-        task = store.complete(resolved.task.id)
-        return {
-            "ok": True,
-            "task": task.to_dict() if task else None,
-        }
+        return _complete_with_reminders(resolved.task.id)
 
     if resolved.status == "ambiguous":
         return {
@@ -328,3 +323,27 @@ def tasks_complete(
         }
 
     return {"ok": False, "error": "No matching open task"}
+
+
+def _complete_with_reminders(task_id: str) -> dict:
+    """Complete task and cancel linked reminders via use-case when bound."""
+    from state import task_reminder_use_cases as use_cases
+    from tools import reminder_tools
+
+    jobs = getattr(reminder_tools, "_jobs", None)
+    service = getattr(reminder_tools, "_service", None)
+    if jobs is not None:
+        task, cancelled = use_cases.complete_task_and_cancel_reminder(
+            _store(),
+            jobs,
+            task_id,
+            service=service,
+        )
+        if task is None:
+            return {"ok": False, "error": f"Unknown task id: {task_id}"}
+        return use_cases.result_dicts(task, cancelled=cancelled)
+
+    task = _store().complete(task_id)
+    if task is None:
+        return {"ok": False, "error": f"Unknown task id: {task_id}"}
+    return {"ok": True, "task": task.to_dict()}

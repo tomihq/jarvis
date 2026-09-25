@@ -15,6 +15,7 @@ from tools import scene as scene_api
 from tools import spotify as spotify_api
 from tools import tv as tv_api
 from tools import memory_tools
+from tools import reminder_tools
 from tools import task_tools
 from config import CTX_LENGTH, MODEL
 from agents.runtime import TurnContext
@@ -460,10 +461,13 @@ TOOLS = {
     "memory_recall": memory_tools.memory_recall,
     "tasks_create": task_tools.tasks_create,
     "tasks_create_many": task_tools.tasks_create_many,
+    "tasks_create_with_reminder": reminder_tools.tasks_create_with_reminder,
     "tasks_list": task_tools.tasks_list,
     "tasks_resolve": task_tools.tasks_resolve,
     "tasks_complete": task_tools.tasks_complete,
     "current_time": task_tools.current_time,
+    "reminders_create": reminder_tools.reminders_create,
+    "reminders_list": reminder_tools.reminders_list,
 }
 
 
@@ -597,11 +601,15 @@ TOOL_METADATA = {
     },
     "tasks_create": {
         "summary": "Create one open task (supports due_in_minutes / due_at_local)",
-        "example": "Remind me in an hour to watch Iron Man 3",
+        "example": "Add a task to watch Iron Man 3 in an hour",
     },
     "tasks_create_many": {
         "summary": "Create several open tasks at once",
         "example": "I need to pass two OS classes and two Linear Algebra classes",
+    },
+    "tasks_create_with_reminder": {
+        "summary": "Create a task and schedule a reminder (single operation)",
+        "example": "Remind me at 19:00 to go for a run",
     },
     "tasks_list": {
         "summary": "List tasks by status",
@@ -612,12 +620,20 @@ TOOL_METADATA = {
         "example": "Find the task whose title contains Álgebra Lineal #1",
     },
     "tasks_complete": {
-        "summary": "Mark a task done by id or title substring",
+        "summary": "Mark a task done by id or title substring (cancels its reminder)",
         "example": "Complete the task Álgebra Lineal #1",
     },
     "current_time": {
         "summary": "Get the host's current local datetime",
         "example": "What time is it? / what time is in one hour?",
+    },
+    "reminders_create": {
+        "summary": "Schedule a standalone reminder (no new task)",
+        "example": "Just nudge me at 18:00 about dinner",
+    },
+    "reminders_list": {
+        "summary": "List pending reminders",
+        "example": "What reminders do I have?",
     },
 }
 

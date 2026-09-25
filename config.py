@@ -33,6 +33,7 @@ DATA_DIR = (
 
 MEMORY_DIR = DATA_DIR / "memory"
 TASKS_DIR = DATA_DIR / "tasks"
+DEFAULT_DELAYED_JOBS_PATH = TASKS_DIR / "delayed_jobs.json"
 
 MODEL = "qwen3:4b-instruct"
 CTX_LENGTH = 8192
