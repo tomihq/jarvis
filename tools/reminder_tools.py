@@ -173,6 +173,101 @@ def reminders_list() -> dict:
     }
 
 
+def reminders_cancel(
+    job_id: str | None = None,
+    message_contains: str | None = None,
+    all_pending: bool = False,
+) -> dict:
+    """
+    Cancel pending reminder(s).
+
+    Use when the user asks to delete / cancel / clear reminders.
+    Prefer job_id from reminders_list. For "cancel all reminders",
+    pass all_pending=True.
+
+    Args:
+        job_id: Exact delayed-job id when known.
+        message_contains: Substring of the reminder message to match.
+        all_pending: If true, cancel every pending reminder.
+    """
+    store = _job_store()
+    service = _service
+
+    if all_pending:
+        pending = list(store.list_pending())
+        cancelled = []
+        for job in pending:
+            if service is not None:
+                service.cancel(job.id)
+            else:
+                store.cancel(job.id)
+            cancelled.append(store.get(job.id) or job)
+        print(
+            f"[reminder] CANCEL all — {len(cancelled)} job(s)"
+        )
+        return {
+            "ok": True,
+            "count": len(cancelled),
+            "cancelled_jobs": [
+                j.to_dict() for j in cancelled if j is not None
+            ],
+        }
+
+    if job_id:
+        before = store.get(job_id)
+        if before is None:
+            return {"ok": False, "error": f"Unknown job id: {job_id}"}
+        if before.status != "pending":
+            return {
+                "ok": False,
+                "error": f"Job is not pending (status={before.status})",
+                "job": before.to_dict(),
+            }
+        if service is not None:
+            job = service.cancel(job_id)
+        else:
+            job = store.cancel(job_id)
+        return {
+            "ok": True,
+            "count": 1 if job else 0,
+            "cancelled_jobs": [job.to_dict()] if job else [],
+        }
+
+    if not message_contains or not str(message_contains).strip():
+        return {
+            "ok": False,
+            "error": "Provide job_id, message_contains, or all_pending=True",
+        }
+
+    needle = message_contains.casefold().strip()
+    matches = [
+        j
+        for j in store.list_pending()
+        if needle in str(j.payload.get("message") or "").casefold()
+    ]
+    if not matches:
+        return {"ok": False, "error": "No matching pending reminder"}
+    if len(matches) > 1:
+        return {
+            "ok": False,
+            "error": "ambiguous",
+            "candidates": [j.to_dict() for j in matches[:5]],
+        }
+
+    job = matches[0]
+    if service is not None:
+        cancelled = service.cancel(job.id)
+    else:
+        cancelled = store.cancel(job.id)
+    return {
+        "ok": True,
+        "count": 1 if cancelled else 0,
+        "cancelled_jobs": (
+            [cancelled.to_dict()] if cancelled else []
+        ),
+    }
+
+
 def cancel_for_task(task_id: str) -> list:
     """Cancel pending reminders for a task. Used by complete use-case."""
     if _service is not None:

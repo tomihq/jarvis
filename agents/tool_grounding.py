@@ -308,6 +308,29 @@ def reminders_create_confirmation(result: dict) -> str | None:
     return "Got it — reminder scheduled."
 
 
+def reminders_list_confirmation(result: dict) -> str | None:
+    """Speak only what reminders_list returned — never invent from chat."""
+    if result.get("ok") is False:
+        return f"Couldn't list reminders: {result.get('error', 'error')}"
+    jobs = result.get("jobs") or []
+    if not jobs:
+        return "You don't have any pending reminders."
+    lines: list[str] = []
+    for job in jobs:
+        payload = job.get("payload") or {}
+        msg = str(payload.get("message") or "reminder").strip()
+        fire_at = str(job.get("fire_at") or "")
+        clock = fire_at[11:16] if len(fire_at) >= 16 else fire_at
+        if clock:
+            lines.append(f"{msg} at {clock}")
+        else:
+            lines.append(msg)
+    if len(lines) == 1:
+        return f"You have one pending reminder: {lines[0]}."
+    body = "; ".join(lines)
+    return f"You have {len(lines)} pending reminders: {body}."
+
+
 TASKS_RULE = ActionGroundingRule(
     name="tasks",
     tools=frozenset(
@@ -318,35 +341,51 @@ TASKS_RULE = ActionGroundingRule(
             "tasks_complete",
             "reminders_create",
             "reminders_list",
+            "reminders_cancel",
         }
     ),
     claim_pattern=re.compile(
         r"("
         r"\bI('ll| will)\s+remind\b|"
-        r"\bI('ve| have)\s+(just\s+)?(set|created|scheduled|added)\b.{0,40}"
-        r"\b(reminder|task|to-?do)\b|"
-        r"\b(reminder|task)\s+(is\s+)?(set|scheduled|created|added)\b|"
-        r"\bI\s+(created|added|scheduled)\s+(a\s+)?(task|reminder)\b|"
+        r"\bI('ve| have)\s+(just\s+)?(set|created|scheduled|added|"
+        r"cancelled|canceled|deleted|cleared|removed)\b.{0,40}"
+        r"\b(reminder|task|to-?do)s?\b|"
+        r"\b(reminder|task)s?\s+(is|are|were)\s+"
+        r"(set|scheduled|created|added|cancelled|canceled|deleted|"
+        r"cleared|removed)\b|"
+        r"\bI\s+(created|added|scheduled|cancelled|canceled|deleted|"
+        r"cleared|removed)\s+(all\s+)?(the\s+)?(a\s+)?(task|reminder)s?\b|"
+        # Invented inventory (must come from reminders_list / tasks_list)
+        r"\bhere\s+are\s+(your\s+)?(pending\s+)?reminders?\b|"
+        r"\b(you\s+have|you've\s+got)\s+"
+        r"(\d+|one|two|three|no|any)\s+(pending\s+)?reminders?\b|"
+        r"\b(you\s+don't\s+have|no)\s+(any\s+)?(pending\s+)?reminders?\b|"
         r"\bte\s+(aviso|recordar[eé]|recordaré)\b|"
-        r"\b(agend[eé]|cre[eé]|program[eé])\s+(un\s+)?(recordatorio|tarea)\b|"
-        r"\b(recordatorio|tarea)\s+(list[oa]|cread[oa]|programad[oa])\b"
+        r"\b(agend[eé]|cre[eé]|program[eé]|borr[eé]|cancel[eé]|"
+        r"elimin[eé])\s+(todos\s+los\s+|un\s+)?(recordatorio|tarea)s?\b|"
+        r"\b(recordatorio|tarea)s?\s+(list[oa]s?|cread[oa]s?|"
+        r"programad[oa]s?|borrad[oa]s?|cancelad[oa]s?)\b|"
+        r"\b(tus?|los)\s+recordatorios?\b|"
+        r"\bno\s+ten[eé]s\s+(ning[uú]n\s+)?recordatorio"
         r")",
         re.IGNORECASE,
     ),
     nudge=(
-        "[Jarvis runtime] You claimed a task/reminder without calling a tool "
-        "this turn. Call tasks_create_with_reminder (task + remind me) or "
-        "reminders_create (nudge only) / tasks_create now via the real "
-        "tool-calling API — do NOT print function-call text. Then confirm "
-        "briefly from the tool result only."
+        "[Jarvis runtime] You claimed a task/reminder fact without calling "
+        "a tool this turn. To list reminders call reminders_list. To create "
+        "call tasks_create_with_reminder / reminders_create. To cancel call "
+        "reminders_cancel. To complete a task call tasks_complete. Use the "
+        "real tool-calling API — do NOT invent the inventory from chat "
+        "memory. Then confirm briefly from the tool result only."
     ),
     fallback=(
-        "I didn't actually schedule that yet — I need to call the reminder "
-        "tool properly. Say it again and I'll set it."
+        "I need to check the reminder store properly — ask me again and "
+        "I'll list or update them from the real data."
     ),
     confirmers={
         "tasks_create_with_reminder": tasks_create_with_reminder_confirmation,
         "reminders_create": reminders_create_confirmation,
+        "reminders_list": reminders_list_confirmation,
     },
 )
 

@@ -59,7 +59,7 @@ def test_ungrounded_remind_falls_back():
         tools_used=set(),
     )
     assert not second.retry
-    assert "didn't actually schedule" in second.answer
+    assert "check the reminder store" in second.answer
 
 
 def test_real_tool_allows_confirmation():
@@ -78,3 +78,41 @@ def test_real_tool_allows_confirmation():
     )
     assert "Go for a run" in verdict.answer
     assert "17:57" in verdict.answer
+
+
+def test_ungrounded_list_claim_retries():
+    grounding = default_grounding(set(TASKS_RULE.tools))
+    first = grounding.review(
+        "Here are your pending reminders:\n\n- Stretch after study",
+        tools_used=set(),
+    )
+    assert first.retry
+    assert "reminders_list" in (first.nudge or "")
+
+
+def test_list_confirmation_from_tool():
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.observe(
+        "reminders_list",
+        {
+            "ok": True,
+            "count": 2,
+            "jobs": [
+                {
+                    "payload": {"message": "Stretch before studying"},
+                    "fire_at": "2026-09-25T16:33:44-03:00",
+                },
+                {
+                    "payload": {"message": "Stretch after study session"},
+                    "fire_at": "2026-09-25T16:34:37-03:00",
+                },
+            ],
+        },
+    )
+    verdict = grounding.review(
+        "Sure.",
+        tools_used={"reminders_list"},
+    )
+    assert "2 pending" in verdict.answer
+    assert "Stretch before studying" in verdict.answer
+    assert "Stretch after study session" in verdict.answer

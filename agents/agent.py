@@ -468,6 +468,7 @@ TOOLS = {
     "current_time": task_tools.current_time,
     "reminders_create": reminder_tools.reminders_create,
     "reminders_list": reminder_tools.reminders_list,
+    "reminders_cancel": reminder_tools.reminders_cancel,
 }
 
 
@@ -634,6 +635,10 @@ TOOL_METADATA = {
     "reminders_list": {
         "summary": "List pending reminders",
         "example": "What reminders do I have?",
+    },
+    "reminders_cancel": {
+        "summary": "Cancel one or all pending reminders",
+        "example": "Delete all my reminders / cancel the bathroom reminder",
     },
 }
 

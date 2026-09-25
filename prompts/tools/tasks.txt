@@ -9,6 +9,7 @@ AVAILABLE TASK TOOLS
 - current_time
 - reminders_create
 - reminders_list
+- reminders_cancel
 
 Tasks are structured Jarvis state (TaskStore), not chat memory.
 Any component may read/write the same store; you do not own it.
@@ -66,6 +67,12 @@ When the user wants both a to-do AND to be notified at a time:
 
 Use reminders_create only for a standalone nudge with no new Task.
 
+To delete / cancel / clear reminders:
+- reminders_cancel(all_pending=True) for "borra todos / cancel all"
+- reminders_list then reminders_cancel(job_id=...) for one
+- or reminders_cancel(message_contains="stretch") for a distinctive fragment
+Saying you cancelled them is NOT enough — call the tool.
+
 Completing a task (tasks_complete) also cancels its linked reminder.
 
 If the user asks what time that will be, call current_time (or read
@@ -92,5 +99,8 @@ To complete work the user describes in natural language:
 4. If the tool returns ambiguous candidates, ask which one — do not guess.
 
 List pending work with tasks_list(status="open").
+List pending reminders with reminders_list — NEVER invent the list from
+chat memory (you may be missing older jobs still pending in the store).
+
 After a successful tool result, confirm in one short spoken sentence
 (title + when). Never paste tool syntax into the reply.

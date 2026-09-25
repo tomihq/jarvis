@@ -111,3 +111,48 @@ def test_reminders_create_standalone(tmp_path):
     assert result["job"]["task_id"] is None
     listed = reminder_tools.reminders_list()
     assert listed["count"] == 1
+
+
+def test_reminders_cancel_all(tmp_path):
+    JarvisState.create(
+        ltm_path=tmp_path / "ltm.json",
+        tasks_path=tmp_path / "tasks.json",
+        plans_path=tmp_path / "plans.json",
+        delayed_jobs_path=tmp_path / "jobs.json",
+    )
+    reminder_tools.reminders_create(
+        message="One",
+        due_in_minutes=10,
+    )
+    reminder_tools.reminders_create(
+        message="Two",
+        due_in_minutes=20,
+    )
+    assert reminder_tools.reminders_list()["count"] == 2
+    cancelled = reminder_tools.reminders_cancel(all_pending=True)
+    assert cancelled["ok"] is True
+    assert cancelled["count"] == 2
+    assert reminder_tools.reminders_list()["count"] == 0
+
+
+def test_reminders_cancel_by_message(tmp_path):
+    JarvisState.create(
+        ltm_path=tmp_path / "ltm.json",
+        tasks_path=tmp_path / "tasks.json",
+        plans_path=tmp_path / "plans.json",
+        delayed_jobs_path=tmp_path / "jobs.json",
+    )
+    reminder_tools.reminders_create(
+        message="Time to stretch",
+        due_in_minutes=10,
+    )
+    reminder_tools.reminders_create(
+        message="Time to study",
+        due_in_minutes=20,
+    )
+    result = reminder_tools.reminders_cancel(message_contains="stretch")
+    assert result["ok"] is True
+    assert result["count"] == 1
+    listed = reminder_tools.reminders_list()
+    assert listed["count"] == 1
+    assert "study" in listed["jobs"][0]["payload"]["message"].lower()

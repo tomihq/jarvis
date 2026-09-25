@@ -3,6 +3,7 @@ REMINDER TOOLS (also listed under tasks)
 - tasks_create_with_reminder — preferred for "task + avisame"
 - reminders_create — standalone reminder only (no new Task)
 - reminders_list — pending delayed jobs
+- reminders_cancel — delete/cancel one or all pending reminders
 
 Never invent fire times. Use due_in_minutes or due_at_local so the
 host clock resolves the timestamp.
