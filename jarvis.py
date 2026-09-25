@@ -80,7 +80,7 @@ def default_config():
         "command_seconds": 20.0,
         "cooldown_seconds": 1.0,
         "language": "en",
-        "whisper_model": "base.en", #medium recommended
+        "whisper_model": "medium.en", #medium recommended
         "endpointing_enabled": True,
         "soft_silence_seconds": 0.9,
         "hard_silence_seconds": 2.2,
