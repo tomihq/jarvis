@@ -269,6 +269,8 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
             "reminders_create",
             "reminders_list",
             "reminders_cancel",
+            "tasks_reschedule_reminder",
+            "reminders_reschedule",
         ),
         prompt_file="tools/tasks.txt",
         enabled=lambda: True,

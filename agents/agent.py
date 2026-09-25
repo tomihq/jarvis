@@ -469,6 +469,8 @@ TOOLS = {
     "reminders_create": reminder_tools.reminders_create,
     "reminders_list": reminder_tools.reminders_list,
     "reminders_cancel": reminder_tools.reminders_cancel,
+    "tasks_reschedule_reminder": reminder_tools.tasks_reschedule_reminder,
+    "reminders_reschedule": reminder_tools.reminders_reschedule,
 }
 
 
@@ -639,6 +641,14 @@ TOOL_METADATA = {
     "reminders_cancel": {
         "summary": "Cancel one or all pending reminders",
         "example": "Delete all my reminders / cancel the bathroom reminder",
+    },
+    "tasks_reschedule_reminder": {
+        "summary": "Same task, new reminder time (including overdue)",
+        "example": "Remind me about that run tomorrow at 10",
+    },
+    "reminders_reschedule": {
+        "summary": "Reschedule a reminder by job id",
+        "example": "Move reminder abc to 18:00",
     },
 }
 

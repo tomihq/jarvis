@@ -273,3 +273,132 @@ def cancel_for_task(task_id: str) -> list:
     if _service is not None:
         return _service.cancel_for_task(task_id)
     return _job_store().cancel_for_task(task_id)
+
+
+def tasks_reschedule_reminder(
+    task_id: str | None = None,
+    title_contains: str | None = None,
+    due: str | None = None,
+    due_in_minutes: int | None = None,
+    due_at_local: str | None = None,
+) -> dict:
+    """
+    Reschedule the reminder for an open task — same Task, new fire_at.
+
+    Use when the user says "remind me about that tomorrow" / "pasalo a
+    las 10" about an existing to-do (including overdue intentions).
+    Do NOT create a second task.
+
+    Args:
+        task_id: Exact task id when known.
+        title_contains: Distinctive title substring when id is unknown.
+        due: Optional absolute ISO datetime.
+        due_in_minutes: Optional offset from now.
+        due_at_local: Optional local clock time today as HH:MM.
+    """
+    from tools.task_tools import _from_matches
+
+    fire_at, err = resolve_due(
+        due=due,
+        due_in_minutes=due_in_minutes,
+        due_at_local=due_at_local,
+    )
+    if err is not None:
+        return err
+    if not fire_at:
+        return {
+            "ok": False,
+            "error": (
+                "Provide due, due_in_minutes, or due_at_local"
+            ),
+        }
+
+    tasks = _task_store()
+    resolved_id = task_id
+    if not resolved_id:
+        if not title_contains:
+            return {
+                "ok": False,
+                "error": "Provide task_id or title_contains",
+            }
+        resolved = _from_matches(
+            tasks.find(title_contains=title_contains, status="open")
+        )
+        if resolved.status == "ambiguous":
+            return {
+                "ok": False,
+                "error": "ambiguous",
+                "candidates": [
+                    t.to_dict() for t in resolved.candidates
+                ],
+            }
+        if resolved.status != "matched" or resolved.task is None:
+            return {"ok": False, "error": "No matching open task"}
+        resolved_id = resolved.task.id
+
+    task, job, error = use_cases.reschedule_task_reminder(
+        tasks,
+        _job_store(),
+        resolved_id,
+        fire_at,
+        service=_service,
+    )
+    if error:
+        return {
+            "ok": False,
+            "error": error,
+            "task": task.to_dict() if task else None,
+        }
+
+    assert job is not None
+    print(
+        f"[reminder] RESCHEDULE id={job.id[:8]} "
+        f"task={resolved_id[:8]} fire_at={job.fire_at}"
+    )
+    return use_cases.result_dicts(task, job)
+
+
+def reminders_reschedule(
+    job_id: str,
+    due: str | None = None,
+    due_in_minutes: int | None = None,
+    due_at_local: str | None = None,
+) -> dict:
+    """
+    Reschedule a reminder by job id (same job, new fire_at).
+
+    Prefer tasks_reschedule_reminder when the user names a task.
+    """
+    fire_at, err = resolve_due(
+        due=due,
+        due_in_minutes=due_in_minutes,
+        due_at_local=due_at_local,
+    )
+    if err is not None:
+        return err
+    if not fire_at:
+        return {
+            "ok": False,
+            "error": (
+                "Provide due, due_in_minutes, or due_at_local"
+            ),
+        }
+    job = use_cases.reschedule_reminder(
+        _job_store(),
+        job_id,
+        fire_at,
+        service=_service,
+    )
+    if job is None:
+        return {
+            "ok": False,
+            "error": (
+                f"Cannot reschedule job {job_id} "
+                "(missing or cancelled)"
+            ),
+        }
+    print(
+        f"[reminder] RESCHEDULE id={job.id[:8]} "
+        f"fire_at={job.fire_at}"
+    )
+    return use_cases.result_dicts(None, job)

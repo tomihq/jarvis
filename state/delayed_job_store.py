@@ -102,6 +102,38 @@ class DelayedJobStore:
             self._save()
         return job
 
+    def reschedule(self, job_id: str, fire_at: str) -> DelayedJob | None:
+        """Set a new fire_at and return the job to pending.
+
+        Used after a reminder already fired (triggered) or to move a
+        still-pending notify. Cancelled jobs cannot be rescheduled.
+        Does not touch Tasks.
+        """
+        job = self.get(job_id)
+        if job is None:
+            return None
+        if job.status == "cancelled":
+            return None
+        job.fire_at = fire_at
+        job.status = "pending"
+        self._save()
+        return job
+
+    def list_for_task(
+        self,
+        task_id: str,
+        *,
+        include_cancelled: bool = False,
+    ) -> list[DelayedJob]:
+        out: list[DelayedJob] = []
+        for job in self._jobs:
+            if job.task_id != task_id:
+                continue
+            if not include_cancelled and job.status == "cancelled":
+                continue
+            out.append(job)
+        return out
+
     def next_pending(self) -> DelayedJob | None:
         pending = self.list_pending()
         if not pending:

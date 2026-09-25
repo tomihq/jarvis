@@ -1488,13 +1488,15 @@ Jarvis keeps structured shared state separate from any single agent:
 JarvisState
 ├── SessionMemory     — current conversation + recent events (RAM)
 ├── LongTermMemory    — preferences / decisions / facts (JSON on disk)
-├── TaskStore         — open/done tasks (JSON on disk)
+├── TaskStore         — open/done/cancelled intentions (JSON on disk)
+├── DelayedJobStore   — scheduled reminders / delayed jobs (JSON on disk)
 └── PlanStore         — stub plan grouping (JSON; no agent tools yet)
 ```
 
-Agents and other components (voice, future Morning Routine, UI) **use**
-these stores via APIs or tools. They do not embed `TaskStore` / memory
-implementations inside the General Agent.
+Agents and other components (voice, DelayedJob scheduler, future Morning
+Routine, UI) **use** these stores via APIs or tools. They do not embed
+`TaskStore` / `DelayedJobStore` / memory implementations inside the
+General Agent.
 
 ```text
 Session memory
@@ -1509,7 +1511,12 @@ always_inject subset → system prompt; rest via memory_* tools
 
 Tasks
     ↓
-structured pending work; match by id or casefold substring (no NL in store)
+structured pending intentions; match by id or casefold substring
+(no NL in the store)
+
+Delayed jobs (reminders)
+    ↓
+time-triggered notifications, optionally linked to a Task by task_id
 ```
 
 Paths (local-first):
@@ -1517,16 +1524,99 @@ Paths (local-first):
 ```text
 ~/.local/share/jarvis-assistant/memory/long_term.json
 ~/.local/share/jarvis-assistant/tasks/tasks.json
+~/.local/share/jarvis-assistant/tasks/delayed_jobs.json
 ~/.local/share/jarvis-assistant/tasks/plans.json
 ```
 
-Session memory resets on goodbye / idle timeout. Long-term memory and
-tasks persist across sessions. Ordinary chat is never auto-promoted to
-long-term memory.
+Session memory resets on goodbye / idle timeout. Long-term memory,
+tasks, and delayed jobs persist across sessions (and across goodbye —
+the scheduler is process-lifetime). Ordinary chat is never auto-promoted
+to long-term memory.
 
-Orchestration (`jarvis.py`) wires one `JarvisState` per voice session.
-The agent runtime (`TurnContext`) builds the prompt for a turn; the
-General Agent reasons and calls tools — it does not own the stores.
+Orchestration (`jarvis.py`) wires voice-session state and a process-wide
+`DelayedJobService`. The agent runtime (`TurnContext`) builds the prompt
+for a turn; the General Agent reasons and calls tools — it does not own
+the stores. The scheduler only fires events; it does not speak or mutate
+Tasks.
+
+### Domain: Task vs Reminder (do not conflate)
+
+A **Task** is a pending **user intention**.
+
+A **Reminder** (DelayedJob of type `reminder`) is a **temporal mechanism**
+to notify the user about that intention (or a standalone nudge).
+
+They are different states and must not be confused:
+
+```text
+Reminder / DelayedJob
+    fire_at < now  →  the originally chosen notify time has passed
+                      (the temporal event is no longer "pending")
+
+Task
+    OPEN       →  the intention is still pending
+    COMPLETED  →  the intention was done (explicit domain action)
+    CANCELLED  →  the intention was discarded (explicit domain action)
+```
+
+**Rule:** `Reminder.fire_at < now` means only that the notify window
+passed. It does **not** mean the associated Task was completed,
+cancelled, or abandoned. The passage of time never changes Task status.
+Only an explicit domain operation (`tasks_complete`, cancel, etc.) may
+move a Task from `OPEN` to `COMPLETED` or `CANCELLED`.
+
+Consequently:
+
+1. A Task may remain `OPEN` after its linked reminder has already fired
+   or been marked `triggered`.
+2. An open Task whose reminder is overdue is still a pending intention —
+   and is a valid candidate for a **future** proactive recovery UX
+   (e.g. after unlock: "You had things planned earlier — want me to
+   remind you?"). That recovery experience is **not implemented yet**;
+   this section only records the domain rule it will build on.
+3. Completing or cancelling the Task ends the intention, regardless of
+   whether its reminder already fired or was cancelled.
+4. The DelayedJob scheduler must **not** infer Task status from the
+   clock. It may read Tasks (e.g. skip firing if the Task is no longer
+   open) but must not complete/cancel Tasks because time passed.
+
+Example:
+
+```text
+User: "Avisame a las 19 que tengo que salir a correr."
+
+→ Task { title: "Salir a correr", status: OPEN }
+→ Reminder { fire_at: 19:00, task_id: <task> }
+
+19:00 → Reminder fires (triggered). Task stays OPEN.
+
+22:00 → Reminder is temporally past. Task is still OPEN
+        if the user never completed or cancelled it.
+```
+
+Do **not** treat an overdue reminder as a completed Task, and do **not**
+auto-delete the Task↔Reminder association solely because `fire_at`
+elapsed.
+
+Read-side helper for a future recovery UX (no unlock / TTS yet):
+
+```text
+get_overdue_intentions(tasks, jobs) → list[OverdueIntention]
+```
+
+Returns open Tasks linked to a non-cancelled reminder whose `fire_at`
+is already past. Scheduler remains unaware of this query.
+
+To move the notify time without changing the intention:
+
+```text
+reschedule_task_reminder(task_id, new_fire_at)
+    → DelayedJob.fire_at = new_fire_at, status = pending
+    → Task unchanged
+```
+
+Prefer this over creating a second Task when the user says
+"remind me about that tomorrow".
 
 ---
 

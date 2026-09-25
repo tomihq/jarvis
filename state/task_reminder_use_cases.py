@@ -4,10 +4,14 @@ TaskStore and DelayedJobStore remain independent (no cross-calls).
 These use-cases coordinate both. JSON files have no real cross-file
 transaction — create compensates on job failure; complete relies on
 cancel_for_task + startup reconcile + pre-trigger Task reads.
+
+Also pure read use-cases such as overdue intentions (no scheduler / TTS).
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
 from state.delayed_job_store import DelayedJobStore
@@ -17,6 +21,35 @@ from state.task_store import TaskStore
 
 class _Notifyable(Protocol):
     def notify_jobs_changed(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class OverdueIntention:
+    """Open Task whose linked reminder's fire_at is already in the past.
+
+    Reminder overdue ≠ Task completed. This is a candidate for a future
+    proactive recovery UX — not a signal to close the Task.
+    """
+
+    task_id: str
+    task_title: str
+    reminder_id: str
+    originally_due_at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "task_id": self.task_id,
+            "task_title": self.task_title,
+            "reminder_id": self.reminder_id,
+            "originally_due_at": self.originally_due_at,
+        }
+
+
+def _parse_fire_at(fire_at: str) -> datetime:
+    stamp = datetime.fromisoformat(fire_at)
+    if stamp.tzinfo is None:
+        stamp = stamp.astimezone()
+    return stamp
 
 
 def create_task_with_reminder(
@@ -94,6 +127,150 @@ def create_reminder_only(
     if service is not None:
         service.notify_jobs_changed()
     return job
+
+
+def get_overdue_intentions(
+    tasks: TaskStore,
+    jobs: DelayedJobStore,
+    *,
+    now: datetime | None = None,
+) -> list[OverdueIntention]:
+    """Return open Tasks whose linked reminder fire_at is already past.
+
+    Pure read — no scheduler, TTS, unlock, or LLM.
+
+    Rules:
+    - Task COMPLETED / CANCELLED → excluded
+    - Task OPEN + reminder in the future → excluded
+    - Task OPEN + reminder fire_at <= now → included
+    - Task OPEN with no linked reminder → excluded
+    - Standalone reminders (no task_id) → excluded
+
+    Reminder status (pending/triggered) does not change Task status;
+    overdue means only that fire_at has passed. Cancelled reminders are
+    skipped so an explicit cancel of the nudge is not treated as a
+    recovery candidate for that same notify event.
+    """
+    clock = now or datetime.now().astimezone()
+    if clock.tzinfo is None:
+        clock = clock.astimezone()
+
+    open_by_id = {t.id: t for t in tasks.list(status="open")}
+    if not open_by_id:
+        return []
+
+    out: list[OverdueIntention] = []
+    for job in jobs.list(status=None):
+        if job.type != "reminder":
+            continue
+        if not job.task_id:
+            continue
+        if job.status == "cancelled":
+            continue
+        task = open_by_id.get(job.task_id)
+        if task is None:
+            continue
+        try:
+            fire_at = _parse_fire_at(job.fire_at)
+        except ValueError:
+            continue
+        if fire_at > clock:
+            continue
+        out.append(
+            OverdueIntention(
+                task_id=task.id,
+                task_title=task.title,
+                reminder_id=job.id,
+                originally_due_at=job.fire_at,
+            )
+        )
+
+    out.sort(key=lambda item: item.originally_due_at)
+    return out
+
+
+def reschedule_reminder(
+    jobs: DelayedJobStore,
+    reminder_id: str,
+    fire_at: str,
+    *,
+    service: _Notifyable | None = None,
+) -> DelayedJob | None:
+    """Move a reminder's fire_at; Task (if any) is unchanged.
+
+    Sets status back to pending so a previously triggered job can fire
+    again. Returns None if the job is missing or cancelled.
+    """
+    job = jobs.reschedule(reminder_id, fire_at)
+    if job is not None and service is not None:
+        service.notify_jobs_changed()
+    return job
+
+
+def reschedule_task_reminder(
+    tasks: TaskStore,
+    jobs: DelayedJobStore,
+    task_id: str,
+    fire_at: str,
+    *,
+    now: datetime | None = None,
+    service: _Notifyable | None = None,
+) -> tuple[Task | None, DelayedJob | None, str | None]:
+    """Reschedule the reminder linked to an open Task.
+
+    Preferred domain entry for "remind me about that tomorrow" —
+    the Task stays the same; only DelayedJob.fire_at changes.
+
+    Returns (task, job, error). error is set on failure.
+    """
+    task = tasks.get(task_id)
+    if task is None:
+        return None, None, f"Unknown task id: {task_id}"
+    if task.status != "open":
+        return (
+            task,
+            None,
+            f"Task is not open (status={task.status})",
+        )
+
+    linked = [
+        j
+        for j in jobs.list_for_task(task_id)
+        if j.type == "reminder"
+    ]
+    if not linked:
+        return task, None, "No reminder linked to this task"
+
+    if len(linked) == 1:
+        chosen = linked[0]
+    else:
+        clock = now or datetime.now().astimezone()
+        if clock.tzinfo is None:
+            clock = clock.astimezone()
+        overdue = []
+        for j in linked:
+            try:
+                if _parse_fire_at(j.fire_at) <= clock:
+                    overdue.append(j)
+            except ValueError:
+                continue
+        if len(overdue) == 1:
+            chosen = overdue[0]
+        elif len(overdue) > 1:
+            chosen = min(overdue, key=lambda j: j.fire_at)
+        else:
+            # Multiple future/pending — pick nearest fire_at.
+            chosen = min(linked, key=lambda j: j.fire_at)
+
+    job = reschedule_reminder(
+        jobs,
+        chosen.id,
+        fire_at,
+        service=service,
+    )
+    if job is None:
+        return task, None, "Could not reschedule reminder"
+    return task, job, None
 
 
 def result_dicts(

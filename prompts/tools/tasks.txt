@@ -10,6 +10,8 @@ AVAILABLE TASK TOOLS
 - reminders_create
 - reminders_list
 - reminders_cancel
+- tasks_reschedule_reminder
+- reminders_reschedule
 
 Tasks are structured Jarvis state (TaskStore), not chat memory.
 Any component may read/write the same store; you do not own it.
@@ -72,6 +74,14 @@ To delete / cancel / clear reminders:
 - reminders_list then reminders_cancel(job_id=...) for one
 - or reminders_cancel(message_contains="stretch") for a distinctive fragment
 Saying you cancelled them is NOT enough — call the tool.
+
+To move an existing to-do's reminder to a new time ("remind me about
+that tomorrow", "pasalo a las 10") without creating another Task:
+- tasks_reschedule_reminder(task_id=... or title_contains=...,
+  due_in_minutes=... / due_at_local=...)
+The Task stays the same; only the reminder fire_at changes (including
+after the original fire_at already passed). Prefer this over creating
+a new task+reminder.
 
 Completing a task (tasks_complete) also cancels its linked reminder.
 

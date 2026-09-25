@@ -4,6 +4,9 @@ REMINDER TOOLS (also listed under tasks)
 - reminders_create — standalone reminder only (no new Task)
 - reminders_list — pending delayed jobs
 - reminders_cancel — delete/cancel one or all pending reminders
+- tasks_reschedule_reminder — same Task, new fire_at ("remind me
+  about that tomorrow")
+- reminders_reschedule — same by job id (prefer task-based tool)
 
 Never invent fire times. Use due_in_minutes or due_at_local so the
 host clock resolves the timestamp.

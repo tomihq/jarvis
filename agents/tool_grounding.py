@@ -315,6 +315,22 @@ def reminders_create_confirmation(result: dict) -> str | None:
     return "Got it — reminder scheduled."
 
 
+def tasks_reschedule_reminder_confirmation(result: dict) -> str | None:
+    if result.get("ok") is False:
+        return (
+            f"Couldn't reschedule that: "
+            f"{result.get('error', 'error')}"
+        )
+    task = result.get("task") or {}
+    job = result.get("job") or {}
+    title = task.get("title") or "that"
+    fire_at = job.get("fire_at") or ""
+    if fire_at:
+        clock = fire_at[11:16] if len(fire_at) >= 16 else fire_at
+        return f'Got it — I\'ll remind you about "{title}" at {clock}.'
+    return f'Got it — "{title}" reminder moved.'
+
+
 def reminders_list_confirmation(result: dict) -> str | None:
     """Speak only what reminders_list returned — never invent relative times."""
     if result.get("ok") is False:
@@ -366,19 +382,23 @@ TASKS_RULE = ActionGroundingRule(
             "reminders_create",
             "reminders_list",
             "reminders_cancel",
+            "tasks_reschedule_reminder",
+            "reminders_reschedule",
         }
     ),
     claim_pattern=re.compile(
         r"("
         r"\bI('ll| will)\s+remind\b|"
         r"\bI('ve| have)\s+(just\s+)?(set|created|scheduled|added|"
-        r"cancelled|canceled|deleted|cleared|removed)\b.{0,40}"
+        r"cancelled|canceled|deleted|cleared|removed|rescheduled|"
+        r"moved)\b.{0,40}"
         r"\b(reminder|task|to-?do)s?\b|"
         r"\b(reminder|task)s?\s+(is|are|were)\s+"
         r"(set|scheduled|created|added|cancelled|canceled|deleted|"
-        r"cleared|removed)\b|"
+        r"cleared|removed|rescheduled)\b|"
         r"\bI\s+(created|added|scheduled|cancelled|canceled|deleted|"
-        r"cleared|removed)\s+(all\s+)?(the\s+)?(a\s+)?(task|reminder)s?\b|"
+        r"cleared|removed|rescheduled|moved)\s+(all\s+)?(the\s+)?"
+        r"(a\s+)?(task|reminder)s?\b|"
         # Invented inventory (must come from reminders_list / tasks_list)
         r"\bhere\s+are\s+(your\s+)?(pending\s+|current\s+)?reminders?\b|"
         r"\b(you\s+have|you've\s+got)\s+"
@@ -387,9 +407,11 @@ TASKS_RULE = ActionGroundingRule(
         r"\bfires\s+in\s+\d+\s+minutes?\b|"
         r"\bte\s+(aviso|recordar[eé]|recordaré)\b|"
         r"\b(agend[eé]|cre[eé]|program[eé]|borr[eé]|cancel[eé]|"
-        r"elimin[eé])\s+(todos\s+los\s+|un\s+)?(recordatorio|tarea)s?\b|"
+        r"elimin[eé]|reprogram[eé])\s+(todos\s+los\s+|un\s+)?"
+        r"(recordatorio|tarea)s?\b|"
         r"\b(recordatorio|tarea)s?\s+(list[oa]s?|cread[oa]s?|"
-        r"programad[oa]s?|borrad[oa]s?|cancelad[oa]s?)\b|"
+        r"programad[oa]s?|borrad[oa]s?|cancelad[oa]s?|"
+        r"reprogramad[oa]s?)\b|"
         r"\b(tus?|los)\s+recordatorios?\b|"
         r"\bno\s+ten[eé]s\s+(ning[uú]n\s+)?recordatorio"
         r")",
@@ -399,9 +421,10 @@ TASKS_RULE = ActionGroundingRule(
         "[Jarvis runtime] You claimed a task/reminder fact without calling "
         "a tool this turn. To list reminders call reminders_list. To create "
         "call tasks_create_with_reminder / reminders_create. To cancel call "
-        "reminders_cancel. To complete a task call tasks_complete. Use the "
-        "real tool-calling API — do NOT invent the inventory from chat "
-        "memory. Then confirm briefly from the tool result only."
+        "reminders_cancel. To move a reminder in time call "
+        "tasks_reschedule_reminder. To complete a task call tasks_complete. "
+        "Use the real tool-calling API — do NOT invent the inventory from "
+        "chat memory. Then confirm briefly from the tool result only."
     ),
     fallback=(
         "I need to check the reminder store properly — ask me again and "
@@ -411,6 +434,7 @@ TASKS_RULE = ActionGroundingRule(
         "tasks_create_with_reminder": tasks_create_with_reminder_confirmation,
         "reminders_create": reminders_create_confirmation,
         "reminders_list": reminders_list_confirmation,
+        "tasks_reschedule_reminder": tasks_reschedule_reminder_confirmation,
     },
 )
 
