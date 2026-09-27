@@ -116,6 +116,29 @@ def test_reminders_create_standalone(tmp_path):
     assert result["job"]["task_id"] is None
     listed = reminder_tools.reminders_list()
     assert listed["count"] == 1
+    assert listed["jobs"][0]["title"] == "Just a nudge"
+
+
+def test_reminders_list_uses_task_title(tmp_path):
+    JarvisState.create(
+        ltm_path=tmp_path / "ltm.json",
+        tasks_path=tmp_path / "tasks.json",
+        plans_path=tmp_path / "plans.json",
+        delayed_jobs_path=tmp_path / "jobs.json",
+    )
+    proposed = task_tools.tasks_propose_deadline(
+        title="Call Emilia",
+        local_datetime="2026-09-28T09:00:00",
+        message="Please call Emilia tomorrow at 9am",
+    )
+    assert proposed["ok"] is True
+    created = task_tools.tasks_confirm_pending()
+    assert created["ok"] is True
+    listed = reminder_tools.reminders_list()
+    assert listed["count"] == 1
+    job = listed["jobs"][0]
+    assert job["title"] == "Call Emilia"
+    assert "Please call Emilia" in job["payload"]["message"]
 
 
 def test_reminders_cancel_all(tmp_path):

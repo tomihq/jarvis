@@ -557,7 +557,7 @@ def tasks_reschedule_reminder_confirmation(result: dict) -> str | None:
 
 
 def reminders_list_confirmation(result: dict) -> str | None:
-    """Speak reminder message + stored local datetime — nothing else."""
+    """Speak title + local datetime — not the long spoken payload message."""
     if result.get("ok") is False:
         return f"Couldn't list reminders: {result.get('error', 'error')}"
     jobs = result.get("jobs") or []
@@ -570,8 +570,14 @@ def reminders_list_confirmation(result: dict) -> str | None:
     lines: list[str] = []
     for job in jobs:
         payload = job.get("payload") or {}
-        msg = plain_title(
-            str(payload.get("message") or "reminder")
+        # Prefer Task title (from reminders_list enrichment); message
+        # is the TTS line at fire time and often repeats the date.
+        label = plain_title(
+            str(
+                job.get("title")
+                or payload.get("message")
+                or "reminder"
+            )
         ) or "reminder"
         fire_at = str(job.get("fire_at") or "")
         when = (
@@ -580,13 +586,13 @@ def reminders_list_confirmation(result: dict) -> str | None:
             else ""
         )
         if when:
-            lines.append(f"{msg} — {when}")
+            lines.append(f'"{label}" — {when}')
         else:
-            lines.append(msg)
+            lines.append(f'"{label}"')
     if len(lines) == 1:
-        return f"You have one pending reminder: {lines[0]}."
+        return f"Your pending reminders are: {lines[0]}."
     body = "; ".join(lines)
-    return f"You have {len(lines)} pending reminders: {body}."
+    return f"Your pending reminders are: {body}."
 
 
 def tasks_list_confirmation(result: dict) -> str | None:

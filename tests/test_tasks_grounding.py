@@ -254,12 +254,18 @@ def test_list_confirmation_from_tool():
             "count": 2,
             "jobs": [
                 {
-                    "payload": {"message": "Stretch before studying"},
-                    "fire_at": "2026-09-25T16:33:44-03:00",
+                    "title": "Call Emilia",
+                    "payload": {
+                        "message": "Please call Emilia tomorrow at 9am"
+                    },
+                    "fire_at": "2026-09-28T12:00:00Z",
                 },
                 {
-                    "payload": {"message": "Stretch after study session"},
-                    "fire_at": "2026-09-25T16:34:37-03:00",
+                    "title": "Call Natalia",
+                    "payload": {
+                        "message": "Please call Natalia on September 30"
+                    },
+                    "fire_at": "2026-10-01T00:00:00Z",
                 },
             ],
         },
@@ -268,13 +274,38 @@ def test_list_confirmation_from_tool():
         "Sure.",
         tools_used={"reminders_list"},
     )
-    assert "2 pending" in verdict.answer
-    assert "Stretch before studying" in verdict.answer
-    assert "Stretch after study session" in verdict.answer
-    assert "September 25, 2026 at 16:33" in verdict.answer
-    assert "September 25, 2026 at 16:34" in verdict.answer
+    assert verdict.answer.startswith("Your pending reminders are:")
+    assert '"Call Emilia"' in verdict.answer
+    assert '"Call Natalia"' in verdict.answer
+    # Prefer title over long spoken payload message.
+    assert "Please call Emilia" not in verdict.answer
+    assert "September 28, 2026 at 09:00" in verdict.answer
+    assert "September 30, 2026 at 21:00" in verdict.answer
     assert "(in " not in verdict.answer
     assert "fires in 2 minutes" not in verdict.answer
+
+
+def test_list_confirmation_falls_back_to_message():
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.observe(
+        "reminders_list",
+        {
+            "ok": True,
+            "count": 1,
+            "jobs": [
+                {
+                    "payload": {"message": "Stretch before studying"},
+                    "fire_at": "2026-09-25T16:33:44-03:00",
+                },
+            ],
+        },
+    )
+    verdict = grounding.review(
+        "Sure.",
+        tools_used={"reminders_list"},
+    )
+    assert '"Stretch before studying"' in verdict.answer
+    assert "September 25, 2026 at 16:33" in verdict.answer
 
 
 def test_tasks_list_confirmation_from_tool():
