@@ -1,6 +1,7 @@
 REMINDER TOOLS (also listed under tasks)
 
-- tasks_create_with_reminder — preferred for "task + avisame"
+- tasks_create_with_reminder — required whenever a Task has a
+  deadline (automatic reminder; user need not say "avisame")
 - reminders_create — standalone reminder only (no new Task)
 - reminders_list — pending delayed jobs
 - reminders_cancel — delete/cancel one or all pending reminders
@@ -8,8 +9,10 @@ REMINDER TOOLS (also listed under tasks)
   about that tomorrow")
 - reminders_reschedule — same by job id (prefer task-based tool)
 
-Never invent fire times. Use due_in_minutes or due_at_local so the
-host clock resolves the timestamp.
+Never create a Task with a due and no reminder. If the user wants a
+task but the deadline is ambiguous, ask before creating (see tasks
+prompt). Never invent fire times. Use due_in_minutes or due_at_local
+so the host clock resolves the timestamp.
 
 Write `message` in the same language the user used (English request →
 English message; Spanish request → Spanish message).

@@ -28,6 +28,16 @@ def test_claims_invented_spotify_search_failure():
     assert SPOTIFY_RULE.claims(
         'I couldn\'t find "Word Machine" by ACDSee on Spotify.'
     )
+    assert SPOTIFY_RULE.claims(
+        'I don\'t have any music named "ACDSee" in Spotify.'
+    )
+    assert SPOTIFY_RULE.claims(
+        "I don't have direct access to Spotify or music playback features."
+    )
+    assert SPOTIFY_RULE.claims(
+        "I can open Spotify for you, but I don't have any music to play "
+        "under that name."
+    )
 
 
 def test_ungrounded_search_failure_retries():
@@ -38,6 +48,18 @@ def test_ungrounded_search_failure_retries():
     )
     assert first.retry
     assert "spotify_play" in (first.nudge or "")
+
+
+def test_ungrounded_capability_refusal_retries():
+    grounding = default_grounding(set(SPOTIFY_RULE.tools))
+    first = grounding.review(
+        "I don't have direct access to Spotify or music playback features. "
+        "I can't play music on Spotify or any platform right now.",
+        tools_used=set(),
+    )
+    assert first.retry
+    assert "spotify_play" in (first.nudge or "")
+    assert "lack Spotify" in (first.nudge or "")
 
 
 def test_play_confirmation_from_tool():

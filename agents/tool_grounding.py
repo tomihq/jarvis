@@ -200,6 +200,9 @@ def tv_stremio_confirmation(result: dict) -> str:
     return f"Opening {label} on Stremio."
 
 
+_APOS = r"['\u2019]?"
+
+
 SPOTIFY_RULE = ActionGroundingRule(
     name="spotify",
     tools=frozenset(
@@ -221,25 +224,33 @@ SPOTIFY_RULE = ActionGroundingRule(
         r"(^|\n)\s*Skipped\.?\s*($|\n)|"
         r"(^|\n)\s*Next\.\s*($|\n)|"
         r"(^|\n)\s*Previous\.\s*($|\n)|"
-        r"\b(I('m| am)|Now)\s+playing\b|"
-        r"\b(I('ve| have)\s+)?(paused|resumed|skipped)\b|"
+        r"\b(I(" + _APOS + r"m| am)|Now)\s+playing\b|"
+        r"\b(I(" + _APOS + r"ve| have)\s+)?(paused|resumed|skipped)\b|"
         r"\bI\s+played\b|"
-        # Invented search / failure claims (must come from spotify_play)
-        r"\bcould(n't| not)\s+find\b.{0,100}\b"
+        # Invented search / failure / capability refusal
+        r"\bcould(" + _APOS + r"t| not)\s+find\b.{0,100}\b"
         r"(spotify|track|song|artist|play)\b|"
         r"\bno\s+(specific\s+)?(track|song|artist)\b.{0,60}\bspotify\b|"
         r"\b(not|no)\s+known\s+music\b.{0,40}\bspotify\b|"
-        r"\bcould(n't| not)\s+find\s+a\s+way\s+to\s+play\b"
+        r"\bcould(" + _APOS + r"t| not)\s+find\s+a\s+way\s+to\s+play\b|"
+        r"\b(don" + _APOS + r"t|do\s+not|can" + _APOS + r"t|cannot)\s+have\b"
+        r".{0,40}\b(music|track|song|artist)\b|"
+        r"\b(don" + _APOS + r"t|do\s+not)\s+have\s+any\s+music\b|"
+        r"\b(don" + _APOS + r"t|do\s+not|can" + _APOS + r"t|cannot)\s+have\s+"
+        r"(direct\s+)?access\s+to\s+spotify\b|"
+        r"\b(can" + _APOS + r"t|cannot)\s+play\b.{0,40}\bspotify\b|"
+        r"\bno\s+(direct\s+)?access\s+to\s+(spotify|music)\b"
         r")",
         re.IGNORECASE | re.DOTALL,
     ),
     nudge=(
-        "[Jarvis runtime] You claimed a Spotify result (playing OR a search "
-        "failure) without calling a Spotify tool this turn. Call the correct "
-        "tool now (spotify_play / spotify_pause / spotify_resume / "
-        "spotify_next / spotify_previous / spotify_now_playing), then confirm "
-        "using only that tool's result. Do not invent that a song is playing "
-        "or that Spotify has no match — search via spotify_play."
+        "[Jarvis runtime] You claimed a Spotify result (playing, a search "
+        "failure, OR that you lack Spotify) without calling a Spotify tool "
+        "this turn. Spotify tools ARE available — call the correct one now "
+        "(spotify_play / spotify_pause / spotify_resume / spotify_next / "
+        "spotify_previous / spotify_now_playing), then confirm using only "
+        "that tool's result. Never invent a match failure or refuse Spotify "
+        "when these tools are listed."
     ),
     fallback=(
         "I didn't actually change Spotify yet — I need to call the player "
@@ -371,6 +382,39 @@ def reminders_list_confirmation(result: dict) -> str | None:
     return f"You have {len(lines)} pending reminders: {body}."
 
 
+def tasks_list_confirmation(result: dict) -> str | None:
+    """Speak only what tasks_list returned — never invent the inventory."""
+    if result.get("ok") is False:
+        return f"Couldn't list tasks: {result.get('error', 'error')}"
+    tasks = result.get("tasks") or []
+    if not tasks:
+        return "You don't have any matching tasks."
+
+    lines: list[str] = []
+    for task in tasks:
+        title = str(task.get("title") or "untitled").strip()
+        status = str(task.get("status") or "").strip()
+        if status and status != "open":
+            lines.append(f"{title} ({status})")
+        else:
+            lines.append(title)
+    if len(lines) == 1:
+        return f"You have one open task: {lines[0]}."
+    body = "; ".join(lines)
+    return f"You have {len(lines)} open tasks: {body}."
+
+
+def tasks_complete_confirmation(result: dict) -> str | None:
+    if result.get("ok") is False:
+        err = result.get("error", "error")
+        if err == "ambiguous":
+            return None
+        return f"Couldn't complete that: {err}"
+    task = result.get("task") or {}
+    title = task.get("title") or "that"
+    return f'Done — marked "{title}" complete.'
+
+
 TASKS_RULE = ActionGroundingRule(
     name="tasks",
     tools=frozenset(
@@ -378,6 +422,7 @@ TASKS_RULE = ActionGroundingRule(
             "tasks_create",
             "tasks_create_many",
             "tasks_create_with_reminder",
+            "tasks_list",
             "tasks_complete",
             "reminders_create",
             "reminders_list",
@@ -388,52 +433,76 @@ TASKS_RULE = ActionGroundingRule(
     ),
     claim_pattern=re.compile(
         r"("
+        # Promise / future create (must tool-call before confirming)
         r"\bI('ll| will)\s+remind\b|"
+        r"\bI('ll| will)\s+(set|create|schedule|add)\b.{0,40}"
+        r"\b(reminder|task|to-?do)s?\b|"
+        r"\bI('m| am)\s+(going\s+to|gonna)\s+"
+        r"(set|create|schedule|add|remind)\b|"
+        # Past / present claims of mutation
         r"\bI('ve| have)\s+(just\s+)?(set|created|scheduled|added|"
         r"cancelled|canceled|deleted|cleared|removed|rescheduled|"
-        r"moved)\b.{0,40}"
+        r"moved|closed|completed|finished|marked)\b.{0,40}"
         r"\b(reminder|task|to-?do)s?\b|"
-        r"\b(reminder|task)s?\s+(is|are|were)\s+"
+        r"\b(reminder|task|to-?do)s?\s+(is|are|were)\s+"
         r"(set|scheduled|created|added|cancelled|canceled|deleted|"
-        r"cleared|removed|rescheduled)\b|"
+        r"cleared|removed|rescheduled|closed|completed|done)\b|"
         r"\bI\s+(created|added|scheduled|cancelled|canceled|deleted|"
-        r"cleared|removed|rescheduled|moved)\s+(all\s+)?(the\s+)?"
-        r"(a\s+)?(task|reminder)s?\b|"
+        r"cleared|removed|rescheduled|moved|closed|completed|"
+        r"finished)\s+(all\s+)?(the\s+|those\s+|my\s+)?"
+        r"(pending\s+|open\s+)?(a\s+)?"
+        r"(task|reminder|to-?do)s?\b|"
+        r"\b(marked|closed|completed)\s+(all\s+)?"
+        r"(the\s+|those\s+|my\s+)?"
+        r"(pending\s+|open\s+)?(task|to-?do)s?\b|"
         # Invented inventory (must come from reminders_list / tasks_list)
-        r"\bhere\s+are\s+(your\s+)?(pending\s+|current\s+)?reminders?\b|"
+        r"\bhere\s+are\s+(your\s+)?(pending\s+|current\s+|open\s+)?"
+        r"(reminders?|tasks?|to-?dos?)\b|"
         r"\b(you\s+have|you've\s+got)\s+"
-        r"(\d+|one|two|three|no|any)\s+(pending\s+)?reminders?\b|"
-        r"\b(you\s+don't\s+have|no)\s+(any\s+)?(pending\s+)?reminders?\b|"
+        r"(\d+|one|two|three|no|any)\s+(pending\s+|open\s+)?"
+        r"(reminders?|tasks?|to-?dos?)\b|"
+        r"\b(you\s+don't\s+have|no)\s+(any\s+)?"
+        r"(pending\s+|open\s+)?(reminders?|tasks?|to-?dos?)\b|"
         r"\bfires\s+in\s+\d+\s+minutes?\b|"
         r"\bte\s+(aviso|recordar[eé]|recordaré)\b|"
+        r"\b(voy\s+a|te\s+)\s*(crear|agendar|programar|setear)\b"
+        r".{0,40}\b(recordatorio|tarea)s?\b|"
         r"\b(agend[eé]|cre[eé]|program[eé]|borr[eé]|cancel[eé]|"
-        r"elimin[eé]|reprogram[eé])\s+(todos\s+los\s+|un\s+)?"
+        r"elimin[eé]|reprogram[eé]|cerr[eé]|complet[eé])\s+"
+        r"(todos\s+los\s+|todas\s+las\s+|un\s+|una\s+)?"
         r"(recordatorio|tarea)s?\b|"
         r"\b(recordatorio|tarea)s?\s+(list[oa]s?|cread[oa]s?|"
         r"programad[oa]s?|borrad[oa]s?|cancelad[oa]s?|"
-        r"reprogramad[oa]s?)\b|"
-        r"\b(tus?|los)\s+recordatorios?\b|"
-        r"\bno\s+ten[eé]s\s+(ning[uú]n\s+)?recordatorio"
+        r"reprogramad[oa]s?|cerrad[oa]s?|completad[oa]s?)\b|"
+        r"\b(tus?|los|las)\s+(recordatorios?|tareas?\s+pendientes)\b|"
+        r"\bno\s+ten[eé]s\s+(ning[uú]n\s+|ninguna\s+)?"
+        r"(recordatorio|tarea)"
         r")",
         re.IGNORECASE,
     ),
     nudge=(
         "[Jarvis runtime] You claimed a task/reminder fact without calling "
-        "a tool this turn. To list reminders call reminders_list. To create "
-        "call tasks_create_with_reminder / reminders_create. To cancel call "
-        "reminders_cancel. To move a reminder in time call "
-        "tasks_reschedule_reminder. To complete a task call tasks_complete. "
-        "Use the real tool-calling API — do NOT invent the inventory from "
-        "chat memory. Then confirm briefly from the tool result only."
+        "a tool this turn. Check the real store first: tasks_list for open "
+        "to-dos, reminders_list for pending reminders. Deadline known → "
+        "tasks_create_with_reminder (automatic reminder). No deadline → "
+        "tasks_create without due. Deadline ambiguous → ask first, do not "
+        "create yet. Standalone nudge → reminders_create. To cancel call "
+        "reminders_cancel. To move a reminder call "
+        "tasks_reschedule_reminder. To close/complete call tasks_complete "
+        "for each matching open task. Use the real tool-calling API — do "
+        "NOT invent inventory or claim you created/closed something. Then "
+        "confirm briefly from the tool result only."
     ),
     fallback=(
-        "I need to check the reminder store properly — ask me again and "
-        "I'll list or update them from the real data."
+        "I need to check the task/reminder store properly — ask me again "
+        "and I'll list or update them from the real data."
     ),
     confirmers={
         "tasks_create_with_reminder": tasks_create_with_reminder_confirmation,
         "reminders_create": reminders_create_confirmation,
         "reminders_list": reminders_list_confirmation,
+        "tasks_list": tasks_list_confirmation,
+        "tasks_complete": tasks_complete_confirmation,
         "tasks_reschedule_reminder": tasks_reschedule_reminder_confirmation,
     },
 )

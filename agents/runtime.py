@@ -27,6 +27,7 @@ class TurnContext:
         self.bundle = ContextBuilder().build(
             utterance,
             session_events=self.session.recent_events(),
+            session_messages=self.session.history(),
         )
         return self.bundle
 

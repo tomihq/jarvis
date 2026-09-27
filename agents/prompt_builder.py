@@ -330,16 +330,34 @@ def pack_ids_from_session_events(
     return hit
 
 
+def pack_ids_from_session_messages(
+    messages: Iterable[dict] | None,
+) -> set[str]:
+    """Keep gated packs warm from recent user turns (follow-ups)."""
+    if not messages:
+        return set()
+    hit: set[str] = set()
+    for msg in messages:
+        if msg.get("role") != "user":
+            continue
+        content = msg.get("content")
+        if isinstance(content, str) and content.strip():
+            hit |= pack_ids_from_triggers(content)
+    return hit
+
+
 def select_pack_ids(
     utterance: str,
     *,
     session_events: Iterable[dict] | None = None,
+    session_messages: Iterable[dict] | None = None,
 ) -> set[str]:
-    """Core + trigger hits + recent tool packs, intersected with machine enablement."""
+    """Core + trigger hits + recent session packs, intersected with machine enablement."""
     machine = {p.id for p in machine_enabled_packs()}
     selected = set(CORE_PACK_IDS)
     selected |= pack_ids_from_triggers(utterance)
     selected |= pack_ids_from_session_events(session_events)
+    selected |= pack_ids_from_session_messages(session_messages)
     return selected & machine
 
 
@@ -413,10 +431,12 @@ class ContextBuilder:
         utterance: str,
         *,
         session_events: Iterable[dict] | None = None,
+        session_messages: Iterable[dict] | None = None,
     ) -> TurnContextBundle:
         pack_ids = select_pack_ids(
             utterance,
             session_events=session_events,
+            session_messages=session_messages,
         )
         return TurnContextBundle(
             pack_ids=frozenset(pack_ids),

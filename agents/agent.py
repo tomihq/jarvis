@@ -603,16 +603,16 @@ TOOL_METADATA = {
         "example": "What did we decide about private data for Jarvis?",
     },
     "tasks_create": {
-        "summary": "Create one open task (supports due_in_minutes / due_at_local)",
-        "example": "Add a task to watch Iron Man 3 in an hour",
+        "summary": "Create one open undated task (no deadline)",
+        "example": "Just note that I need to study Algebra — no deadline",
     },
     "tasks_create_many": {
-        "summary": "Create several open tasks at once",
+        "summary": "Create several open undated tasks at once",
         "example": "I need to pass two OS classes and two Linear Algebra classes",
     },
     "tasks_create_with_reminder": {
-        "summary": "Create a task and schedule a reminder (single operation)",
-        "example": "Remind me at 19:00 to go for a run",
+        "summary": "Create a task with deadline + automatic reminder",
+        "example": "I have to go for a run at 19:00 / remind me at 19:00",
     },
     "tasks_list": {
         "summary": "List tasks by status",

@@ -54,10 +54,11 @@ def tasks_create_with_reminder(
     """
     Create one open task AND a reminder that fires at the given time.
 
-    Use when the user asks to be reminded about a task (e.g. "avisame a
-    las 19 que tengo que salir a correr"). Do NOT call tasks_create and
-    reminders_create separately for that case — this tool is the single
-    logical operation.
+    Required whenever a Task has a deadline (user need not say
+    "avisame" / "remind me"). Deadline time = reminder fire time.
+    Do NOT call tasks_create with a due, and do NOT call tasks_create
+    + reminders_create separately — this tool is the single logical
+    operation.
 
     Args:
         title: Short task title.

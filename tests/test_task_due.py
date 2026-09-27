@@ -40,10 +40,11 @@ def test_reject_multiple_due_inputs():
 
 
 def test_tasks_create_due_in_minutes(tmp_path):
-    JarvisState.create(
+    state = JarvisState.create(
         ltm_path=tmp_path / "ltm.json",
         tasks_path=tmp_path / "tasks.json",
         plans_path=tmp_path / "plans.json",
+        delayed_jobs_path=tmp_path / "jobs.json",
     )
     before = datetime.now().astimezone()
     result = task_tools.tasks_create(
@@ -54,6 +55,27 @@ def test_tasks_create_due_in_minutes(tmp_path):
     due = datetime.fromisoformat(result["task"]["due"])
     delta = (due - before).total_seconds()
     assert 59 * 60 <= delta <= 61 * 60
+    # Deadline ⇒ automatic reminder (same fire_at as due).
+    assert result.get("job") is not None
+    assert result["job"]["task_id"] == result["task"]["id"]
+    assert result["job"]["fire_at"] == result["task"]["due"]
+    pending = state.delayed_jobs.list_pending()
+    assert len(pending) == 1
+    assert pending[0].task_id == result["task"]["id"]
+
+
+def test_tasks_create_without_due_has_no_reminder(tmp_path):
+    state = JarvisState.create(
+        ltm_path=tmp_path / "ltm.json",
+        tasks_path=tmp_path / "tasks.json",
+        plans_path=tmp_path / "plans.json",
+        delayed_jobs_path=tmp_path / "jobs.json",
+    )
+    result = task_tools.tasks_create("Study Algebra")
+    assert result["ok"] is True
+    assert result["task"]["due"] is None
+    assert "job" not in result
+    assert state.delayed_jobs.list_pending() == []
 
 
 def test_current_time_returns_iso():

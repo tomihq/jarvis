@@ -41,8 +41,8 @@ def current_time() -> dict:
 
     Use when the user asks what time it is, or before answering relative
     time questions ("in an hour", "what time will that be?"). Prefer
-    tasks_create(due_in_minutes=...) for task due offsets — that tool
-    already uses this clock.
+    tasks_create_with_reminder(due_in_minutes=...) for dated tasks —
+    that tool already uses this clock.
 
     Returns:
         iso, timezone, unix.
@@ -157,19 +157,20 @@ def tasks_create(
     tags: str | None = None,
 ) -> dict:
     """
-    Create one open task.
+    Create one open task with no deadline.
 
-    For several pending items with different dues, call this once per task.
-    Relative times: use due_in_minutes (e.g. 60 for "in an hour") — the
-    host clock is applied here. Clock times today: due_at_local ("19:00").
-    Do not invent ISO datetimes; do not use calendar_events to learn
-    "now".
+    Prefer this when the user declined a deadline or clearly wants an
+    undated note. If a deadline is known, call tasks_create_with_reminder
+    instead — every Task with a due must have a reminder. If this tool
+    is called with a due anyway, a reminder is created automatically
+    when the job store is bound.
 
     Args:
         title: Short task title.
-        due: Optional absolute ISO date/datetime.
-        due_in_minutes: Optional offset from now (e.g. 60 = in one hour).
-        due_at_local: Optional local clock time today as HH:MM.
+        due: Optional absolute ISO date/datetime (implies reminder).
+        due_in_minutes: Optional offset from now (implies reminder).
+        due_at_local: Optional local clock time today as HH:MM
+            (implies reminder).
         tags: Optional comma-separated tags.
     """
     due_iso, err = resolve_due(
@@ -185,6 +186,21 @@ def tasks_create(
         for t in (tags or "").split(",")
         if t.strip()
     ]
+
+    # Invariant: deadline ⇒ reminder. Prefer the dedicated tool, but if
+    # the model passes a due here, still pair Task + DelayedJob.
+    if due_iso is not None:
+        from tools import reminder_tools
+
+        jobs = getattr(reminder_tools, "_jobs", None)
+        if jobs is not None:
+            return reminder_tools.tasks_create_with_reminder(
+                title=title,
+                message=title,
+                due=due_iso,
+                tags=tags,
+            )
+
     task = _store().create(
         title,
         due=due_iso,

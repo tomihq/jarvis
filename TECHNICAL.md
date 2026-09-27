@@ -1546,6 +1546,11 @@ A **Task** is a pending **user intention**.
 A **Reminder** (DelayedJob of type `reminder`) is a **temporal mechanism**
 to notify the user about that intention (or a standalone nudge).
 
+**Invariant:** every Task with a deadline has a linked reminder
+(`tasks_create_with_reminder`; deadline time = `fire_at`). Undated
+Tasks use `tasks_create` with no due. If the user wants a task but the
+deadline is ambiguous, ask before creating.
+
 They are different states and must not be confused:
 
 ```text

@@ -103,6 +103,26 @@ def test_context_builder_warms_from_session_events():
     assert "computer" in bundle.pack_ids
 
 
+def test_context_builder_warms_from_prior_user_utterance():
+    """Follow-ups keep Spotify even if the model never called a tool."""
+    messages = [
+        {
+            "role": "user",
+            "content": "Play ACDSee music on Spotify, please.",
+        },
+        {
+            "role": "assistant",
+            "content": "I don't have any music named ACDSee.",
+        },
+    ]
+    bundle = ContextBuilder().build(
+        "He is the band, dumbass!",
+        session_messages=messages,
+    )
+    assert "spotify" in bundle.pack_ids
+    assert "spotify_play" in bundle.tool_names
+
+
 def test_filter_tools_all_packs_when_no_ids():
     fake = {
         "weather": lambda: None,
