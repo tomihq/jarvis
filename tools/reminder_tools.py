@@ -43,6 +43,14 @@ def _task_store() -> TaskStore:
     return _tasks
 
 
+_PROPOSE_NUDGE = (
+    "Dated creates require propose → confirm. "
+    "Call tasks_propose_deadline (or reminders_propose) with "
+    "local_datetime, ask the user, then tasks_confirm_pending. "
+    "Do not create directly."
+)
+
+
 def tasks_create_with_reminder(
     title: str,
     message: str | None = None,
@@ -51,62 +59,9 @@ def tasks_create_with_reminder(
     due_at_local: str | None = None,
     tags: str | None = None,
 ) -> dict:
-    """
-    Create one open task AND a reminder that fires at the given time.
-
-    Required whenever a Task has a deadline (user need not say
-    "avisame" / "remind me"). Deadline time = reminder fire time.
-    Do NOT call tasks_create with a due, and do NOT call tasks_create
-    + reminders_create separately — this tool is the single logical
-    operation.
-
-    Args:
-        title: Short task title.
-        message: Reminder text spoken later. Same language as the user.
-            Defaults to the title.
-        due: Optional absolute ISO datetime for the reminder.
-        due_in_minutes: Optional offset from now.
-        due_at_local: Optional local clock time today as HH:MM.
-        tags: Optional comma-separated tags.
-    """
-    fire_at, err = resolve_due(
-        due=due,
-        due_in_minutes=due_in_minutes,
-        due_at_local=due_at_local,
-    )
-    if err is not None:
-        return err
-    if not fire_at:
-        return {
-            "ok": False,
-            "error": (
-                "Provide due, due_in_minutes, or due_at_local "
-                "for the reminder"
-            ),
-        }
-
-    tag_list = [
-        t.strip()
-        for t in (tags or "").split(",")
-        if t.strip()
-    ]
-    reminder_text = (message or title).strip()
-    task, job = use_cases.create_task_with_reminder(
-        _task_store(),
-        _job_store(),
-        title=title,
-        message=reminder_text,
-        fire_at=fire_at,
-        tags=tag_list,
-        source=_default_source,
-        service=_service,
-    )
-    print(
-        f"[reminder] SCHEDULED id={job.id[:8]} "
-        f"fire_at={job.fire_at} task={task.id[:8]} "
-        f"msg={reminder_text[:48]!r}"
-    )
-    return use_cases.result_dicts(task, job)
+    """Blocked for agents — use tasks_propose_deadline + confirm."""
+    _ = (title, message, due, due_in_minutes, due_at_local, tags)
+    return {"ok": False, "error": _PROPOSE_NUDGE}
 
 
 def reminders_create(
@@ -116,52 +71,24 @@ def reminders_create(
     due_at_local: str | None = None,
     task_id: str | None = None,
 ) -> dict:
-    """
-    Schedule a reminder without creating a new task.
+    """Blocked for agents — use reminders_propose + confirm."""
+    _ = (message, due, due_in_minutes, due_at_local, task_id)
+    return {"ok": False, "error": _PROPOSE_NUDGE}
 
-    Prefer tasks_create_with_reminder when the user also has a to-do.
-    Use this only for a standalone nudge (no new Task), or when linking
-    to an existing task_id.
 
-    Args:
-        message: Text to deliver when the reminder fires. Use the same
-            language as the user's request.
-        due: Optional absolute ISO datetime.
-        due_in_minutes: Optional offset from now.
-        due_at_local: Optional local clock time today as HH:MM.
-        task_id: Optional existing task to link (cancelled if task completes).
-    """
-    fire_at, err = resolve_due(
-        due=due,
-        due_in_minutes=due_in_minutes,
-        due_at_local=due_at_local,
-    )
-    if err is not None:
-        return err
-    if not fire_at:
-        return {
-            "ok": False,
-            "error": (
-                "Provide due, due_in_minutes, or due_at_local"
-            ),
-        }
-    if not (message or "").strip():
-        return {"ok": False, "error": "message is required"}
+def reminders_propose(
+    message: str,
+    local_datetime: str,
+    task_id: str | None = None,
+) -> dict:
+    """Propose a standalone reminder; see task_tools.reminders_propose."""
+    from tools import task_tools
 
-    job = use_cases.create_reminder_only(
-        _job_store(),
-        message=message.strip(),
-        fire_at=fire_at,
+    return task_tools.reminders_propose(
+        message=message,
+        local_datetime=local_datetime,
         task_id=task_id,
-        service=_service,
     )
-    print(
-        f"[reminder] SCHEDULED id={job.id[:8]} "
-        f"fire_at={job.fire_at} "
-        f"task={job.task_id[:8] if job.task_id else '-'} "
-        f"msg={message.strip()[:48]!r}"
-    )
-    return use_cases.result_dicts(None, job)
 
 
 def reminders_list() -> dict:

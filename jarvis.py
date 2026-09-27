@@ -28,6 +28,7 @@ from config import (
     CONFIG_PATH,
     DEFAULT_HOME_CITY,
     DEFAULT_HOME_COUNTRY,
+    DEFAULT_TIMEZONE,
     DEFAULT_TTS_VOICE,
     DEFAULT_USER_NAME,
     GREETING_PHRASES,
@@ -91,7 +92,7 @@ def default_config():
         "tts_voice": DEFAULT_TTS_VOICE,
         "home_city": DEFAULT_HOME_CITY,
         "home_country": DEFAULT_HOME_COUNTRY,
-        "calendar_timezone": "America/Argentina/Buenos_Aires",
+        "calendar_timezone": DEFAULT_TIMEZONE,
     }
 
 
@@ -798,7 +799,10 @@ def run(args):
             # ─────────────────────────────────────
 
             state = JarvisState.create(delayed_jobs=delayed_jobs)
-            state.bind_tools(delayed_job_service=delayed_service)
+            state.bind_tools(
+                delayed_job_service=delayed_service,
+                timezone=cfg.get("calendar_timezone") or DEFAULT_TIMEZONE,
+            )
             if last_recovery_brief:
                 state.session.remember_assistant(last_recovery_brief[0])
                 last_recovery_brief.clear()

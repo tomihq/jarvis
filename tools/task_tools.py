@@ -1,40 +1,76 @@
 """Agent-facing tools over TaskStore. The store is Jarvis-owned.
 
-Natural-language understanding stays here / in the model — TaskStore only
-does structural filters (id, status, casefold substring).
-
-Relative due times are computed here from the host clock so the model
-does not invent dates.
+Natural-language temporal understanding stays in the model. This module
+provides a read-only clock, deterministic local→UTC conversion, and
+propose / revise / confirm for dated creates.
 """
 
 from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta
+from typing import Any
 
 from state.models import ResolveResult, Task, TaskStatus
+from state.session_memory import SessionMemory
 from state.task_store import TaskStore
+from tools.datetime_convert import (
+    DEFAULT_TIMEZONE,
+    get_current_datetime_payload,
+    local_naive_to_utc_iso,
+)
 
 _tasks: TaskStore | None = None
+_session: SessionMemory | None = None
+_timezone: str = DEFAULT_TIMEZONE
 _default_source: str = "general"
 
+# Legacy clock strings for reschedule-only resolve_due (not NL dates).
 _TIME_RE = re.compile(
     r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$"
 )
-
-# Optional day prefix before a clock: "tomorrow 09:00", "+1 09:00"
-_DAY_PREFIX_RE = re.compile(
-    r"^(?:"
-    r"(tomorrow|mañana|manana)\s+|"
-    r"\+(\d+)\s+"
-    r")",
-    re.IGNORECASE,
-)
-
 _AMPM_RE = re.compile(
     r"\s*(a\.?m\.?|p\.?m\.?)\s*$",
     re.IGNORECASE,
 )
+
+
+def bind(
+    tasks: TaskStore,
+    source: str = "general",
+    *,
+    session: SessionMemory | None = None,
+    timezone: str | None = None,
+) -> None:
+    global _tasks, _default_source, _session, _timezone
+    _tasks = tasks
+    _default_source = source
+    if session is not None:
+        _session = session
+    if timezone is not None and str(timezone).strip():
+        _timezone = str(timezone).strip()
+
+
+def set_timezone(timezone: str | None) -> None:
+    global _timezone
+    if timezone is not None and str(timezone).strip():
+        _timezone = str(timezone).strip()
+
+
+def _store() -> TaskStore:
+    if _tasks is None:
+        raise RuntimeError("Task store is not bound")
+    return _tasks
+
+
+def _session_mem() -> SessionMemory:
+    if _session is None:
+        raise RuntimeError("Session memory is not bound")
+    return _session
+
+
+def user_timezone() -> str:
+    return _timezone or DEFAULT_TIMEZONE
 
 
 def resolve_due(
@@ -45,18 +81,9 @@ def resolve_due(
     due_day_offset: int | None = None,
     now: datetime | None = None,
 ) -> tuple[str | None, dict | None]:
-    """Compute an ISO due timestamp from absolute or relative inputs.
+    """Legacy relative/clock helper for reschedule paths only.
 
-    ``due_at_local`` is a local clock (HH:MM). Optional day shift via
-    ``due_day_offset`` (1 = tomorrow) or a prefix in the string
-    (``tomorrow 09:00``, ``mañana 09:00``, ``+1 09:00``).
-
-    If the resolved local clock is still in the past, it rolls forward
-    one day at a time until it is strictly after ``now`` — so
-    ``due_at_local="09:00"`` said at 19:00 becomes tomorrow 09:00,
-    not an immediate overdue fire.
-
-    Returns (due_iso, error_dict). error_dict is set on failure.
+    Dated creates must use propose + local_datetime, not this API.
     """
     provided = [
         x is not None and x != ""
@@ -76,7 +103,9 @@ def resolve_due(
             "error": "due_day_offset requires due_at_local",
         }
 
-    clock = now or datetime.now().astimezone()
+    from tools.datetime_convert import resolve_timezone
+
+    clock = now or datetime.now(resolve_timezone(user_timezone()))
 
     if due_in_minutes is not None:
         try:
@@ -90,7 +119,7 @@ def resolve_due(
         return stamp.isoformat(), None
 
     if due_at_local is not None:
-        stamp, err = _resolve_due_at_local(
+        stamp, err = _resolve_clock_local(
             due_at_local,
             clock=clock,
             day_offset=due_day_offset,
@@ -105,23 +134,15 @@ def resolve_due(
     return None, None
 
 
-def _resolve_due_at_local(
+def _resolve_clock_local(
     due_at_local: str,
     *,
     clock: datetime,
     day_offset: int | None,
 ) -> tuple[datetime | None, dict | None]:
+    """Parse HH:MM[/am/pm] only — no tomorrow/weekday/month language."""
     raw = due_at_local.strip()
     offset = int(day_offset or 0)
-
-    prefix = _DAY_PREFIX_RE.match(raw)
-    if prefix:
-        if prefix.group(1):
-            offset += 1
-        elif prefix.group(2):
-            offset += int(prefix.group(2))
-        raw = raw[prefix.end() :].strip()
-
     if offset < 0:
         return None, {
             "ok": False,
@@ -138,7 +159,6 @@ def _resolve_due_at_local(
         is_am = token.startswith("a")
         lower = lower[: ampm.start()].strip()
 
-    # Accept "19" → 19:00
     if re.fullmatch(r"\d{1,2}", lower):
         lower = f"{lower}:00"
     match = _TIME_RE.match(lower)
@@ -169,43 +189,299 @@ def _resolve_due_at_local(
         second=second,
         microsecond=0,
     ) + timedelta(days=offset)
-
-    # Never schedule a local-clock reminder in the past — roll forward.
-    while stamp <= clock:
-        stamp += timedelta(days=1)
-
     return stamp, None
 
 
-def bind(tasks: TaskStore, source: str = "general") -> None:
-    global _tasks, _default_source
-    _tasks = tasks
-    _default_source = source
+def get_current_datetime() -> dict:
+    """
+    Return the current UTC and configured local datetime.
 
+    Call when relative temporal expressions need a factual now
+    (tomorrow, at 9, in two hours). Do not invent now or UTC.
 
-def _store() -> TaskStore:
-    if _tasks is None:
-        raise RuntimeError("Task store is not bound")
-    return _tasks
+    Returns:
+        utc, local, timezone (IANA).
+    """
+    return get_current_datetime_payload(user_timezone())
 
 
 def current_time() -> dict:
-    """
-    Return the host's current local datetime.
+    """Alias for get_current_datetime (legacy name)."""
+    return get_current_datetime()
 
-    Use when the user asks what time it is, or before answering relative
-    time questions ("in an hour", "what time will that be?"). Prefer
-    tasks_create_with_reminder(due_in_minutes=...) for dated tasks —
-    that tool already uses this clock.
 
-    Returns:
-        iso, timezone, unix.
+def _build_pending(
+    *,
+    kind: str,
+    local_datetime: str,
+    title: str = "",
+    message: str | None = None,
+    tags: list[str] | None = None,
+    task_id: str | None = None,
+) -> tuple[dict[str, Any] | None, dict | None]:
+    due_utc, local_label, err = local_naive_to_utc_iso(
+        local_datetime,
+        user_timezone(),
+    )
+    if err is not None:
+        return None, err
+    assert due_utc is not None and local_label is not None
+    pending: dict[str, Any] = {
+        "kind": kind,
+        "title": (title or "").strip(),
+        "message": (message or title or "").strip(),
+        "local_datetime": local_datetime.strip(),
+        "timezone": user_timezone(),
+        "due_utc": due_utc,
+        "local_label": local_label,
+    }
+    if tags is not None:
+        pending["tags"] = list(tags)
+    if task_id is not None:
+        pending["task_id"] = task_id
+    return pending, None
+
+
+def tasks_propose_deadline(
+    title: str,
+    local_datetime: str,
+    message: str | None = None,
+    tags: str | None = None,
+) -> dict:
     """
-    now = datetime.now().astimezone()
+    Propose a dated task+reminder for user confirmation. Does NOT create.
+
+    Interpret the user's natural language yourself (use
+    get_current_datetime when needed). Pass the intended local wall time
+    as a naive ISO datetime. Never invent UTC.
+
+    Args:
+        title: Short task title.
+        local_datetime: Naive local YYYY-MM-DDTHH:MM[:SS].
+        message: Reminder text spoken later (same language as the user).
+        tags: Optional comma-separated tags.
+    """
+    if not (title or "").strip():
+        return {"ok": False, "error": "title is required"}
+    tag_list = [
+        t.strip()
+        for t in (tags or "").split(",")
+        if t.strip()
+    ]
+    pending, err = _build_pending(
+        kind="task_with_reminder",
+        local_datetime=local_datetime,
+        title=title.strip(),
+        message=message,
+        tags=tag_list,
+    )
+    if err is not None:
+        return err
+    assert pending is not None
+    _session_mem().set_pending_confirmation(pending)
     return {
-        "iso": now.isoformat(),
-        "timezone": str(now.tzinfo),
-        "unix": int(now.timestamp()),
+        "ok": True,
+        "proposed": True,
+        "pending": dict(pending),
+        "local_label": pending["local_label"],
+        "ask": (
+            f'I\'ll create the reminder for "{pending["title"]}" on '
+            f'{pending["local_label"]} your local time. Is that correct?'
+        ),
+    }
+
+
+def reminders_propose(
+    message: str,
+    local_datetime: str,
+    task_id: str | None = None,
+) -> dict:
+    """
+    Propose a standalone reminder for confirmation. Does NOT create.
+
+    Args:
+        message: Text to deliver when the reminder fires.
+        local_datetime: Naive local YYYY-MM-DDTHH:MM[:SS].
+        task_id: Optional existing task to link.
+    """
+    if not (message or "").strip():
+        return {"ok": False, "error": "message is required"}
+    pending, err = _build_pending(
+        kind="reminder",
+        local_datetime=local_datetime,
+        title="",
+        message=message.strip(),
+        task_id=task_id,
+    )
+    if err is not None:
+        return err
+    assert pending is not None
+    _session_mem().set_pending_confirmation(pending)
+    return {
+        "ok": True,
+        "proposed": True,
+        "pending": dict(pending),
+        "local_label": pending["local_label"],
+        "ask": (
+            f"I'll remind you on {pending['local_label']} "
+            f"your local time. Is that correct?"
+        ),
+    }
+
+
+def tasks_revise_pending(
+    title: str | None = None,
+    message: str | None = None,
+    local_datetime: str | None = None,
+) -> dict:
+    """
+    Update the pending proposal (correction). Still does NOT create.
+
+    Pass only fields that change. If local_datetime changes, the host
+    re-converts to UTC and freezes a new due_utc.
+    """
+    session = _session_mem()
+    current = session.pending_confirmation
+    if not current:
+        return {"ok": False, "error": "No pending confirmation to revise"}
+
+    kind = current.get("kind") or "task_with_reminder"
+    new_title = (
+        title.strip()
+        if title is not None and str(title).strip()
+        else current.get("title") or ""
+    )
+    new_message = (
+        message.strip()
+        if message is not None and str(message).strip()
+        else current.get("message") or new_title
+    )
+    new_local = (
+        local_datetime.strip()
+        if local_datetime is not None and str(local_datetime).strip()
+        else current.get("local_datetime") or ""
+    )
+    if not new_local:
+        return {"ok": False, "error": "pending has no local_datetime"}
+
+    pending, err = _build_pending(
+        kind=kind,
+        local_datetime=new_local,
+        title=new_title,
+        message=new_message,
+        tags=current.get("tags"),
+        task_id=current.get("task_id"),
+    )
+    if err is not None:
+        return err
+    assert pending is not None
+    session.set_pending_confirmation(pending)
+    label_subject = pending["title"] or pending["message"] or "that"
+    return {
+        "ok": True,
+        "proposed": True,
+        "pending": dict(pending),
+        "local_label": pending["local_label"],
+        "ask": (
+            f'Okay — "{label_subject}" on {pending["local_label"]} '
+            f"your local time. Is that correct?"
+        ),
+    }
+
+
+def tasks_confirm_pending(**_kwargs) -> dict:
+    """
+    Create the pending task/reminder using the frozen due_utc.
+
+    Takes no temporal arguments — any kwargs from the model are ignored.
+    Do not recompute the datetime. Call only after the user explicitly
+    affirms the proposal.
+    """
+    from state import task_reminder_use_cases as use_cases
+    from tools import reminder_tools
+
+    if _kwargs:
+        print(
+            f"[reminder] confirm_pending ignoring unexpected kwargs: "
+            f"{sorted(_kwargs)}"
+        )
+
+    session = _session_mem()
+    pending = session.pending_confirmation
+    if not pending:
+        return {"ok": False, "error": "No pending confirmation"}
+
+    due_utc = pending.get("due_utc")
+    if not due_utc:
+        return {"ok": False, "error": "Pending confirmation missing due_utc"}
+
+    kind = pending.get("kind")
+    jobs = getattr(reminder_tools, "_jobs", None)
+    service = getattr(reminder_tools, "_service", None)
+
+    if kind == "task_with_reminder":
+        if jobs is None:
+            return {
+                "ok": False,
+                "error": "Delayed job store is not bound",
+            }
+        title = (pending.get("title") or "").strip()
+        if not title:
+            return {"ok": False, "error": "Pending title is empty"}
+        message = (pending.get("message") or title).strip()
+        tags = pending.get("tags") or []
+        task, job = use_cases.create_task_with_reminder(
+            _store(),
+            jobs,
+            title=title,
+            message=message,
+            fire_at=due_utc,
+            tags=list(tags),
+            source=_default_source,
+            service=service,
+        )
+        session.clear_pending_confirmation()
+        print(
+            f"[reminder] SCHEDULED id={job.id[:8]} "
+            f"fire_at={job.fire_at} task={task.id[:8]} "
+            f"msg={message[:48]!r}"
+        )
+        out = use_cases.result_dicts(task, job)
+        out["local_label"] = pending.get("local_label")
+        out["confirmed"] = True
+        return out
+
+    if kind == "reminder":
+        if jobs is None:
+            return {
+                "ok": False,
+                "error": "Delayed job store is not bound",
+            }
+        message = (pending.get("message") or "").strip()
+        if not message:
+            return {"ok": False, "error": "Pending message is empty"}
+        job = use_cases.create_reminder_only(
+            jobs,
+            message=message,
+            fire_at=due_utc,
+            task_id=pending.get("task_id"),
+            service=service,
+        )
+        session.clear_pending_confirmation()
+        print(
+            f"[reminder] SCHEDULED id={job.id[:8]} "
+            f"fire_at={job.fire_at} "
+            f"task={job.task_id[:8] if job.task_id else '-'} "
+            f"msg={message[:48]!r}"
+        )
+        out = use_cases.result_dicts(None, job)
+        out["local_label"] = pending.get("local_label")
+        out["confirmed"] = True
+        return out
+
+    return {
+        "ok": False,
+        "error": f"Unknown pending kind: {kind!r}",
     }
 
 
@@ -238,53 +514,32 @@ def tasks_create(
     tags: str | None = None,
 ) -> dict:
     """
-    Create one open task with no deadline.
+    Create one open undated task (no deadline).
 
-    Prefer this when the user declined a deadline or clearly wants an
-    undated note. If a deadline is known, call tasks_create_with_reminder
-    instead — every Task with a due must have a reminder. If this tool
-    is called with a due anyway, a reminder is created automatically
-    when the job store is bound.
-
-    Args:
-        title: Short task title.
-        due: Optional absolute ISO date/datetime (implies reminder).
-        due_in_minutes: Optional offset from now (implies reminder).
-        due_at_local: Optional local clock time today as HH:MM
-            (implies reminder).
-        tags: Optional comma-separated tags.
+    Dated work must use tasks_propose_deadline then tasks_confirm_pending.
+    Do not pass due / due_in_minutes / due_at_local here.
     """
-    due_iso, err = resolve_due(
-        due=due,
-        due_in_minutes=due_in_minutes,
-        due_at_local=due_at_local,
-    )
-    if err is not None:
-        return err
+    if any(
+        x is not None and x != ""
+        for x in (due, due_in_minutes, due_at_local)
+    ):
+        return {
+            "ok": False,
+            "error": (
+                "Dated tasks require tasks_propose_deadline "
+                "(local_datetime) then tasks_confirm_pending — "
+                "do not pass due args to tasks_create"
+            ),
+        }
 
     tag_list = [
         t.strip()
         for t in (tags or "").split(",")
         if t.strip()
     ]
-
-    # Invariant: deadline ⇒ reminder. Prefer the dedicated tool, but if
-    # the model passes a due here, still pair Task + DelayedJob.
-    if due_iso is not None:
-        from tools import reminder_tools
-
-        jobs = getattr(reminder_tools, "_jobs", None)
-        if jobs is not None:
-            return reminder_tools.tasks_create_with_reminder(
-                title=title,
-                message=title,
-                due=due_iso,
-                tags=tags,
-            )
-
     task = _store().create(
         title,
-        due=due_iso,
+        due=None,
         tags=tag_list,
         source=_default_source,
     )
@@ -296,10 +551,7 @@ def tasks_create_many(
     tags: str | None = None,
 ) -> dict:
     """
-    Create several open tasks from a newline- or semicolon-separated list.
-
-    Use when all tasks share the same timing needs (or none). If each item
-    has a different due, call tasks_create once per item instead.
+    Create several open undated tasks from a newline- or semicolon-separated list.
 
     Args:
         titles: Titles separated by newlines or semicolons.
@@ -357,12 +609,6 @@ def tasks_resolve(
     """
     Find tasks whose title/tags contain a distinctive substring.
 
-    Pass a fragment from the real title (e.g. "Álgebra Lineal #1"), not a
-    full spoken sentence. For "the last X", list open tasks and choose the
-    newest id yourself — the store does not interpret language.
-
-    Returns matched | ambiguous | none. If ambiguous, ask which candidate.
-
     Args:
         title_contains: Case-insensitive substring to look for.
         status: Filter pool (default open). Use all for any status.
@@ -386,14 +632,7 @@ def tasks_complete(
     """
     Mark a task done by id, or by a distinctive title substring.
 
-    Prefer task_id when known. If title_contains matches several tasks,
-    do not guess — return candidates so you can ask the user.
-
     Also cancels any pending reminders linked to that task.
-
-    Args:
-        task_id: Exact task id when known.
-        title_contains: Substring from the task title when id is unknown.
     """
     store = _store()
 

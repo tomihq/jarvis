@@ -45,20 +45,20 @@ def test_claims_complete_and_task_inventory():
 
 
 def test_prose_tool_embedded_in_spoken_reply_retries():
-    """Model pastes tasks_create_with_reminder(...) into TTS text."""
+    """Model pastes tasks_propose_deadline(...) into TTS text."""
     tools = set(TASKS_RULE.tools)
     grounding = default_grounding(tools)
     answer = (
         "I'll remind you to go running in two hours.\n\n"
-        "tasks_create_with_reminder(\n"
+        "tasks_propose_deadline(\n"
         '  title="Go to run",\n'
         '  message="Es hora de salir a correr",\n'
-        "  due_in_minutes=120\n"
+        '  local_datetime="2026-09-28T09:00:00"\n'
         ")"
     )
     first = grounding.review(answer, tools_used=set())
     assert first.retry
-    assert "tasks_create_with_reminder" in (first.log or "")
+    assert "tasks_propose_deadline" in (first.log or "")
     assert first.nudge
 
 
@@ -69,7 +69,7 @@ def test_ungrounded_remind_claim_retries():
         tools_used=set(),
     )
     assert first.retry
-    assert "tasks_create_with_reminder" in (first.nudge or "")
+    assert "tasks_propose_deadline" in (first.nudge or "")
 
 
 def test_ungrounded_set_reminder_claim_retries():
@@ -83,7 +83,7 @@ def test_ungrounded_set_reminder_claim_retries():
         tools_used=set(),
     )
     assert first.retry
-    assert "reminders_create" in (first.nudge or "")
+    assert "reminders_propose" in (first.nudge or "")
 
 
 def test_ungrounded_remind_falls_back():
@@ -101,22 +101,103 @@ def test_ungrounded_remind_falls_back():
     assert "task/reminder store" in second.answer
 
 
-def test_real_tool_allows_confirmation():
+def test_propose_confirmation_grounds_proposal_speech():
     grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
     grounding.observe(
-        "tasks_create_with_reminder",
+        "tasks_propose_deadline",
         {
             "ok": True,
-            "task": {"title": "Go for a run"},
-            "job": {"fire_at": "2026-09-25T17:57:00-03:00"},
+            "proposed": True,
+            "local_label": "September 28, 2026 at 09:00",
+            "ask": (
+                'I\'ll create the reminder for "Call John" on '
+                "September 28, 2026 at 09:00 your local time. "
+                "Is that correct?"
+            ),
         },
     )
     verdict = grounding.review(
         "Sure.",
-        tools_used={"tasks_create_with_reminder"},
+        tools_used={"tasks_propose_deadline"},
     )
-    assert "Go for a run" in verdict.answer
-    assert "17:57" in verdict.answer
+    assert "Call John" in verdict.answer
+    assert "09:00" in verdict.answer
+    assert "Is that correct" in verdict.answer
+
+
+def test_confirm_pending_grounds_done():
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.observe(
+        "tasks_confirm_pending",
+        {
+            "ok": True,
+            "confirmed": True,
+            "local_label": "September 28, 2026 at 09:00",
+            "task": {"title": "Call John"},
+            "job": {"fire_at": "2026-09-28T12:00:00Z"},
+        },
+    )
+    verdict = grounding.review(
+        "Done.",
+        tools_used={"tasks_confirm_pending"},
+    )
+    assert "Call John" in verdict.answer
+    assert "09:00" in verdict.answer
+    assert verdict.answer.startswith("Done")
+
+
+def test_confirm_failure_no_done():
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.observe(
+        "tasks_confirm_pending",
+        {"ok": False, "error": "disk full"},
+    )
+    verdict = grounding.review(
+        "Done.",
+        tools_used={"tasks_confirm_pending"},
+    )
+    assert "Couldn't" in verdict.answer
+    assert not verdict.answer.startswith("Done —")
+
+
+def test_confirm_exception_shaped_error_no_done():
+    """Agent exception results used to lack ok=False — must not say Done."""
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.observe(
+        "tasks_confirm_pending",
+        {
+            "ok": False,
+            "error": (
+                "tasks_confirm_pending() got an unexpected "
+                "keyword argument 'status'"
+            ),
+        },
+    )
+    verdict = grounding.review(
+        "Done.",
+        tools_used={"tasks_confirm_pending"},
+    )
+    assert "Couldn't" in verdict.answer
+    assert "Done —" not in verdict.answer
+
+
+def test_affirmative_with_pending_forces_confirm():
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(pending=True, user_text="yes")
+    first = grounding.review("Ok.", tools_used=set())
+    assert first.retry
+    assert "tasks_confirm_pending" in (first.nudge or "")
+
+
+def test_affirmative_yes_jarvis_thats_correct():
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=True,
+        user_text="Yes Jarvis, that's correct.",
+    )
+    first = grounding.review("Sure.", tools_used=set())
+    assert first.retry
+    assert "tasks_confirm_pending" in (first.nudge or "")
 
 
 def test_ungrounded_list_claim_retries():

@@ -50,12 +50,22 @@ class JarvisState:
         state.bind_tools()
         return state
 
-    def bind_tools(self, delayed_job_service=None) -> None:
+    def bind_tools(
+        self,
+        delayed_job_service=None,
+        *,
+        timezone: str | None = None,
+    ) -> None:
         """Wire tool modules to these store instances."""
+        from config import DEFAULT_TIMEZONE
         from tools import memory_tools, reminder_tools, task_tools
 
         memory_tools.bind(self.long_term)
-        task_tools.bind(self.tasks)
+        task_tools.bind(
+            self.tasks,
+            session=self.session,
+            timezone=timezone or DEFAULT_TIMEZONE,
+        )
         reminder_tools.bind(
             self.delayed_jobs,
             self.tasks,

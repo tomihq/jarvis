@@ -74,6 +74,18 @@ class ToolGrounding:
         self._tool_names = frozenset(active_tool_names)
         self._retried: set[str] = set()
         self._confirmations: dict[str, str] = {}
+        self._pending = False
+        self._user_text = ""
+
+    def set_pending_context(
+        self,
+        *,
+        pending: bool,
+        user_text: str = "",
+    ) -> None:
+        """Tell grounding whether a structured pending confirmation exists."""
+        self._pending = pending
+        self._user_text = user_text or ""
 
     def observe(self, tool_name: str, result: Any) -> None:
         if not isinstance(result, dict):
@@ -105,6 +117,25 @@ class ToolGrounding:
         # rewrite toward any action tools.
         if "computer_inspect" in tools_used:
             return GroundingVerdict(answer=answer)
+
+        # Pending confirmation + short affirmative → must call confirm tool.
+        if (
+            self._pending
+            and _is_affirmative(self._user_text)
+            and "tasks_confirm_pending" not in tools_used
+            and "tasks_confirm_pending" in self._tool_names
+        ):
+            if "pending_confirm" not in self._retried:
+                self._retried.add("pending_confirm")
+                return GroundingVerdict(
+                    answer=answer,
+                    retry=True,
+                    nudge=_PENDING_CONFIRM_NUDGE,
+                    log=(
+                        "affirmative with pending confirmation — "
+                        "forcing tasks_confirm_pending"
+                    ),
+                )
 
         # Fake in-band tool syntax (.spotify_play("…")) never executes.
         prose_name = self._prose_tool_name(answer)
@@ -166,6 +197,52 @@ class ToolGrounding:
                 )
 
         return GroundingVerdict(answer=answer)
+
+
+_PENDING_CONFIRM_NUDGE = (
+    "[Jarvis runtime] The user affirmed a pending task/reminder proposal. "
+    "Call tasks_confirm_pending() now with NO datetime arguments. "
+    "Do not recompute or pass a new time — use the frozen pending action. "
+    "Then confirm briefly from that tool result only."
+)
+
+_AFFIRMATIVE_RE = re.compile(
+    r"^\s*("
+    r"yes|yep|yeah|yup|ok(ay)?|sure|"
+    r"do\s+it|go\s+ahead|confirm|"
+    r"that('?s|\s+is)\s+correct|"
+    r"s[ií]|dale|okey|claro|hacelo|hazlo|adelante|"
+    r"est[aá]\s+bien|perfecto"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_NEGATION_RE = re.compile(
+    r"\b(no|nope|don'?t|do\s+not|cancel|wait|change|instead|"
+    r"make\s+it|actually)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_affirmative(text: str) -> bool:
+    raw = (text or "").strip()
+    if not raw or len(raw) > 80:
+        return False
+    if not _AFFIRMATIVE_RE.match(raw):
+        return False
+    # Allow "yes … that's correct" but reject corrections.
+    if _NEGATION_RE.search(raw):
+        return False
+    return True
+
+
+def _fire_clock(fire_at: str) -> str:
+    from tools.datetime_convert import local_clock_hhmm
+    from tools import task_tools
+
+    return local_clock_hhmm(fire_at, task_tools.user_timezone()) or (
+        fire_at[11:16] if len(fire_at) >= 16 else fire_at
+    )
 
 
 def spotify_play_confirmation(result: dict) -> str:
@@ -303,29 +380,35 @@ TV_RULE = ActionGroundingRule(
 )
 
 
-def tasks_create_with_reminder_confirmation(result: dict) -> str | None:
-    if result.get("ok") is False:
+def tasks_propose_confirmation(result: dict) -> str | None:
+    if result.get("ok") is not True:
+        return f"Couldn't prepare that: {result.get('error', 'error')}"
+    ask = (result.get("ask") or "").strip()
+    if ask:
+        return ask
+    label = result.get("local_label") or ""
+    if label:
+        return f"I'll set that for {label}. Is that correct?"
+    return "I have a proposal ready — is that correct?"
+
+
+def tasks_confirm_pending_confirmation(result: dict) -> str | None:
+    if result.get("ok") is not True:
         return f"Couldn't set that reminder: {result.get('error', 'error')}"
     task = result.get("task") or {}
     job = result.get("job") or {}
-    title = plain_title(task.get("title") or "that") or "that"
+    title = plain_title(
+        task.get("title")
+        or (job.get("payload") or {}).get("message")
+        or "that"
+    ) or "that"
     fire_at = job.get("fire_at") or ""
-    if fire_at:
-        # Keep TTS short — local clock fragment if present.
-        clock = fire_at[11:16] if len(fire_at) >= 16 else fire_at
-        return f'Got it — "{title}" is set, I\'ll remind you at {clock}.'
-    return f'Got it — "{title}" is set with a reminder.'
-
-
-def reminders_create_confirmation(result: dict) -> str | None:
-    if result.get("ok") is False:
-        return f"Couldn't set that reminder: {result.get('error', 'error')}"
-    job = result.get("job") or {}
-    fire_at = job.get("fire_at") or ""
-    if fire_at:
-        clock = fire_at[11:16] if len(fire_at) >= 16 else fire_at
-        return f"Got it — I'll remind you at {clock}."
-    return "Got it — reminder scheduled."
+    label = result.get("local_label") or (
+        _fire_clock(fire_at) if fire_at else ""
+    )
+    if label:
+        return f'Done — "{title}" is set for {label}.'
+    return f'Done — "{title}" is set.'
 
 
 def tasks_reschedule_reminder_confirmation(result: dict) -> str | None:
@@ -338,8 +421,8 @@ def tasks_reschedule_reminder_confirmation(result: dict) -> str | None:
     job = result.get("job") or {}
     title = plain_title(task.get("title") or "that") or "that"
     fire_at = job.get("fire_at") or ""
-    if fire_at:
-        clock = fire_at[11:16] if len(fire_at) >= 16 else fire_at
+    clock = _fire_clock(fire_at) if fire_at else ""
+    if clock:
         return f'Got it — I\'ll remind you about "{title}" at {clock}.'
     return f'Got it — "{title}" reminder moved.'
 
@@ -352,7 +435,10 @@ def reminders_list_confirmation(result: dict) -> str | None:
     if not jobs:
         return "You don't have any pending reminders."
 
-    now = datetime.now().astimezone()
+    from tools.datetime_convert import resolve_timezone
+    from tools import task_tools
+
+    now = datetime.now(resolve_timezone(task_tools.user_timezone()))
     lines: list[str] = []
     for job in jobs:
         payload = job.get("payload") or {}
@@ -360,13 +446,17 @@ def reminders_list_confirmation(result: dict) -> str | None:
             str(payload.get("message") or "reminder")
         ) or "reminder"
         fire_at = str(job.get("fire_at") or "")
-        clock = fire_at[11:16] if len(fire_at) >= 16 else fire_at
+        clock = _fire_clock(fire_at) if fire_at else ""
         relative = ""
         if fire_at:
             try:
-                stamp = datetime.fromisoformat(fire_at)
+                stamp = datetime.fromisoformat(
+                    fire_at.replace("Z", "+00:00")
+                )
                 if stamp.tzinfo is None:
-                    stamp = stamp.astimezone()
+                    stamp = stamp.replace(
+                        tzinfo=resolve_timezone(task_tools.user_timezone())
+                    )
                 mins = int(round((stamp - now).total_seconds() / 60.0))
                 if mins <= 0:
                     relative = " (due now)"
@@ -400,6 +490,11 @@ def tasks_list_confirmation(result: dict) -> str | None:
             str(task.get("title") or "untitled")
         ) or "untitled"
         status = str(task.get("status") or "").strip()
+        due = task.get("due")
+        if due:
+            clock = _fire_clock(str(due))
+            if clock:
+                title = f"{title} at {clock}"
         if status and status != "open":
             lines.append(f"{title} ({status})")
         else:
@@ -427,14 +522,17 @@ TASKS_RULE = ActionGroundingRule(
         {
             "tasks_create",
             "tasks_create_many",
-            "tasks_create_with_reminder",
+            "tasks_propose_deadline",
+            "reminders_propose",
+            "tasks_revise_pending",
+            "tasks_confirm_pending",
             "tasks_list",
             "tasks_complete",
-            "reminders_create",
             "reminders_list",
             "reminders_cancel",
             "tasks_reschedule_reminder",
             "reminders_reschedule",
+            "get_current_datetime",
         }
     ),
     claim_pattern=re.compile(
@@ -462,6 +560,7 @@ TASKS_RULE = ActionGroundingRule(
         r"\b(marked|closed|completed)\s+(all\s+)?"
         r"(the\s+|those\s+|my\s+)?"
         r"(pending\s+|open\s+)?(task|to-?do)s?\b|"
+        r"\bDone\b.{0,40}\b(reminder|task|to-?do)s?\b|"
         # Invented inventory (must come from reminders_list / tasks_list)
         r"\bhere\s+are\s+(your\s+)?(pending\s+|current\s+|open\s+)?"
         r"(reminders?|tasks?|to-?dos?)\b|"
@@ -491,22 +590,24 @@ TASKS_RULE = ActionGroundingRule(
         "[Jarvis runtime] You claimed a task/reminder fact without calling "
         "a tool this turn. Check the real store first: tasks_list for open "
         "to-dos, reminders_list for pending reminders. Deadline known → "
-        "tasks_create_with_reminder (automatic reminder). No deadline → "
-        "tasks_create without due. Deadline ambiguous → ask first, do not "
-        "create yet. Standalone nudge → reminders_create. To cancel call "
-        "reminders_cancel. To move a reminder call "
-        "tasks_reschedule_reminder. To close/complete call tasks_complete "
-        "for each matching open task. Use the real tool-calling API — do "
-        "NOT invent inventory or claim you created/closed something. Then "
-        "confirm briefly from the tool result only."
+        "tasks_propose_deadline with local_datetime (then wait for yes → "
+        "tasks_confirm_pending). Standalone nudge → reminders_propose. "
+        "No deadline → tasks_create without due. Missing/ambiguous time → "
+        "ask first. To cancel call reminders_cancel. To move a reminder "
+        "call tasks_reschedule_reminder. To close call tasks_complete. "
+        "Use the real tool-calling API — do NOT invent inventory or claim "
+        "you created/closed something. Then confirm briefly from the tool "
+        "result only."
     ),
     fallback=(
         "I need to check the task/reminder store properly — ask me again "
         "and I'll list or update them from the real data."
     ),
     confirmers={
-        "tasks_create_with_reminder": tasks_create_with_reminder_confirmation,
-        "reminders_create": reminders_create_confirmation,
+        "tasks_propose_deadline": tasks_propose_confirmation,
+        "reminders_propose": tasks_propose_confirmation,
+        "tasks_revise_pending": tasks_propose_confirmation,
+        "tasks_confirm_pending": tasks_confirm_pending_confirmation,
         "reminders_list": reminders_list_confirmation,
         "tasks_list": tasks_list_confirmation,
         "tasks_complete": tasks_complete_confirmation,

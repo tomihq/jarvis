@@ -2,11 +2,11 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 
-# Keep only the last couple of turns. Enough for short follow-ups
-# ("play something" → offer → "yes"), not long chat persistence.
-MAX_MESSAGES = 4
+# Keep recent turns for short follow-ups (propose → yes / correction).
+MAX_MESSAGES = 6
 MAX_EVENTS = 8
 
 
@@ -14,6 +14,7 @@ MAX_EVENTS = 8
 class SessionMemory:
     messages: list[dict] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
+    pending_confirmation: dict[str, Any] | None = None
 
     # ─────────────────────────────────────────
     # Conversation
@@ -32,6 +33,16 @@ class SessionMemory:
             "content": text,
         })
         self._trim_messages()
+
+    # ─────────────────────────────────────────
+    # Pending confirmation (structured, not chat)
+    # ─────────────────────────────────────────
+
+    def set_pending_confirmation(self, pending: dict[str, Any]) -> None:
+        self.pending_confirmation = dict(pending)
+
+    def clear_pending_confirmation(self) -> None:
+        self.pending_confirmation = None
 
     # ─────────────────────────────────────────
     # Events
@@ -120,6 +131,7 @@ class SessionMemory:
     def reset(self) -> None:
         self.messages.clear()
         self.events.clear()
+        self.pending_confirmation = None
 
     def _trim_messages(self) -> None:
         if len(self.messages) > MAX_MESSAGES:

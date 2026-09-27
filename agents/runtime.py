@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 
 from agents.prompt_builder import ContextBuilder, TurnContextBundle
+from config import DEFAULT_TIMEZONE
 from state.jarvis_state import JarvisState
+from tools.datetime_convert import get_current_datetime_payload
 
 
 @dataclass
@@ -32,7 +33,8 @@ class TurnContext:
         return self.bundle
 
     def system_content(self) -> str:
-        now = datetime.now().astimezone()
+        tz = self.cfg.get("calendar_timezone", DEFAULT_TIMEZONE)
+        clock = get_current_datetime_payload(tz)
         if self.bundle is not None:
             prompt = self.bundle.system_prompt
         else:
@@ -42,9 +44,9 @@ class TurnContext:
 
         parts = [
             prompt,
-            f"Current datetime: {now.isoformat()}",
-            f"Timezone: "
-            f"{self.cfg.get('calendar_timezone', 'America/Argentina/Buenos_Aires')}",
+            f"Current datetime (local): {clock['local']}",
+            f"Current datetime (UTC): {clock['utc']}",
+            f"Timezone: {clock['timezone']}",
             f"Home city: {self.cfg.get('home_city', 'Buenos Aires')}",
             f"Home country: {self.cfg.get('home_country', 'Argentina')}",
             self.session.events_context(),

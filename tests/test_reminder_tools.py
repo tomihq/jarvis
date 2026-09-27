@@ -76,14 +76,17 @@ def test_tools_create_with_reminder_and_complete(tmp_path):
         plans_path=tmp_path / "plans.json",
         delayed_jobs_path=tmp_path / "jobs.json",
     )
-    created = reminder_tools.tasks_create_with_reminder(
+    proposed = task_tools.tasks_propose_deadline(
         title="Salir a correr",
         message="Es hora de salir a correr",
-        due_at_local="19:00",
+        local_datetime="2026-09-28T19:00:00",
     )
+    assert proposed["ok"] is True
+    created = task_tools.tasks_confirm_pending()
     assert created["ok"] is True
     assert created["task"]["id"]
     assert created["job"]["task_id"] == created["task"]["id"]
+    assert created["job"]["fire_at"].endswith("Z")
 
     done = task_tools.tasks_complete(task_id=created["task"]["id"])
     assert done["ok"] is True
@@ -103,10 +106,12 @@ def test_reminders_create_standalone(tmp_path):
         plans_path=tmp_path / "plans.json",
         delayed_jobs_path=tmp_path / "jobs.json",
     )
-    result = reminder_tools.reminders_create(
+    proposed = reminder_tools.reminders_propose(
         message="Just a nudge",
-        due_in_minutes=60,
+        local_datetime="2026-09-28T19:00:00",
     )
+    assert proposed["ok"] is True
+    result = task_tools.tasks_confirm_pending()
     assert result["ok"] is True
     assert result["job"]["task_id"] is None
     listed = reminder_tools.reminders_list()
@@ -120,14 +125,16 @@ def test_reminders_cancel_all(tmp_path):
         plans_path=tmp_path / "plans.json",
         delayed_jobs_path=tmp_path / "jobs.json",
     )
-    reminder_tools.reminders_create(
+    reminder_tools.reminders_propose(
         message="One",
-        due_in_minutes=10,
+        local_datetime="2026-09-28T10:00:00",
     )
-    reminder_tools.reminders_create(
+    task_tools.tasks_confirm_pending()
+    reminder_tools.reminders_propose(
         message="Two",
-        due_in_minutes=20,
+        local_datetime="2026-09-28T11:00:00",
     )
+    task_tools.tasks_confirm_pending()
     assert reminder_tools.reminders_list()["count"] == 2
     cancelled = reminder_tools.reminders_cancel(all_pending=True)
     assert cancelled["ok"] is True
@@ -142,14 +149,16 @@ def test_reminders_cancel_by_message(tmp_path):
         plans_path=tmp_path / "plans.json",
         delayed_jobs_path=tmp_path / "jobs.json",
     )
-    reminder_tools.reminders_create(
+    reminder_tools.reminders_propose(
         message="Time to stretch",
-        due_in_minutes=10,
+        local_datetime="2026-09-28T10:00:00",
     )
-    reminder_tools.reminders_create(
+    task_tools.tasks_confirm_pending()
+    reminder_tools.reminders_propose(
         message="Time to study",
-        due_in_minutes=20,
+        local_datetime="2026-09-28T11:00:00",
     )
+    task_tools.tasks_confirm_pending()
     result = reminder_tools.reminders_cancel(message_contains="stretch")
     assert result["ok"] is True
     assert result["count"] == 1

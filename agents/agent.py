@@ -25,6 +25,7 @@ from agents.screen_safety import (
     tools_after_inspect,
 )
 from agents.tool_grounding import default_grounding
+from config import DEFAULT_TIMEZONE
 from state.jarvis_state import JarvisState
 
 ui_provider = PyAutoGUIProvider()
@@ -461,12 +462,14 @@ TOOLS = {
     "memory_recall": memory_tools.memory_recall,
     "tasks_create": task_tools.tasks_create,
     "tasks_create_many": task_tools.tasks_create_many,
-    "tasks_create_with_reminder": reminder_tools.tasks_create_with_reminder,
     "tasks_list": task_tools.tasks_list,
     "tasks_resolve": task_tools.tasks_resolve,
     "tasks_complete": task_tools.tasks_complete,
-    "current_time": task_tools.current_time,
-    "reminders_create": reminder_tools.reminders_create,
+    "get_current_datetime": task_tools.get_current_datetime,
+    "tasks_propose_deadline": task_tools.tasks_propose_deadline,
+    "reminders_propose": reminder_tools.reminders_propose,
+    "tasks_revise_pending": task_tools.tasks_revise_pending,
+    "tasks_confirm_pending": task_tools.tasks_confirm_pending,
     "reminders_list": reminder_tools.reminders_list,
     "reminders_cancel": reminder_tools.reminders_cancel,
     "tasks_reschedule_reminder": reminder_tools.tasks_reschedule_reminder,
@@ -610,9 +613,25 @@ TOOL_METADATA = {
         "summary": "Create several open undated tasks at once",
         "example": "I need to pass two OS classes and two Linear Algebra classes",
     },
-    "tasks_create_with_reminder": {
-        "summary": "Create a task with deadline + automatic reminder",
-        "example": "I have to go for a run at 19:00 / remind me at 19:00",
+    "get_current_datetime": {
+        "summary": "Get current UTC and local datetime in the user timezone",
+        "example": "What time is it? / resolve tomorrow at 9",
+    },
+    "tasks_propose_deadline": {
+        "summary": "Propose a dated task+reminder for confirmation",
+        "example": "Remind me tomorrow at 9 to call John",
+    },
+    "reminders_propose": {
+        "summary": "Propose a standalone reminder for confirmation",
+        "example": "Just nudge me September 28 at 18:00 about dinner",
+    },
+    "tasks_revise_pending": {
+        "summary": "Revise a pending task/reminder proposal",
+        "example": "No, make it 10",
+    },
+    "tasks_confirm_pending": {
+        "summary": "Confirm the pending proposal (no time args)",
+        "example": "Yes / that's correct / do it",
     },
     "tasks_list": {
         "summary": "List tasks by status",
@@ -625,14 +644,6 @@ TOOL_METADATA = {
     "tasks_complete": {
         "summary": "Mark a task done by id or title substring (cancels its reminder)",
         "example": "Complete the task Linear Algebra #1",
-    },
-    "current_time": {
-        "summary": "Get the host's current local datetime",
-        "example": "What time is it? / what time is in one hour?",
-    },
-    "reminders_create": {
-        "summary": "Schedule a standalone reminder (no new task)",
-        "example": "Just nudge me at 18:00 about dinner",
     },
     "reminders_list": {
         "summary": "List pending reminders",
@@ -665,6 +676,9 @@ class Agent:
         self.actor = actor
         # Convenience for call sites that still expect .memory
         self.memory = state.session
+        task_tools.set_timezone(
+            self.cfg.get("calendar_timezone") or DEFAULT_TIMEZONE
+        )
 
     def ask(self, text: str) -> str:
         turn = TurnContext(
@@ -680,6 +694,10 @@ class Agent:
         )
         active_tools = bundle.filter_tools(TOOLS)
         grounding = default_grounding(set(bundle.tool_names))
+        grounding.set_pending_context(
+            pending=bool(self.state.session.pending_confirmation),
+            user_text=text,
+        )
 
         messages = turn.build_messages()
 
@@ -778,7 +796,8 @@ class Agent:
                     print(f"[agent:tool:error] {exc}")
 
                     result = {
-                        "error": str(exc)
+                        "ok": False,
+                        "error": str(exc),
                     }
 
                 print(f"[agent:tool-result] {result}")

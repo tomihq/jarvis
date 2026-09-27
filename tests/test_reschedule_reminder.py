@@ -108,17 +108,21 @@ def test_reschedule_rejects_cancelled(tmp_path):
 
 
 def test_tool_reschedule_by_title(tmp_path):
+    from tools import task_tools
+
     JarvisState.create(
         ltm_path=tmp_path / "ltm.json",
         tasks_path=tmp_path / "tasks.json",
         plans_path=tmp_path / "plans.json",
         delayed_jobs_path=tmp_path / "jobs.json",
     )
-    created = reminder_tools.tasks_create_with_reminder(
+    proposed = task_tools.tasks_propose_deadline(
         title="Salir a correr",
         message="run",
-        due_at_local="19:00",
+        local_datetime="2026-09-28T19:00:00",
     )
+    assert proposed["ok"] is True
+    created = task_tools.tasks_confirm_pending()
     assert created["ok"] is True
     result = reminder_tools.tasks_reschedule_reminder(
         title_contains="correr",
