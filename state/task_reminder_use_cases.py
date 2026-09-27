@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, Sequence
 
+from features.plain_text import plain_title
 from state.delayed_job_store import DelayedJobStore
 from state.models import DelayedJob, Task
 from state.task_store import TaskStore
@@ -76,6 +77,7 @@ def create_task_with_reminder(
     service: _Notifyable | None = None,
 ) -> tuple[Task, DelayedJob]:
     """Create Task then DelayedJob. Compensate Task if job create fails."""
+    cleaned_message = plain_title(message) or plain_title(title) or message
     task = tasks.create(
         title,
         due=fire_at,
@@ -86,7 +88,7 @@ def create_task_with_reminder(
         job = jobs.create(
             type="reminder",
             fire_at=fire_at,
-            payload={"message": message},
+            payload={"message": cleaned_message},
             task_id=task.id,
             require_unlocked=require_unlocked,
             require_user_present=require_user_present,
@@ -126,10 +128,11 @@ def create_reminder_only(
     service: _Notifyable | None = None,
 ) -> DelayedJob:
     """Schedule a reminder without creating a Task."""
+    cleaned_message = plain_title(message) or message.strip()
     job = jobs.create(
         type="reminder",
         fire_at=fire_at,
-        payload={"message": message},
+        payload={"message": cleaned_message},
         task_id=task_id,
         require_unlocked=require_unlocked,
         require_user_present=require_user_present,

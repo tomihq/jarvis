@@ -1,7 +1,7 @@
 REMINDER TOOLS (also listed under tasks)
 
 - tasks_create_with_reminder — required whenever a Task has a
-  deadline (automatic reminder; user need not say "avisame")
+  deadline (automatic reminder; user need not say "remind me")
 - reminders_create — standalone reminder only (no new Task)
 - reminders_list — pending delayed jobs
 - reminders_cancel — delete/cancel one or all pending reminders
@@ -14,8 +14,7 @@ task but the deadline is ambiguous, ask before creating (see tasks
 prompt). Never invent fire times. Use due_in_minutes or due_at_local
 so the host clock resolves the timestamp.
 
-Write `message` in the same language the user used (English request →
-English message; Spanish request → Spanish message).
+Write `message` in the same language the user used.
 
 When a reminder fires later, Jarvis delivers it as a system turn —
 you do not need to poll or reschedule it yourself.

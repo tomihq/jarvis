@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from state.models import Task, TaskStatus
+from features.plain_text import plain_title
 
 
 class TaskStore:
@@ -29,9 +30,12 @@ class TaskStore:
         source: str = "unknown",
     ) -> Task:
         now = datetime.now().astimezone().isoformat()
+        cleaned = plain_title(title)
+        if not cleaned:
+            cleaned = (title or "").strip() or "untitled"
         task = Task(
             id=str(uuid.uuid4()),
-            title=title.strip(),
+            title=cleaned,
             status="open",
             due=due,
             tags=list(tags or []),

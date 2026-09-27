@@ -22,6 +22,160 @@ _TIME_RE = re.compile(
     r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$"
 )
 
+# Optional day prefix before a clock: "tomorrow 09:00", "+1 09:00"
+_DAY_PREFIX_RE = re.compile(
+    r"^(?:"
+    r"(tomorrow|mañana|manana)\s+|"
+    r"\+(\d+)\s+"
+    r")",
+    re.IGNORECASE,
+)
+
+_AMPM_RE = re.compile(
+    r"\s*(a\.?m\.?|p\.?m\.?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def resolve_due(
+    *,
+    due: str | None = None,
+    due_in_minutes: int | None = None,
+    due_at_local: str | None = None,
+    due_day_offset: int | None = None,
+    now: datetime | None = None,
+) -> tuple[str | None, dict | None]:
+    """Compute an ISO due timestamp from absolute or relative inputs.
+
+    ``due_at_local`` is a local clock (HH:MM). Optional day shift via
+    ``due_day_offset`` (1 = tomorrow) or a prefix in the string
+    (``tomorrow 09:00``, ``mañana 09:00``, ``+1 09:00``).
+
+    If the resolved local clock is still in the past, it rolls forward
+    one day at a time until it is strictly after ``now`` — so
+    ``due_at_local="09:00"`` said at 19:00 becomes tomorrow 09:00,
+    not an immediate overdue fire.
+
+    Returns (due_iso, error_dict). error_dict is set on failure.
+    """
+    provided = [
+        x is not None and x != ""
+        for x in (due, due_in_minutes, due_at_local)
+    ]
+    if sum(provided) > 1:
+        return None, {
+            "ok": False,
+            "error": (
+                "Provide only one of due, due_in_minutes, due_at_local"
+            ),
+        }
+
+    if due_day_offset is not None and due_at_local is None:
+        return None, {
+            "ok": False,
+            "error": "due_day_offset requires due_at_local",
+        }
+
+    clock = now or datetime.now().astimezone()
+
+    if due_in_minutes is not None:
+        try:
+            minutes = int(due_in_minutes)
+        except (TypeError, ValueError):
+            return None, {
+                "ok": False,
+                "error": "due_in_minutes must be an integer",
+            }
+        stamp = clock + timedelta(minutes=minutes)
+        return stamp.isoformat(), None
+
+    if due_at_local is not None:
+        stamp, err = _resolve_due_at_local(
+            due_at_local,
+            clock=clock,
+            day_offset=due_day_offset,
+        )
+        if err is not None:
+            return None, err
+        return stamp.isoformat(), None
+
+    if due is not None and str(due).strip():
+        return str(due).strip(), None
+
+    return None, None
+
+
+def _resolve_due_at_local(
+    due_at_local: str,
+    *,
+    clock: datetime,
+    day_offset: int | None,
+) -> tuple[datetime | None, dict | None]:
+    raw = due_at_local.strip()
+    offset = int(day_offset or 0)
+
+    prefix = _DAY_PREFIX_RE.match(raw)
+    if prefix:
+        if prefix.group(1):
+            offset += 1
+        elif prefix.group(2):
+            offset += int(prefix.group(2))
+        raw = raw[prefix.end() :].strip()
+
+    if offset < 0:
+        return None, {
+            "ok": False,
+            "error": "due_day_offset must be >= 0",
+        }
+
+    lower = raw.lower().replace(".", "")
+    ampm = _AMPM_RE.search(lower)
+    is_pm = False
+    is_am = False
+    if ampm:
+        token = ampm.group(1).lower().replace(".", "")
+        is_pm = token.startswith("p")
+        is_am = token.startswith("a")
+        lower = lower[: ampm.start()].strip()
+
+    # Accept "19" → 19:00
+    if re.fullmatch(r"\d{1,2}", lower):
+        lower = f"{lower}:00"
+    match = _TIME_RE.match(lower)
+    if not match:
+        return None, {
+            "ok": False,
+            "error": (
+                "due_at_local must look like HH:MM "
+                f"(got {due_at_local!r})"
+            ),
+        }
+    hour = int(match.group(1))
+    minute = int(match.group(2))
+    second = int(match.group(3) or 0)
+    if is_pm and hour < 12:
+        hour += 12
+    elif is_am and hour == 12:
+        hour = 0
+    if hour > 23 or minute > 59 or second > 59:
+        return None, {
+            "ok": False,
+            "error": f"Invalid clock time: {due_at_local!r}",
+        }
+
+    stamp = clock.replace(
+        hour=hour,
+        minute=minute,
+        second=second,
+        microsecond=0,
+    ) + timedelta(days=offset)
+
+    # Never schedule a local-clock reminder in the past — roll forward.
+    while stamp <= clock:
+        stamp += timedelta(days=1)
+
+    return stamp, None
+
 
 def bind(tasks: TaskStore, source: str = "general") -> None:
     global _tasks, _default_source
@@ -53,79 +207,6 @@ def current_time() -> dict:
         "timezone": str(now.tzinfo),
         "unix": int(now.timestamp()),
     }
-
-
-def resolve_due(
-    *,
-    due: str | None = None,
-    due_in_minutes: int | None = None,
-    due_at_local: str | None = None,
-    now: datetime | None = None,
-) -> tuple[str | None, dict | None]:
-    """Compute an ISO due timestamp from absolute or relative inputs.
-
-    Returns (due_iso, error_dict). error_dict is set on failure.
-    """
-    provided = [
-        x is not None and x != ""
-        for x in (due, due_in_minutes, due_at_local)
-    ]
-    if sum(provided) > 1:
-        return None, {
-            "ok": False,
-            "error": (
-                "Provide only one of due, due_in_minutes, due_at_local"
-            ),
-        }
-
-    clock = now or datetime.now().astimezone()
-
-    if due_in_minutes is not None:
-        try:
-            minutes = int(due_in_minutes)
-        except (TypeError, ValueError):
-            return None, {
-                "ok": False,
-                "error": "due_in_minutes must be an integer",
-            }
-        stamp = clock + timedelta(minutes=minutes)
-        return stamp.isoformat(), None
-
-    if due_at_local is not None:
-        raw = due_at_local.strip().lower().replace(".", "")
-        raw = raw.replace("pm", "").replace("am", "").strip()
-        # Accept "19" → 19:00
-        if re.fullmatch(r"\d{1,2}", raw):
-            raw = f"{raw}:00"
-        match = _TIME_RE.match(raw)
-        if not match:
-            return None, {
-                "ok": False,
-                "error": (
-                    "due_at_local must look like HH:MM "
-                    f"(got {due_at_local!r})"
-                ),
-            }
-        hour = int(match.group(1))
-        minute = int(match.group(2))
-        second = int(match.group(3) or 0)
-        if hour > 23 or minute > 59 or second > 59:
-            return None, {
-                "ok": False,
-                "error": f"Invalid clock time: {due_at_local!r}",
-            }
-        stamp = clock.replace(
-            hour=hour,
-            minute=minute,
-            second=second,
-            microsecond=0,
-        )
-        return stamp.isoformat(), None
-
-    if due is not None and str(due).strip():
-        return str(due).strip(), None
-
-    return None, None
 
 
 def _status_filter(status: str) -> tuple[TaskStatus | None, dict | None]:

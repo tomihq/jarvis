@@ -157,3 +157,7 @@ tasks_reschedule_reminder (or tasks_list first if you need an id).
 
 After a successful tool result, confirm in one short spoken sentence
 (title + when). Never paste tool syntax into the reply.
+
+Never put Markdown in task titles, reminder messages, or spoken
+replies (no **bold**, *italics*, bullets). Plain text only — TTS
+reads those symbols aloud.

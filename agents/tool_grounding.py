@@ -11,6 +11,8 @@ from datetime import datetime
 import re
 from typing import Any, Callable, Pattern
 
+from features.plain_text import plain_title
+
 ConfirmFn = Callable[[dict], str | None]
 
 # Model sometimes "calls" tools as chat text: `.spotify_play("…")` /
@@ -306,7 +308,7 @@ def tasks_create_with_reminder_confirmation(result: dict) -> str | None:
         return f"Couldn't set that reminder: {result.get('error', 'error')}"
     task = result.get("task") or {}
     job = result.get("job") or {}
-    title = task.get("title") or "that"
+    title = plain_title(task.get("title") or "that") or "that"
     fire_at = job.get("fire_at") or ""
     if fire_at:
         # Keep TTS short — local clock fragment if present.
@@ -334,7 +336,7 @@ def tasks_reschedule_reminder_confirmation(result: dict) -> str | None:
         )
     task = result.get("task") or {}
     job = result.get("job") or {}
-    title = task.get("title") or "that"
+    title = plain_title(task.get("title") or "that") or "that"
     fire_at = job.get("fire_at") or ""
     if fire_at:
         clock = fire_at[11:16] if len(fire_at) >= 16 else fire_at
@@ -354,7 +356,9 @@ def reminders_list_confirmation(result: dict) -> str | None:
     lines: list[str] = []
     for job in jobs:
         payload = job.get("payload") or {}
-        msg = str(payload.get("message") or "reminder").strip()
+        msg = plain_title(
+            str(payload.get("message") or "reminder")
+        ) or "reminder"
         fire_at = str(job.get("fire_at") or "")
         clock = fire_at[11:16] if len(fire_at) >= 16 else fire_at
         relative = ""
@@ -392,7 +396,9 @@ def tasks_list_confirmation(result: dict) -> str | None:
 
     lines: list[str] = []
     for task in tasks:
-        title = str(task.get("title") or "untitled").strip()
+        title = plain_title(
+            str(task.get("title") or "untitled")
+        ) or "untitled"
         status = str(task.get("status") or "").strip()
         if status and status != "open":
             lines.append(f"{title} ({status})")
@@ -411,7 +417,7 @@ def tasks_complete_confirmation(result: dict) -> str | None:
             return None
         return f"Couldn't complete that: {err}"
     task = result.get("task") or {}
-    title = task.get("title") or "that"
+    title = plain_title(task.get("title") or "that") or "that"
     return f'Done — marked "{title}" complete.'
 
 

@@ -620,11 +620,11 @@ TOOL_METADATA = {
     },
     "tasks_resolve": {
         "summary": "Find tasks by title/tag substring (not full spoken language)",
-        "example": "Find the task whose title contains Álgebra Lineal #1",
+        "example": "Find the task whose title contains Linear Algebra #1",
     },
     "tasks_complete": {
         "summary": "Mark a task done by id or title substring (cancels its reminder)",
-        "example": "Complete the task Álgebra Lineal #1",
+        "example": "Complete the task Linear Algebra #1",
     },
     "current_time": {
         "summary": "Get the host's current local datetime",

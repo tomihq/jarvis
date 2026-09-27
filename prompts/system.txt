@@ -52,3 +52,11 @@ LANGUAGE
 
 Reply in the same language the user used in their latest message.
 Keep confirmations short.
+
+SPEECH / NO MARKDOWN
+
+Your replies are spoken aloud by TTS. Never use Markdown or markup
+in replies or in tool arguments that will be spoken later (task
+titles, reminder messages): no **bold**, *italics*, bullets, headings,
+or code fences. Plain natural language only — Piper reads symbols
+like ** literally as "asterisk".
