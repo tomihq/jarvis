@@ -7,7 +7,6 @@ Domain-specific claim detectors live here so the agent loop only asks
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
 import re
 from typing import Any, Callable, Pattern
 
@@ -558,17 +557,16 @@ def tasks_reschedule_reminder_confirmation(result: dict) -> str | None:
 
 
 def reminders_list_confirmation(result: dict) -> str | None:
-    """Speak only what reminders_list returned — never invent relative times."""
+    """Speak reminder message + stored local datetime — nothing else."""
     if result.get("ok") is False:
         return f"Couldn't list reminders: {result.get('error', 'error')}"
     jobs = result.get("jobs") or []
     if not jobs:
         return "You don't have any pending reminders."
 
-    from tools.datetime_convert import resolve_timezone
+    from tools.datetime_convert import format_stored_as_local
     from tools import task_tools
 
-    now = datetime.now(resolve_timezone(task_tools.user_timezone()))
     lines: list[str] = []
     for job in jobs:
         payload = job.get("payload") or {}
@@ -576,28 +574,13 @@ def reminders_list_confirmation(result: dict) -> str | None:
             str(payload.get("message") or "reminder")
         ) or "reminder"
         fire_at = str(job.get("fire_at") or "")
-        clock = _fire_clock(fire_at) if fire_at else ""
-        relative = ""
-        if fire_at:
-            try:
-                stamp = datetime.fromisoformat(
-                    fire_at.replace("Z", "+00:00")
-                )
-                if stamp.tzinfo is None:
-                    stamp = stamp.replace(
-                        tzinfo=resolve_timezone(task_tools.user_timezone())
-                    )
-                mins = int(round((stamp - now).total_seconds() / 60.0))
-                if mins <= 0:
-                    relative = " (due now)"
-                elif mins == 1:
-                    relative = " (in 1 minute)"
-                else:
-                    relative = f" (in {mins} minutes)"
-            except ValueError:
-                relative = ""
-        if clock:
-            lines.append(f"{msg} at {clock}{relative}")
+        when = (
+            format_stored_as_local(fire_at, task_tools.user_timezone())
+            if fire_at
+            else ""
+        )
+        if when:
+            lines.append(f"{msg} — {when}")
         else:
             lines.append(msg)
     if len(lines) == 1:
@@ -614,6 +597,9 @@ def tasks_list_confirmation(result: dict) -> str | None:
     if not tasks:
         return "You don't have any matching tasks."
 
+    from tools.datetime_convert import format_stored_as_local
+    from tools import task_tools
+
     lines: list[str] = []
     for task in tasks:
         title = plain_title(
@@ -622,9 +608,11 @@ def tasks_list_confirmation(result: dict) -> str | None:
         status = str(task.get("status") or "").strip()
         due = task.get("due")
         if due:
-            clock = _fire_clock(str(due))
-            if clock:
-                title = f"{title} at {clock}"
+            when = format_stored_as_local(
+                str(due), task_tools.user_timezone()
+            )
+            if when:
+                title = f"{title} — {when}"
         if status and status != "open":
             lines.append(f"{title} ({status})")
         else:

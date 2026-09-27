@@ -271,9 +271,9 @@ def test_list_confirmation_from_tool():
     assert "2 pending" in verdict.answer
     assert "Stretch before studying" in verdict.answer
     assert "Stretch after study session" in verdict.answer
-    assert "16:33" in verdict.answer
-    assert "16:34" in verdict.answer
-    # Must not keep model-invented relative times if present in draft.
+    assert "September 25, 2026 at 16:33" in verdict.answer
+    assert "September 25, 2026 at 16:34" in verdict.answer
+    assert "(in " not in verdict.answer
     assert "fires in 2 minutes" not in verdict.answer
 
 
