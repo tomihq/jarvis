@@ -9,6 +9,7 @@ from typing import Any, Literal
 MemoryKind = Literal["preference", "decision", "fact", "project"]
 TaskStatus = Literal["open", "done", "cancelled"]
 ResolveStatus = Literal["matched", "ambiguous", "none"]
+DelayedJobStatus = Literal["pending", "triggered", "cancelled"]
 
 
 @dataclass
@@ -106,4 +107,42 @@ class Plan:
             status=str(data.get("status") or "open"),
             source=str(data.get("source") or "unknown"),
             created_at=str(data.get("created_at") or ""),
+        )
+
+
+@dataclass
+class DelayedJob:
+    """Future work item. Owned by Jarvis infrastructure, not by agents.
+
+    Status lifecycle: pending → triggered | cancelled.
+    Delivery is at-least-once: emit event, then mark triggered.
+    """
+
+    id: str
+    type: str
+    fire_at: str
+    payload: dict[str, Any] = field(default_factory=dict)
+    task_id: str | None = None
+    status: DelayedJobStatus = "pending"
+    created_at: str = ""
+    require_unlocked: bool = True
+    require_user_present: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DelayedJob:
+        return cls(
+            id=str(data["id"]),
+            type=str(data.get("type") or "reminder"),
+            fire_at=str(data["fire_at"]),
+            payload=dict(data.get("payload") or {}),
+            task_id=data.get("task_id"),
+            status=data.get("status") or "pending",
+            created_at=str(data.get("created_at") or ""),
+            require_unlocked=bool(data.get("require_unlocked", True)),
+            require_user_present=bool(
+                data.get("require_user_present", False)
+            ),
         )

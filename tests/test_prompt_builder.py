@@ -45,8 +45,16 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
 
     tasks = next(p for p in TOOL_PROMPT_PACKS if p.id == "tasks")
     assert "tasks_complete" in tasks.tools
-    assert "current_time" in tasks.tools
-    assert tasks.prompt_file == "tools/tasks.txt"
+    assert "tasks_propose_deadline" in tasks.tools
+    assert "tasks_confirm_pending" in tasks.tools
+    assert "tasks_discard_pending" in tasks.tools
+    assert "reminders_propose" in tasks.tools
+    assert "get_current_datetime" in tasks.tools
+    assert "reminders_cancel" in tasks.tools
+    assert "tasks_reschedule_reminder" in tasks.tools
+    assert "tasks_create_with_reminder" not in tasks.tools
+    assert "reminders_create" not in tasks.tools
+    assert tasks.prompt_file == "tools/tasks.md"
 
     spotify = next(p for p in TOOL_PROMPT_PACKS if p.id == "spotify")
     assert "spotify_play" in spotify.tools
@@ -97,6 +105,26 @@ def test_context_builder_warms_from_session_events():
         session_events=events,
     )
     assert "computer" in bundle.pack_ids
+
+
+def test_context_builder_warms_from_prior_user_utterance():
+    """Follow-ups keep Spotify even if the model never called a tool."""
+    messages = [
+        {
+            "role": "user",
+            "content": "Play ACDSee music on Spotify, please.",
+        },
+        {
+            "role": "assistant",
+            "content": "I don't have any music named ACDSee.",
+        },
+    ]
+    bundle = ContextBuilder().build(
+        "He is the band, dumbass!",
+        session_messages=messages,
+    )
+    assert "spotify" in bundle.pack_ids
+    assert "spotify_play" in bundle.tool_names
 
 
 def test_filter_tools_all_packs_when_no_ids():

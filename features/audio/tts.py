@@ -16,6 +16,7 @@ from config import (
     piper_config_path,
     piper_model_path,
 )
+from features.plain_text import plain_for_speech
 
 _voice = None
 _loaded_voice_id = None
@@ -109,32 +110,12 @@ def _play_wav(path: str) -> bool:
     return False
 
 
-import unicodedata
-
-
-import unicodedata
-
-
 def sanitize_for_tts(text: str) -> str:
-    cleaned = []
+    """Strip Markdown and decorative symbols before Piper synthesizes."""
+    return plain_for_speech(text)
 
-    for char in text:
-        category = unicodedata.category(char)
-
-        if category in ("So", "Sk"):
-            continue
-
-        if category == "Cf":
-            continue
-
-        cleaned.append(char)
-
-    return "".join(cleaned).strip()
-
-    
 
 def speak(text: str, enabled: bool = True) -> bool:
-    print(f"[BEFORE SANITIZING] {text}")
     if not enabled or not text:
         return False
 
@@ -159,7 +140,11 @@ def speak(text: str, enabled: bool = True) -> bool:
             voice.synthesize_wav(text, wf)
 
         if not _play_wav(wav.name):
-            print("[tts] No encontré reproductor de audio (pw-play/paplay/aplay).", file=sys.stderr)
+            print(
+                "[tts] No encontré reproductor de audio "
+                "(pw-play/paplay/aplay).",
+                file=sys.stderr,
+            )
             return False
         return True
     except Exception as exc:

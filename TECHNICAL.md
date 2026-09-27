@@ -1487,20 +1487,24 @@ Jarvis keeps structured shared state separate from any single agent:
 ```text
 JarvisState
 ├── SessionMemory     — current conversation + recent events (RAM)
+│   └── ActionCoordinator — exclusive interaction resources (see below)
 ├── LongTermMemory    — preferences / decisions / facts (JSON on disk)
-├── TaskStore         — open/done tasks (JSON on disk)
+├── TaskStore         — open/done/cancelled intentions (JSON on disk)
+├── DelayedJobStore   — scheduled reminders / delayed jobs (JSON on disk)
 └── PlanStore         — stub plan grouping (JSON; no agent tools yet)
 ```
 
-Agents and other components (voice, future Morning Routine, UI) **use**
-these stores via APIs or tools. They do not embed `TaskStore` / memory
-implementations inside the General Agent.
+Agents and other components (voice, DelayedJob scheduler, future Morning
+Routine, UI) **use** these stores via APIs or tools. They do not embed
+`TaskStore` / `DelayedJobStore` / memory implementations inside the
+General Agent.
 
 ```text
 Session memory
     ↓
 temporary conversational context
 (+ recent actions / events, tagged with actor)
+(+ ActionCoordinator for exclusive user interactions)
 
 Long-term memory
     ↓
@@ -1509,7 +1513,12 @@ always_inject subset → system prompt; rest via memory_* tools
 
 Tasks
     ↓
-structured pending work; match by id or casefold substring (no NL in store)
+structured pending intentions; match by id or casefold substring
+(no NL in the store)
+
+Delayed jobs (reminders)
+    ↓
+time-triggered notifications, optionally linked to a Task by task_id
 ```
 
 Paths (local-first):
@@ -1517,16 +1526,201 @@ Paths (local-first):
 ```text
 ~/.local/share/jarvis-assistant/memory/long_term.json
 ~/.local/share/jarvis-assistant/tasks/tasks.json
+~/.local/share/jarvis-assistant/tasks/delayed_jobs.json
 ~/.local/share/jarvis-assistant/tasks/plans.json
 ```
 
-Session memory resets on goodbye / idle timeout. Long-term memory and
-tasks persist across sessions. Ordinary chat is never auto-promoted to
-long-term memory.
+Session memory resets on goodbye / idle timeout (including the
+ActionCoordinator). Long-term memory, tasks, and delayed jobs persist
+across sessions (and across goodbye — the scheduler is process-lifetime).
+Ordinary chat is never auto-promoted to long-term memory.
 
-Orchestration (`jarvis.py`) wires one `JarvisState` per voice session.
-The agent runtime (`TurnContext`) builds the prompt for a turn; the
-General Agent reasons and calls tools — it does not own the stores.
+Orchestration (`jarvis.py`) wires voice-session state and a process-wide
+`DelayedJobService`. The agent runtime (`TurnContext`) builds the prompt
+for a turn; the General Agent reasons and calls tools — it does not own
+the stores. The scheduler only fires events; it does not speak or mutate
+Tasks.
+
+### Exclusive interactions (`ActionCoordinator`) — agnostic queue
+
+**This is not a tasks/reminders feature.** It is a session-scoped
+coordinator for **exclusive shared resources / interactions**.
+
+Code: `state/action_coordinator.py`, held on `SessionMemory.actions`.
+
+Some operations need a resource that only one action can hold at a time
+(today: `user_confirmation` — the user can only affirm/revise/discard
+one proposal at a time). Actions declare what they `requires`. If the
+resource is free, the action becomes **active**. If not, it is
+**queued FIFO** behind whoever holds it. Unrelated actions that do not
+need that resource are unaffected and may proceed independently.
+
+```text
+Action A  requires {user_confirmation}  →  ACTIVE
+Action B  requires {user_confirmation}  →  QUEUED
+Action C  requires {}                     →  can run now (no conflict)
+
+User resolves A (confirm | revise | discard)
+      ↓
+B is promoted to ACTIVE
+```
+
+#### API (domain-agnostic)
+
+```text
+USER_CONFIRMATION = "user_confirmation"   # resource id string
+
+submit(kind, payload, ask, requires={USER_CONFIRMATION})
+    → active  |  queued (does not overwrite the active holder)
+
+revise_active(resource, payload, ask)
+    → updates the active holder only; queue untouched
+
+resolve_active(resource)   # after successful side effect
+discard_active(resource)   # cancel without executing
+    → release resource; promote next waiter whose requires are free
+
+active_for(resource) / pending_confirmation()
+    → read the current holder (structured state, not chat history)
+```
+
+`kind` / `payload` are opaque to the coordinator. Tasks use kinds such
+as `task_with_reminder` / `reminder`; Spotify, TV, calendar, or future
+packs can submit their own kinds with the same or other resource ids.
+
+#### Rules
+
+1. **Not a global execution queue.** Only access to a shared exclusive
+   resource is serialized. Independent work stays independent.
+2. **Active interaction takes precedence.** While something holds
+   `user_confirmation`, user replies that confirm / correct / reject
+   that proposal operate on the **active** action (`revise` /
+   `confirm` / `discard`). They must not enqueue a twin via `submit`
+   for the same target.
+3. **Frozen structured state.** The active payload (e.g. `due_utc`) is
+   the source of truth for the eventual side effect. Confirmation does
+   not re-interpret natural language or invent a new timestamp.
+4. **Consumers own their side effects.** The coordinator only
+   serializes interaction. Creating a Task+DelayedJob, playing Spotify,
+   etc. happens in the consumer after `resolve` / on confirm tools.
+
+#### First consumer: dated tasks / reminders
+
+Dated creates go through propose → (optional revise) → confirm:
+
+```text
+tasks_propose_deadline / reminders_propose
+    → submit(requires={USER_CONFIRMATION})
+    → speak only the active ask (queued proposes return ask=None)
+
+tasks_revise_pending
+    → revise_active (correction; queue unchanged)
+
+tasks_confirm_pending   # zero temporal args
+    → create from frozen due_utc → resolve_active → next_ask if any
+
+tasks_discard_pending
+    → discard_active → promote next
+```
+
+Local datetime → UTC conversion and persistence live in the task tools /
+stores. The coordinator never parses "tomorrow" or timezones.
+
+Any new feature that needs exclusive user confirmation should call
+`SessionMemory.actions.submit(...)` with `requires={USER_CONFIRMATION}`
+(or another resource string) instead of inventing a second pending
+slot on session memory.
+
+### Domain: Task vs Reminder (do not conflate)
+
+A **Task** is a pending **user intention**.
+
+A **Reminder** (DelayedJob of type `reminder`) is a **temporal mechanism**
+to notify the user about that intention (or a standalone nudge).
+
+**Invariant:** every Task with a deadline has a linked reminder
+(propose → confirm creates Task + DelayedJob atomically; deadline time
+= `fire_at`, stored as UTC). Undated Tasks use `tasks_create` with no
+due. If the user wants a task but the deadline is ambiguous, ask before
+proposing.
+
+They are different states and must not be confused:
+
+```text
+Reminder / DelayedJob
+    fire_at < now  →  the originally chosen notify time has passed
+                      (the temporal event is no longer "pending")
+
+Task
+    OPEN       →  the intention is still pending
+    COMPLETED  →  the intention was done (explicit domain action)
+    CANCELLED  →  the intention was discarded (explicit domain action)
+```
+
+**Rule:** `Reminder.fire_at < now` means only that the notify window
+passed. It does **not** mean the associated Task was completed,
+cancelled, or abandoned. The passage of time never changes Task status.
+Only an explicit domain operation (`tasks_complete`, cancel, etc.) may
+move a Task from `OPEN` to `COMPLETED` or `CANCELLED`.
+
+Consequently:
+
+1. A Task may remain `OPEN` after its linked reminder has already fired
+   or been marked `triggered`.
+2. An open Task whose reminder is overdue is still a pending intention —
+   and is a candidate for **proactive recovery**: when deferred fires
+   become deliverable, Jarvis reads overdue intentions, speaks a
+   **concrete brief** (task titles / messages), writes that line into
+   SessionMemory (or primes the next session if spoken out-of-session),
+   then clears the ephemeral deferred buffer. Lock/unlock is only a
+   delivery gate for TTS — not the source of truth for what is overdue.
+   Recovery does **not** complete or cancel Tasks.
+3. Completing or cancelling the Task ends the intention, regardless of
+   whether its reminder already fired or was cancelled.
+4. The DelayedJob scheduler must **not** infer Task status from the
+   clock. It may read Tasks (e.g. skip firing if the Task is no longer
+   open) but must not complete/cancel Tasks because time passed.
+
+Example:
+
+```text
+User: "Remind me at 19:00 that I have to go for a run."
+
+→ Task { title: "Go for a run", status: OPEN }
+→ Reminder { fire_at: 19:00, task_id: <task> }
+
+19:00 → Reminder fires (triggered). Task stays OPEN.
+
+22:00 → Reminder is temporally past. Task is still OPEN
+        if the user never completed or cancelled it.
+```
+
+Do **not** treat an overdue reminder as a completed Task, and do **not**
+auto-delete the Task↔Reminder association solely because `fire_at`
+elapsed.
+
+Read-side helpers for recovery (pure domain — no lock / TTS):
+
+```text
+get_overdue_intentions(tasks, jobs) → list[OverdueIntention]
+build_overdue_recovery_brief(tasks, jobs, deferred=...) → list[...]
+format_overdue_recovery_speech(items) → str
+```
+
+Returns / formats open Tasks linked to a non-cancelled reminder whose
+`fire_at` is already past (plus optional deferred standalone nudges).
+Scheduler remains unaware of this query.
+
+To move the notify time without changing the intention:
+
+```text
+reschedule_task_reminder(task_id, new_fire_at)
+    → DelayedJob.fire_at = new_fire_at, status = pending
+    → Task unchanged
+```
+
+Prefer this over creating a second Task when the user says
+"remind me about that tomorrow".
 
 ---
 
@@ -1615,31 +1809,21 @@ Text generated by an LLM can contain elements that should not be spoken:
 
 ```text
 emoji
-Markdown
+Markdown (**bold**, *italics*, bullets, links, code fences)
 formatting symbols
 ```
 
 Example:
 
 ```text
-"I'm fine! 😊"
+"I'm fine! 😊 **Study Algebra**"
 ```
 
-The interface can preserve the original response:
-
-```text
-[jarvis] I'm fine! 😊
-```
-
-while Piper receives:
-
-```text
-I'm fine!
-```
-
-Sanitization belongs to the TTS layer.
-
-It should not modify the original response stored by the agent.
+The interface can preserve the original response in logs while Piper
+receives plain speech text via `sanitize_for_tts()` /
+`features.plain_text.plain_for_speech` (Markdown unwrapped, then
+decorative unicode dropped). Task titles and reminder messages are
+also stripped on write so the store never keeps `**…**`.
 
 Conceptually:
 

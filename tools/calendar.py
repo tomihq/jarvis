@@ -2,6 +2,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from config import (
+    DEFAULT_TIMEZONE,
     GOOGLE_CALENDAR_TOKEN,
     GOOGLE_CREDENTIALS,
     GOOGLE_CALENDAR_SCOPES,
@@ -176,9 +177,7 @@ def _parse_datetime(value: str) -> datetime:
     )
 
     if dt.tzinfo is None:
-        dt = dt.replace(
-            tzinfo=ZoneInfo("America/Argentina/Buenos_Aires")
-        )
+        dt = dt.replace(tzinfo=ZoneInfo(DEFAULT_TIMEZONE))
 
     return dt
 

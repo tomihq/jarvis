@@ -10,13 +10,16 @@ from dataclasses import dataclass, field
 import re
 from typing import Any, Callable, Pattern
 
+from features.plain_text import plain_title
+
 ConfirmFn = Callable[[dict], str | None]
 
-# Model sometimes "calls" tools as chat text: `.spotify_play("…")` / `spotify_pause()`.
+# Model sometimes "calls" tools as chat text: `.spotify_play("…")` /
+# `tasks_create_with_reminder(\n  title=…\n)` mixed into the spoken reply.
 # That must never reach TTS — only real response.message.tool_calls execute.
 _PROSE_TOOL_CALL = re.compile(
-    r"^\s*\.?([a-z][a-z0-9_]*)\s*\(.*\)\s*\.?\s*$",
-    re.IGNORECASE | re.DOTALL,
+    r"(?:^|[\s.])([a-z][a-z0-9_]*)\s*\(",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 _PROSE_TOOL_NUDGE = (
@@ -70,6 +73,21 @@ class ToolGrounding:
         self._tool_names = frozenset(active_tool_names)
         self._retried: set[str] = set()
         self._confirmations: dict[str, str] = {}
+        self._pending = False
+        self._user_text = ""
+        self._active_ask: str | None = None
+
+    def set_pending_context(
+        self,
+        *,
+        pending: bool,
+        user_text: str = "",
+        active_ask: str | None = None,
+    ) -> None:
+        """Tell grounding whether a structured pending confirmation exists."""
+        self._pending = pending
+        self._user_text = user_text or ""
+        self._active_ask = (active_ask or "").strip() or None
 
     def observe(self, tool_name: str, result: Any) -> None:
         if not isinstance(result, dict):
@@ -89,19 +107,78 @@ class ToolGrounding:
         return None
 
     def _prose_tool_name(self, answer: str) -> str | None:
-        match = _PROSE_TOOL_CALL.match(answer or "")
-        if not match:
-            return None
-        name = match.group(1)
-        if name not in self._tool_names:
-            return None
-        return name
+        """Detect tool-call syntax embedded in prose (not whole-answer-only)."""
+        for match in _PROSE_TOOL_CALL.finditer(answer or ""):
+            name = match.group(1)
+            if name in self._tool_names:
+                return name
+        return None
 
     def review(self, answer: str, tools_used: set[str]) -> GroundingVerdict:
         # Vision/explain turns never authorize actions — do not nudge or
         # rewrite toward any action tools.
         if "computer_inspect" in tools_used:
             return GroundingVerdict(answer=answer)
+
+        # Pending confirmation + short affirmative → must call confirm tool.
+        if (
+            self._pending
+            and _is_affirmative(self._user_text)
+            and "tasks_confirm_pending" not in tools_used
+            and "tasks_confirm_pending" in self._tool_names
+        ):
+            if "pending_confirm" not in self._retried:
+                self._retried.add("pending_confirm")
+                return GroundingVerdict(
+                    answer=answer,
+                    retry=True,
+                    nudge=_PENDING_CONFIRM_NUDGE,
+                    log=(
+                        "affirmative with pending confirmation — "
+                        "forcing tasks_confirm_pending"
+                    ),
+                )
+
+        # Correction of the active proposal → revise, never new propose.
+        # Skip if we already have a grounded tasks ask (e.g. propose that
+        # the host auto-routed to revise of the active action).
+        if (
+            self._pending
+            and _is_correction(self._user_text)
+            and "tasks_revise_pending" not in tools_used
+            and "tasks" not in self._confirmations
+            and "tasks_revise_pending" in self._tool_names
+        ):
+            if "pending_revise" not in self._retried:
+                self._retried.add("pending_revise")
+                return GroundingVerdict(
+                    answer=answer,
+                    retry=True,
+                    nudge=_PENDING_REVISE_NUDGE,
+                    log=(
+                        "correction with pending confirmation — "
+                        "forcing tasks_revise_pending"
+                    ),
+                )
+
+        # Reject / cancel active → discard.
+        if (
+            self._pending
+            and _is_discard(self._user_text)
+            and "tasks_discard_pending" not in tools_used
+            and "tasks_discard_pending" in self._tool_names
+        ):
+            if "pending_discard" not in self._retried:
+                self._retried.add("pending_discard")
+                return GroundingVerdict(
+                    answer=answer,
+                    retry=True,
+                    nudge=_PENDING_DISCARD_NUDGE,
+                    log=(
+                        "discard with pending confirmation — "
+                        "forcing tasks_discard_pending"
+                    ),
+                )
 
         # Fake in-band tool syntax (.spotify_play("…")) never executes.
         prose_name = self._prose_tool_name(answer)
@@ -154,9 +231,130 @@ class ToolGrounding:
         for rule in self._rules:
             confirmed = self._confirmations.get(rule.name)
             if confirmed is not None:
-                return GroundingVerdict(answer=confirmed)
+                return GroundingVerdict(
+                    answer=confirmed,
+                    log=(
+                        f"replacing answer with grounded "
+                        f"{rule.name} confirmation"
+                    ),
+                )
+
+        # Still holding an active confirmation and the model drifted to a
+        # queued item (or free-form) without resolving the active one.
+        if self._pending and self._active_ask:
+            resolved = tools_used & {
+                "tasks_confirm_pending",
+                "tasks_revise_pending",
+                "tasks_discard_pending",
+            }
+            if not resolved:
+                return GroundingVerdict(
+                    answer=self._active_ask,
+                    log=(
+                        "active confirmation unresolved — "
+                        "re-speaking active ask"
+                    ),
+                )
 
         return GroundingVerdict(answer=answer)
+
+
+_PENDING_CONFIRM_NUDGE = (
+    "[Jarvis runtime] The user affirmed the *active* pending proposal. "
+    "Call tasks_confirm_pending() now with NO datetime arguments. "
+    "Do not recompute or pass a new time — use the frozen pending action. "
+    "Do not jump to a queued proposal. Then confirm briefly from that "
+    "tool result only (if next_ask is present, present it after Done)."
+)
+
+_PENDING_REVISE_NUDGE = (
+    "[Jarvis runtime] The user is correcting the *active* pending proposal. "
+    "Call tasks_revise_pending(...) with the corrected fields only "
+    "(e.g. local_datetime). Do NOT call tasks_propose_deadline — that "
+    "creates/queues a new action. Do NOT advance to a queued proposal. "
+    "Then ask for confirmation again from the revise tool result."
+)
+
+_PENDING_DISCARD_NUDGE = (
+    "[Jarvis runtime] The user rejected the *active* pending proposal. "
+    "Call tasks_discard_pending() now. Do not propose a replacement "
+    "unless they clearly asked for a new independent action."
+)
+
+_AFFIRMATIVE_RE = re.compile(
+    r"^\s*("
+    r"yes|yep|yeah|yup|ok(ay)?|sure|"
+    r"do\s+it|go\s+ahead|confirm|"
+    r"that('?s|\s+is)\s+(correct|okay|ok|fine)|"
+    r"s[ií]|dale|okey|claro|hacelo|hazlo|adelante|"
+    r"est[aá]\s+bien|perfecto"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_NEGATION_RE = re.compile(
+    r"\b(no|nope|don'?t|do\s+not|cancel|wait|change|instead|"
+    r"make\s+it|actually)\b",
+    re.IGNORECASE,
+)
+
+_CORRECTION_RE = re.compile(
+    r"^\s*("
+    r"no\b|nope|nah|"
+    r"that('?s|\s+is)\s+not(\s+correct)?|"
+    r"not\s+correct|wrong|"
+    r"change\b|actually|instead|"
+    r"make\s+it|pasalo|ponelo"
+    r")",
+    re.IGNORECASE,
+)
+
+_DISCARD_RE = re.compile(
+    r"^\s*("
+    r"forget\s+it|never\s+mind|nevermind|"
+    r"cancel(\s+it)?|skip(\s+it)?|"
+    r"don'?t|do\s+not|"
+    r"olvidalo|dejalo|cancelalo"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _is_affirmative(text: str) -> bool:
+    raw = (text or "").strip()
+    if not raw or len(raw) > 80:
+        return False
+    if not _AFFIRMATIVE_RE.match(raw):
+        return False
+    # Allow "yes … that's correct" but reject corrections.
+    if _NEGATION_RE.search(raw):
+        return False
+    return True
+
+
+def _is_correction(text: str) -> bool:
+    raw = (text or "").strip()
+    if not raw or len(raw) > 120:
+        return False
+    if _is_affirmative(raw) or _is_discard(raw):
+        return False
+    return bool(_CORRECTION_RE.match(raw))
+
+
+def _is_discard(text: str) -> bool:
+    raw = (text or "").strip()
+    if not raw or len(raw) > 80:
+        return False
+    return bool(_DISCARD_RE.match(raw))
+
+
+def _fire_clock(fire_at: str) -> str:
+    from tools.datetime_convert import local_clock_hhmm
+    from tools import task_tools
+
+    return local_clock_hhmm(fire_at, task_tools.user_timezone()) or (
+        fire_at[11:16] if len(fire_at) >= 16 else fire_at
+    )
 
 
 def spotify_play_confirmation(result: dict) -> str:
@@ -193,6 +391,9 @@ def tv_stremio_confirmation(result: dict) -> str:
     return f"Opening {label} on Stremio."
 
 
+_APOS = r"['\u2019]?"
+
+
 SPOTIFY_RULE = ActionGroundingRule(
     name="spotify",
     tools=frozenset(
@@ -214,25 +415,33 @@ SPOTIFY_RULE = ActionGroundingRule(
         r"(^|\n)\s*Skipped\.?\s*($|\n)|"
         r"(^|\n)\s*Next\.\s*($|\n)|"
         r"(^|\n)\s*Previous\.\s*($|\n)|"
-        r"\b(I('m| am)|Now)\s+playing\b|"
-        r"\b(I('ve| have)\s+)?(paused|resumed|skipped)\b|"
+        r"\b(I(" + _APOS + r"m| am)|Now)\s+playing\b|"
+        r"\b(I(" + _APOS + r"ve| have)\s+)?(paused|resumed|skipped)\b|"
         r"\bI\s+played\b|"
-        # Invented search / failure claims (must come from spotify_play)
-        r"\bcould(n't| not)\s+find\b.{0,100}\b"
+        # Invented search / failure / capability refusal
+        r"\bcould(n" + _APOS + r"t| not)\s+find\b.{0,100}\b"
         r"(spotify|track|song|artist|play)\b|"
         r"\bno\s+(specific\s+)?(track|song|artist)\b.{0,60}\bspotify\b|"
         r"\b(not|no)\s+known\s+music\b.{0,40}\bspotify\b|"
-        r"\bcould(n't| not)\s+find\s+a\s+way\s+to\s+play\b"
+        r"\bcould(n" + _APOS + r"t| not)\s+find\s+a\s+way\s+to\s+play\b|"
+        r"\b(don" + _APOS + r"t|do\s+not|can" + _APOS + r"t|cannot)\s+have\b"
+        r".{0,40}\b(music|track|song|artist)\b|"
+        r"\b(don" + _APOS + r"t|do\s+not)\s+have\s+any\s+music\b|"
+        r"\b(don" + _APOS + r"t|do\s+not|can" + _APOS + r"t|cannot)\s+have\s+"
+        r"(direct\s+)?access\s+to\s+spotify\b|"
+        r"\b(can" + _APOS + r"t|cannot)\s+play\b.{0,40}\bspotify\b|"
+        r"\bno\s+(direct\s+)?access\s+to\s+(spotify|music)\b"
         r")",
         re.IGNORECASE | re.DOTALL,
     ),
     nudge=(
-        "[Jarvis runtime] You claimed a Spotify result (playing OR a search "
-        "failure) without calling a Spotify tool this turn. Call the correct "
-        "tool now (spotify_play / spotify_pause / spotify_resume / "
-        "spotify_next / spotify_previous / spotify_now_playing), then confirm "
-        "using only that tool's result. Do not invent that a song is playing "
-        "or that Spotify has no match — search via spotify_play."
+        "[Jarvis runtime] You claimed a Spotify result (playing, a search "
+        "failure, OR that you lack Spotify) without calling a Spotify tool "
+        "this turn. Spotify tools ARE available — call the correct one now "
+        "(spotify_play / spotify_pause / spotify_resume / spotify_next / "
+        "spotify_previous / spotify_now_playing), then confirm using only "
+        "that tool's result. Never invent a match failure or refuse Spotify "
+        "when these tools are listed."
     ),
     fallback=(
         "I didn't actually change Spotify yet — I need to call the player "
@@ -282,7 +491,255 @@ TV_RULE = ActionGroundingRule(
     },
 )
 
-DEFAULT_RULES: list[ActionGroundingRule] = [SPOTIFY_RULE, TV_RULE]
+
+def tasks_propose_confirmation(result: dict) -> str | None:
+    if result.get("ok") is not True:
+        return f"Couldn't prepare that: {result.get('error', 'error')}"
+    # Queued behind an active confirmation — do not overwrite TTS.
+    if result.get("queued"):
+        return None
+    ask = (result.get("ask") or "").strip()
+    if ask:
+        return ask
+    label = result.get("local_label") or ""
+    if label:
+        return f"I'll set that for {label}. Is that correct?"
+    return "I have a proposal ready — is that correct?"
+
+
+def tasks_confirm_pending_confirmation(result: dict) -> str | None:
+    if result.get("ok") is not True:
+        return f"Couldn't set that reminder: {result.get('error', 'error')}"
+    task = result.get("task") or {}
+    job = result.get("job") or {}
+    title = plain_title(
+        task.get("title")
+        or (job.get("payload") or {}).get("message")
+        or "that"
+    ) or "that"
+    fire_at = job.get("fire_at") or ""
+    label = result.get("local_label") or (
+        _fire_clock(fire_at) if fire_at else ""
+    )
+    if label:
+        done = f'Done — "{title}" is set for {label}.'
+    else:
+        done = f'Done — "{title}" is set.'
+    next_ask = (result.get("next_ask") or result.get("ask") or "").strip()
+    if next_ask and result.get("next_pending"):
+        return f"{done} {next_ask}"
+    return done
+
+
+def tasks_discard_pending_confirmation(result: dict) -> str | None:
+    if result.get("ok") is not True:
+        return f"Couldn't cancel that: {result.get('error', 'error')}"
+    next_ask = (result.get("next_ask") or result.get("ask") or "").strip()
+    if next_ask and result.get("next_pending"):
+        return f"Okay, cancelled. {next_ask}"
+    return "Okay, cancelled that proposal."
+
+
+def tasks_reschedule_reminder_confirmation(result: dict) -> str | None:
+    if result.get("ok") is False:
+        return (
+            f"Couldn't reschedule that: "
+            f"{result.get('error', 'error')}"
+        )
+    task = result.get("task") or {}
+    job = result.get("job") or {}
+    title = plain_title(task.get("title") or "that") or "that"
+    fire_at = job.get("fire_at") or ""
+    clock = _fire_clock(fire_at) if fire_at else ""
+    if clock:
+        return f'Got it — I\'ll remind you about "{title}" at {clock}.'
+    return f'Got it — "{title}" reminder moved.'
+
+
+def reminders_list_confirmation(result: dict) -> str | None:
+    """Speak reminder message + stored local datetime — nothing else."""
+    if result.get("ok") is False:
+        return f"Couldn't list reminders: {result.get('error', 'error')}"
+    jobs = result.get("jobs") or []
+    if not jobs:
+        return "You don't have any pending reminders."
+
+    from tools.datetime_convert import format_stored_as_local
+    from tools import task_tools
+
+    lines: list[str] = []
+    for job in jobs:
+        payload = job.get("payload") or {}
+        msg = plain_title(
+            str(payload.get("message") or "reminder")
+        ) or "reminder"
+        fire_at = str(job.get("fire_at") or "")
+        when = (
+            format_stored_as_local(fire_at, task_tools.user_timezone())
+            if fire_at
+            else ""
+        )
+        if when:
+            lines.append(f"{msg} — {when}")
+        else:
+            lines.append(msg)
+    if len(lines) == 1:
+        return f"You have one pending reminder: {lines[0]}."
+    body = "; ".join(lines)
+    return f"You have {len(lines)} pending reminders: {body}."
+
+
+def tasks_list_confirmation(result: dict) -> str | None:
+    """Speak only what tasks_list returned — never invent the inventory."""
+    if result.get("ok") is False:
+        return f"Couldn't list tasks: {result.get('error', 'error')}"
+    tasks = result.get("tasks") or []
+    if not tasks:
+        return "You don't have any matching tasks."
+
+    from tools.datetime_convert import format_stored_as_local
+    from tools import task_tools
+
+    lines: list[str] = []
+    for task in tasks:
+        title = plain_title(
+            str(task.get("title") or "untitled")
+        ) or "untitled"
+        status = str(task.get("status") or "").strip()
+        due = task.get("due")
+        if due:
+            when = format_stored_as_local(
+                str(due), task_tools.user_timezone()
+            )
+            if when:
+                title = f"{title} — {when}"
+        if status and status != "open":
+            lines.append(f"{title} ({status})")
+        else:
+            lines.append(title)
+    if len(lines) == 1:
+        return f"You have one open task: {lines[0]}."
+    body = "; ".join(lines)
+    return f"You have {len(lines)} open tasks: {body}."
+
+
+def tasks_complete_confirmation(result: dict) -> str | None:
+    if result.get("ok") is False:
+        err = result.get("error", "error")
+        if err == "ambiguous":
+            return None
+        return f"Couldn't complete that: {err}"
+    task = result.get("task") or {}
+    title = plain_title(task.get("title") or "that") or "that"
+    return f'Done — marked "{title}" complete.'
+
+
+TASKS_RULE = ActionGroundingRule(
+    name="tasks",
+    tools=frozenset(
+        {
+            "tasks_create",
+            "tasks_create_many",
+            "tasks_propose_deadline",
+            "reminders_propose",
+            "tasks_revise_pending",
+            "tasks_confirm_pending",
+            "tasks_discard_pending",
+            "tasks_list",
+            "tasks_complete",
+            "reminders_list",
+            "reminders_cancel",
+            "tasks_reschedule_reminder",
+            "reminders_reschedule",
+            "get_current_datetime",
+        }
+    ),
+    claim_pattern=re.compile(
+        r"("
+        # Promise / future create (must tool-call before confirming)
+        r"\bI(" + _APOS + r"ll| will)\s+remind\b|"
+        r"\bI(" + _APOS + r"ll| will)\s+(set|create|schedule|add)\b.{0,40}"
+        r"\b(reminder|task|to-?do)s?\b|"
+        r"\bI(" + _APOS + r"m| am)\s+(going\s+to|gonna)\s+"
+        r"(set|create|schedule|add|remind)\b|"
+        # Past / present claims of mutation
+        r"\bI(" + _APOS + r"ve| have)\s+(just\s+)?"
+        r"(set|created|scheduled|added|"
+        r"cancelled|canceled|deleted|cleared|removed|rescheduled|"
+        r"moved|closed|completed|finished|marked)\b.{0,40}"
+        r"\b(reminder|task|to-?do)s?\b|"
+        r"\b(reminder|task|to-?do)s?\s+(is|are|were)\s+"
+        r"(set|scheduled|created|added|cancelled|canceled|deleted|"
+        r"cleared|removed|rescheduled|closed|completed|done)\b|"
+        r"\bI\s+(created|added|scheduled|cancelled|canceled|deleted|"
+        r"cleared|removed|rescheduled|moved|closed|completed|"
+        r"finished)\s+(all\s+)?(the\s+|those\s+|my\s+)?"
+        r"(pending\s+|open\s+)?(a\s+)?"
+        r"(task|reminder|to-?do)s?\b|"
+        r"\b(marked|closed|completed)\s+(all\s+)?"
+        r"(the\s+|those\s+|my\s+)?"
+        r"(pending\s+|open\s+)?(task|to-?do)s?\b|"
+        r"\bDone\b.{0,40}\b(reminder|task|to-?do)s?\b|"
+        # Invented inventory (must come from reminders_list / tasks_list)
+        r"\bhere\s+are\s+(your\s+)?(pending\s+|current\s+|open\s+)?"
+        r"(reminders?|tasks?|to-?dos?)\b|"
+        r"\b(you\s+have|you(" + _APOS + r"ve| have)\s+got)\s+"
+        r"(\d+|one|two|three|no|any)\s+(pending\s+|open\s+)?"
+        r"(reminders?|tasks?|to-?dos?)\b|"
+        r"\b(you\s+don" + _APOS + r"t\s+have|no)\s+(any\s+)?"
+        r"(pending\s+|open\s+)?(reminders?|tasks?|to-?dos?)\b|"
+        r"\bfires\s+in\s+\d+\s+minutes?\b|"
+        r"\bte\s+(aviso|recordar[eé]|recordaré)\b|"
+        r"\b(voy\s+a|te\s+)\s*(crear|agendar|programar|setear)\b"
+        r".{0,40}\b(recordatorio|tarea)s?\b|"
+        r"\b(agend[eé]|cre[eé]|program[eé]|borr[eé]|cancel[eé]|"
+        r"elimin[eé]|reprogram[eé]|cerr[eé]|complet[eé])\s+"
+        r"(todos\s+los\s+|todas\s+las\s+|un\s+|una\s+)?"
+        r"(recordatorio|tarea)s?\b|"
+        r"\b(recordatorio|tarea)s?\s+(list[oa]s?|cread[oa]s?|"
+        r"programad[oa]s?|borrad[oa]s?|cancelad[oa]s?|"
+        r"reprogramad[oa]s?|cerrad[oa]s?|completad[oa]s?)\b|"
+        r"\b(tus?|los|las)\s+(recordatorios?|tareas?\s+pendientes)\b|"
+        r"\bno\s+ten[eé]s\s+(ning[uú]n\s+|ninguna\s+)?"
+        r"(recordatorio|tarea)"
+        r")",
+        re.IGNORECASE,
+    ),
+    nudge=(
+        "[Jarvis runtime] You claimed a task/reminder fact without calling "
+        "a tool this turn. Check the real store first: tasks_list for open "
+        "to-dos, reminders_list for pending reminders. Deadline known → "
+        "tasks_propose_deadline with local_datetime (then wait for yes → "
+        "tasks_confirm_pending). Standalone nudge → reminders_propose. "
+        "No deadline → tasks_create without due. Missing/ambiguous time → "
+        "ask first. To cancel call reminders_cancel. To move a reminder "
+        "call tasks_reschedule_reminder. To close call tasks_complete. "
+        "Use the real tool-calling API — do NOT invent inventory or claim "
+        "you created/closed something. Then confirm briefly from the tool "
+        "result only."
+    ),
+    fallback=(
+        "I need to check the task/reminder store properly — ask me again "
+        "and I'll list or update them from the real data."
+    ),
+    confirmers={
+        "tasks_propose_deadline": tasks_propose_confirmation,
+        "reminders_propose": tasks_propose_confirmation,
+        "tasks_revise_pending": tasks_propose_confirmation,
+        "tasks_confirm_pending": tasks_confirm_pending_confirmation,
+        "tasks_discard_pending": tasks_discard_pending_confirmation,
+        "reminders_list": reminders_list_confirmation,
+        "tasks_list": tasks_list_confirmation,
+        "tasks_complete": tasks_complete_confirmation,
+        "tasks_reschedule_reminder": tasks_reschedule_reminder_confirmation,
+    },
+)
+
+DEFAULT_RULES: list[ActionGroundingRule] = [
+    SPOTIFY_RULE,
+    TV_RULE,
+    TASKS_RULE,
+]
 
 
 def default_grounding(active_tool_names: set[str]) -> ToolGrounding:

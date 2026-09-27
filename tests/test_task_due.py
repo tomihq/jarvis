@@ -1,14 +1,15 @@
-"""Tests for relative/absolute due resolution (host clock, not LLM math)."""
+"""Tests for relative/absolute due resolution and undated creates."""
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from config import DEFAULT_TIMEZONE
 from state.jarvis_state import JarvisState
 from tools import task_tools
 from tools.task_tools import resolve_due
 
 
-TZ = ZoneInfo("America/Argentina/Buenos_Aires")
+TZ = ZoneInfo(DEFAULT_TIMEZONE)
 
 
 def test_due_in_minutes_adds_to_now():
@@ -39,25 +40,23 @@ def test_reject_multiple_due_inputs():
     assert err["ok"] is False
 
 
-def test_tasks_create_due_in_minutes(tmp_path):
-    JarvisState.create(
+def test_tasks_create_without_due_has_no_reminder(tmp_path):
+    state = JarvisState.create(
         ltm_path=tmp_path / "ltm.json",
         tasks_path=tmp_path / "tasks.json",
         plans_path=tmp_path / "plans.json",
+        delayed_jobs_path=tmp_path / "jobs.json",
     )
-    before = datetime.now().astimezone()
-    result = task_tools.tasks_create(
-        "Watch Iron Man 3",
-        due_in_minutes=60,
-    )
+    result = task_tools.tasks_create("Study Algebra")
     assert result["ok"] is True
-    due = datetime.fromisoformat(result["task"]["due"])
-    delta = (due - before).total_seconds()
-    assert 59 * 60 <= delta <= 61 * 60
+    assert result["task"]["due"] is None
+    assert "job" not in result
+    assert state.delayed_jobs.list_pending() == []
 
 
-def test_current_time_returns_iso():
-    out = task_tools.current_time()
-    assert "iso" in out
-    assert "timezone" in out
-    datetime.fromisoformat(out["iso"])
+def test_get_current_datetime_returns_utc_local_timezone():
+    out = task_tools.get_current_datetime()
+    assert "utc" in out
+    assert "local" in out
+    assert out["timezone"] == DEFAULT_TIMEZONE
+    assert out["utc"].endswith("Z")

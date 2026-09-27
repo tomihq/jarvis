@@ -2,11 +2,13 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
+
+from state.action_coordinator import ActionCoordinator, USER_CONFIRMATION
 
 
-# Keep only the last couple of turns. Enough for short follow-ups
-# ("play something" → offer → "yes"), not long chat persistence.
-MAX_MESSAGES = 4
+# Keep recent turns for short follow-ups (propose → yes / correction).
+MAX_MESSAGES = 6
 MAX_EVENTS = 8
 
 
@@ -14,6 +16,7 @@ MAX_EVENTS = 8
 class SessionMemory:
     messages: list[dict] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
+    actions: ActionCoordinator = field(default_factory=ActionCoordinator)
 
     # ─────────────────────────────────────────
     # Conversation
@@ -32,6 +35,37 @@ class SessionMemory:
             "content": text,
         })
         self._trim_messages()
+
+    # ─────────────────────────────────────────
+    # Pending confirmation (via exclusive resource)
+    # ─────────────────────────────────────────
+
+    @property
+    def pending_confirmation(self) -> dict[str, Any] | None:
+        """Active payload holding USER_CONFIRMATION (or None)."""
+        return self.actions.pending_confirmation()
+
+    def set_pending_confirmation(self, pending: dict[str, Any]) -> None:
+        """Replace/revise the active confirmation payload (legacy helper)."""
+        ask = pending.get("ask") or ""
+        kind = pending.get("kind") or "task_with_reminder"
+        if self.actions.has_pending_confirmation():
+            self.actions.revise_active(
+                USER_CONFIRMATION,
+                payload=pending,
+                ask=ask,
+            )
+        else:
+            self.actions.submit(
+                kind=kind,
+                payload=pending,
+                ask=ask,
+            )
+
+    def clear_pending_confirmation(self) -> None:
+        """Resolve/discard without promote — prefer coordinator resolve."""
+        if self.actions.has_pending_confirmation():
+            self.actions.resolve_active(USER_CONFIRMATION)
 
     # ─────────────────────────────────────────
     # Events
@@ -120,6 +154,7 @@ class SessionMemory:
     def reset(self) -> None:
         self.messages.clear()
         self.events.clear()
+        self.actions.reset()
 
     def _trim_messages(self) -> None:
         if len(self.messages) > MAX_MESSAGES:

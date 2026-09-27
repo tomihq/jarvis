@@ -1,4 +1,5 @@
 from agents.agent import Agent
+from config import DEFAULT_TIMEZONE
 from state.jarvis_state import JarvisState
 
 
@@ -6,7 +7,7 @@ state = JarvisState.create()
 
 agent = Agent(
     cfg={
-        "calendar_timezone": "America/Argentina/Buenos_Aires",
+        "calendar_timezone": DEFAULT_TIMEZONE,
         "home_city": "Buenos Aires",
         "home_country": "Argentina",
     },

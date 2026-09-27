@@ -28,6 +28,7 @@ from config import (
     CONFIG_PATH,
     DEFAULT_HOME_CITY,
     DEFAULT_HOME_COUNTRY,
+    DEFAULT_TIMEZONE,
     DEFAULT_TTS_VOICE,
     DEFAULT_USER_NAME,
     GREETING_PHRASES,
@@ -91,7 +92,7 @@ def default_config():
         "tts_voice": DEFAULT_TTS_VOICE,
         "home_city": DEFAULT_HOME_CITY,
         "home_country": DEFAULT_HOME_COUNTRY,
-        "calendar_timezone": "America/Argentina/Buenos_Aires",
+        "calendar_timezone": DEFAULT_TIMEZONE,
     }
 
 
@@ -272,7 +273,18 @@ def load_wakeword_model():
         raise SystemExit(f"No pude cargar el modelo wake-word Jarvis: {exc}") from exc
 
 
-def wait_for_jarvis(wake_model, threshold: float):
+def wait_for_jarvis(
+    wake_model,
+    threshold: float,
+    *,
+    system_queue=None,
+    pending_reminders=None,
+    on_system_event=None,
+):
+    """Block until wake word, or return after delivering a system reminder.
+
+    Returns ("wake", score) or ("reminder", None).
+    """
 
     print(
         "[wake] Esperando "
@@ -281,6 +293,7 @@ def wait_for_jarvis(wake_model, threshold: float):
     )
 
     last_print = 0.0
+    lock_check_frames = 0
 
     with sd.InputStream(
         samplerate=SAMPLE_RATE,
@@ -290,6 +303,22 @@ def wait_for_jarvis(wake_model, threshold: float):
     ) as stream:
 
         while True:
+            if on_system_event is not None:
+                has_queued = (
+                    system_queue is not None
+                    and not system_queue.empty()
+                )
+                has_pending = bool(pending_reminders)
+                # Pending unlock: re-check ~1/s (12 frames @ 80ms).
+                lock_check_frames += 1
+                due_pending_check = has_pending and lock_check_frames >= 12
+                if due_pending_check:
+                    lock_check_frames = 0
+                if has_queued or due_pending_check:
+                    delivered = on_system_event()
+                    if delivered:
+                        return "reminder", None
+
             audio, overflowed = stream.read(
                 WAKE_BLOCK_SAMPLES
             )
@@ -343,7 +372,7 @@ def wait_for_jarvis(wake_model, threshold: float):
                 except Exception:
                     pass
 
-                return score
+                return "wake", score
 
 
 def load_whisper(cfg):
@@ -388,10 +417,12 @@ def process_one_command(
     router: IntentRouter,
     session: AuthSession,
     idle_timeout_seconds: float,
+    should_interrupt=None,
 ):
     bus.set_state("listening")
 
     partial_text = ""
+    interrupted = False
     if cfg.get("endpointing_enabled", True):
         def _partial(audio_buf: np.ndarray) -> str:
             return transcribe_audio(
@@ -400,16 +431,19 @@ def process_one_command(
                 cfg["language"],
             )
 
-        audio, partial_text, idle_timed_out = record_command_adaptive(
-            max_seconds=cfg["command_seconds"],
-            soft_silence_seconds=float(
-                cfg.get("soft_silence_seconds", 0.9)
-            ),
-            hard_silence_seconds=float(
-                cfg.get("hard_silence_seconds", 2.2)
-            ),
-            transcribe_partial=_partial,
-            idle_timeout_seconds=idle_timeout_seconds,
+        audio, partial_text, idle_timed_out, interrupted = (
+            record_command_adaptive(
+                max_seconds=cfg["command_seconds"],
+                soft_silence_seconds=float(
+                    cfg.get("soft_silence_seconds", 0.9)
+                ),
+                hard_silence_seconds=float(
+                    cfg.get("hard_silence_seconds", 2.2)
+                ),
+                transcribe_partial=_partial,
+                idle_timeout_seconds=idle_timeout_seconds,
+                should_interrupt=should_interrupt,
+            )
         )
     else:
         audio = record_command_until_silence(
@@ -417,6 +451,10 @@ def process_one_command(
             idle_timeout_seconds=idle_timeout_seconds,
         )
         idle_timed_out = not has_minimum_audio(audio)
+
+    if interrupted:
+        bus.set_state("listening")
+        return "system_event", greeted
 
     if not has_minimum_audio(audio):
         bus.set_state("listening")
@@ -650,6 +688,37 @@ def run(args):
     spotify_poller = PlaybackPoller()
     spotify_poller.start()
 
+    from config import DEFAULT_DELAYED_JOBS_PATH
+    from scheduling.delayed_job_service import DelayedJobService
+    from scheduling.delivery import (
+        drain_system_events,
+        offer_deferred_recovery,
+    )
+    from scheduling.execution_policy import SessionLockProbe
+    from scheduling.system_queue import SystemEventQueue
+    from state.delayed_job_store import DelayedJobStore
+    from state.jarvis_state import DEFAULT_TASKS_PATH
+    from state.task_reminder_use_cases import get_overdue_intentions
+    from state.task_store import TaskStore
+
+    system_queue = SystemEventQueue()
+    pending_reminders: list = []
+    # Last recovery brief spoken out-of-session — primed into SessionMemory
+    # on the next voice session, then cleared. Domain content only.
+    last_recovery_brief: list[str] = []
+    lock_probe = SessionLockProbe()
+    delayed_jobs = DelayedJobStore(DEFAULT_DELAYED_JOBS_PATH)
+    # Process-lifetime TaskStore for reconcile / pre-trigger reads.
+    # Per-session JarvisState uses the same path (shared JSON).
+    process_tasks = TaskStore(DEFAULT_TASKS_PATH)
+    delayed_service = DelayedJobService(
+        delayed_jobs,
+        on_trigger=system_queue.put,
+        task_store=process_tasks,
+    )
+    delayed_service.start()
+    # Startup banner already printed by DelayedJobService.start()
+
     wake = load_wakeword_model()
     whisper = load_whisper(cfg)
 
@@ -666,6 +735,41 @@ def run(args):
     print("[jarvis] Waiting for wake word...")
     print(f"[jarvis] UI: {ui.url}  (make ui)")
 
+    def _store_recovery_brief(line: str) -> None:
+        last_recovery_brief.clear()
+        if line:
+            last_recovery_brief.append(line)
+
+    def deliver_out_of_session() -> int:
+        """Handle fires outside a voice session (deliver or recover)."""
+        user_name = cfg.get("user_name") or DEFAULT_USER_NAME
+        speak_fn = lambda t: speak(
+            t, enabled=tts_enabled(cfg, args.dry_run)
+        )
+        transcript = lambda role, text: bus.add_transcript(role, text)
+        n = drain_system_events(
+            system_queue,
+            speak=speak_fn,
+            add_transcript=transcript,
+            probe=lock_probe,
+            pending=pending_reminders,
+            user_name=user_name,
+        )
+        # Unlock recovery: concrete overdue brief + stash for next session.
+        process_tasks.reload()
+        delayed_jobs.reload()
+        overdue = get_overdue_intentions(process_tasks, delayed_jobs)
+        n += offer_deferred_recovery(
+            pending_reminders,
+            speak=speak_fn,
+            add_transcript=transcript,
+            probe=lock_probe,
+            user_name=user_name,
+            overdue=overdue,
+            on_spoken=_store_recovery_brief,
+        )
+        return n
+
     # ─────────────────────────────────────────
     # Main loop
     # ─────────────────────────────────────────
@@ -675,11 +779,16 @@ def run(args):
             bus.set_state("idle")
             bus.set_session(False)
 
-            # Esperamos "Hey Jarvis"
-            wait_for_jarvis(
+            kind, _score = wait_for_jarvis(
                 wake,
                 cfg["wake_threshold"],
+                system_queue=system_queue,
+                pending_reminders=pending_reminders,
+                on_system_event=deliver_out_of_session,
             )
+            if kind == "reminder":
+                # Delivered outside a voice session; keep waiting.
+                continue
 
             print("[jarvis] ✓ Session active")
             bus.set_session(True)
@@ -689,10 +798,62 @@ def run(args):
             # New session
             # ─────────────────────────────────────
 
-            state = JarvisState.create()
+            state = JarvisState.create(delayed_jobs=delayed_jobs)
+            state.bind_tools(
+                delayed_job_service=delayed_service,
+                timezone=cfg.get("calendar_timezone") or DEFAULT_TIMEZONE,
+            )
+            if last_recovery_brief:
+                state.session.remember_assistant(last_recovery_brief[0])
+                last_recovery_brief.clear()
             agent = Agent(cfg, state)
             session = AuthSession()
             last_activity = time.monotonic()
+
+            def deliver_in_session() -> int:
+                user_name = cfg.get("user_name") or DEFAULT_USER_NAME
+                speak_fn = lambda t: speak(
+                    t,
+                    enabled=tts_enabled(cfg, args.dry_run),
+                )
+                transcript = lambda role, text: bus.add_transcript(
+                    role, text
+                )
+
+                def on_spoken(line: str) -> None:
+                    state.session.remember_assistant(line)
+
+                n = drain_system_events(
+                    system_queue,
+                    speak=speak_fn,
+                    add_transcript=transcript,
+                    probe=lock_probe,
+                    pending=pending_reminders,
+                    user_name=user_name,
+                )
+                process_tasks.reload()
+                delayed_jobs.reload()
+                overdue = get_overdue_intentions(
+                    process_tasks, delayed_jobs
+                )
+                n += offer_deferred_recovery(
+                    pending_reminders,
+                    speak=speak_fn,
+                    add_transcript=transcript,
+                    probe=lock_probe,
+                    user_name=user_name,
+                    overdue=overdue,
+                    on_spoken=on_spoken,
+                )
+                return n
+
+            def _should_interrupt() -> bool:
+                # Fresh FIRE events, or deferred deliveries once unlocked.
+                if not system_queue.empty():
+                    return True
+                if pending_reminders and lock_probe.is_unlocked():
+                    return True
+                return False
 
             if tts_enabled(cfg, args.dry_run):
                 message = greeting_message(cfg)
@@ -710,6 +871,8 @@ def run(args):
             # ─────────────────────────────────────
 
             while True:
+                deliver_in_session()
+
                 remaining = SESSION_TIMEOUT - (
                     time.monotonic() - last_activity
                 )
@@ -727,7 +890,12 @@ def run(args):
                         router,
                         session,
                         idle_timeout_seconds=remaining,
+                        should_interrupt=_should_interrupt,
                     )
+
+                if result == "system_event":
+                    # Reminder arrived while listening — deliver and continue.
+                    continue
 
                 if result in ("goodbye", "idle_timeout"):
                     if result == "idle_timeout":
@@ -765,6 +933,7 @@ def run(args):
                 cfg["cooldown_seconds"]
             )
     finally:
+        delayed_service.stop()
         spotify_poller.stop()
         ui.stop()
 

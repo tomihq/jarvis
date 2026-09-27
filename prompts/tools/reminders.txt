@@ -1,0 +1,22 @@
+REMINDER TOOLS (also listed under tasks)
+
+- tasks_propose_deadline — dated task + automatic reminder (propose only)
+- reminders_propose — standalone reminder only (propose only)
+- tasks_revise_pending — correct a pending proposal
+- tasks_confirm_pending — create from frozen pending (no time args)
+- get_current_datetime — factual now (utc / local / IANA timezone)
+- reminders_list — pending delayed jobs
+- reminders_cancel — delete/cancel one or all pending reminders
+- tasks_reschedule_reminder — same Task, new fire_at
+- reminders_reschedule — same by job id (prefer task-based tool)
+
+Never create a Task with a due and no reminder. Interpret natural-
+language times yourself; call get_current_datetime when you need now.
+Pass naive local_datetime to propose tools — never invent UTC.
+Ask when time is missing or ambiguous. After the user affirms, call
+tasks_confirm_pending() with no datetime arguments.
+
+Write `message` in the same language the user used.
+
+When a reminder fires later, Jarvis delivers it as a system turn —
+you do not need to poll or reschedule it yourself.

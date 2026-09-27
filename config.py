@@ -33,9 +33,10 @@ DATA_DIR = (
 
 MEMORY_DIR = DATA_DIR / "memory"
 TASKS_DIR = DATA_DIR / "tasks"
+DEFAULT_DELAYED_JOBS_PATH = TASKS_DIR / "delayed_jobs.json"
 
-MODEL = "qwen3:4b-instruct"
-CTX_LENGTH = 8192
+MODEL = "llama3.1:8b"
+CTX_LENGTH = 16384
 
 
 # ─────────────────────────────────────────────
@@ -143,6 +144,7 @@ ENROLL_PHRASES = [
 DEFAULT_USER_NAME = "Tom"
 DEFAULT_HOME_CITY = "Buenos Aires"
 DEFAULT_HOME_COUNTRY = "Argentina"
+DEFAULT_TIMEZONE = "America/Argentina/Buenos_Aires"
 
 RESPONSES = {
     "unlock": "Welcome back.",

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 
 from agents.prompt_builder import ContextBuilder, TurnContextBundle
+from config import DEFAULT_TIMEZONE
 from state.jarvis_state import JarvisState
+from tools.datetime_convert import get_current_datetime_payload
 
 
 @dataclass
@@ -27,11 +28,13 @@ class TurnContext:
         self.bundle = ContextBuilder().build(
             utterance,
             session_events=self.session.recent_events(),
+            session_messages=self.session.history(),
         )
         return self.bundle
 
     def system_content(self) -> str:
-        now = datetime.now().astimezone()
+        tz = self.cfg.get("calendar_timezone", DEFAULT_TIMEZONE)
+        clock = get_current_datetime_payload(tz)
         if self.bundle is not None:
             prompt = self.bundle.system_prompt
         else:
@@ -41,13 +44,27 @@ class TurnContext:
 
         parts = [
             prompt,
-            f"Current datetime: {now.isoformat()}",
-            f"Timezone: "
-            f"{self.cfg.get('calendar_timezone', 'America/Argentina/Buenos_Aires')}",
+            f"Current datetime (local): {clock['local']}",
+            f"Current datetime (UTC): {clock['utc']}",
+            f"Timezone: {clock['timezone']}",
             f"Home city: {self.cfg.get('home_city', 'Buenos Aires')}",
             f"Home country: {self.cfg.get('home_country', 'Argentina')}",
             self.session.events_context(),
         ]
+
+        pending = self.session.pending_confirmation
+        if pending:
+            label = pending.get("local_label") or ""
+            title = pending.get("title") or pending.get("message") or "action"
+            queued = self.session.actions.queued_count()
+            active_line = (
+                f"ACTIVE confirmation (respond with confirm/revise/discard "
+                f"only — do NOT propose a new action for this): "
+                f'"{title}" on {label}'
+            )
+            if queued:
+                active_line += f" | {queued} more queued behind it"
+            parts.append(active_line)
 
         ltm_slice = self.state.long_term.always_inject_context()
         if ltm_slice:

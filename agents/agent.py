@@ -15,6 +15,7 @@ from tools import scene as scene_api
 from tools import spotify as spotify_api
 from tools import tv as tv_api
 from tools import memory_tools
+from tools import reminder_tools
 from tools import task_tools
 from config import CTX_LENGTH, MODEL
 from agents.runtime import TurnContext
@@ -24,6 +25,7 @@ from agents.screen_safety import (
     tools_after_inspect,
 )
 from agents.tool_grounding import default_grounding
+from config import DEFAULT_TIMEZONE
 from state.jarvis_state import JarvisState
 
 ui_provider = PyAutoGUIProvider()
@@ -463,7 +465,16 @@ TOOLS = {
     "tasks_list": task_tools.tasks_list,
     "tasks_resolve": task_tools.tasks_resolve,
     "tasks_complete": task_tools.tasks_complete,
-    "current_time": task_tools.current_time,
+    "get_current_datetime": task_tools.get_current_datetime,
+    "tasks_propose_deadline": task_tools.tasks_propose_deadline,
+    "reminders_propose": reminder_tools.reminders_propose,
+    "tasks_revise_pending": task_tools.tasks_revise_pending,
+    "tasks_confirm_pending": task_tools.tasks_confirm_pending,
+    "tasks_discard_pending": task_tools.tasks_discard_pending,
+    "reminders_list": reminder_tools.reminders_list,
+    "reminders_cancel": reminder_tools.reminders_cancel,
+    "tasks_reschedule_reminder": reminder_tools.tasks_reschedule_reminder,
+    "reminders_reschedule": reminder_tools.reminders_reschedule,
 }
 
 
@@ -596,12 +607,36 @@ TOOL_METADATA = {
         "example": "What did we decide about private data for Jarvis?",
     },
     "tasks_create": {
-        "summary": "Create one open task (supports due_in_minutes / due_at_local)",
-        "example": "Remind me in an hour to watch Iron Man 3",
+        "summary": "Create one open undated task (no deadline)",
+        "example": "Just note that I need to study Algebra — no deadline",
     },
     "tasks_create_many": {
-        "summary": "Create several open tasks at once",
+        "summary": "Create several open undated tasks at once",
         "example": "I need to pass two OS classes and two Linear Algebra classes",
+    },
+    "get_current_datetime": {
+        "summary": "Get current UTC and local datetime in the user timezone",
+        "example": "What time is it? / resolve tomorrow at 9",
+    },
+    "tasks_propose_deadline": {
+        "summary": "Propose a dated task+reminder for confirmation",
+        "example": "Remind me tomorrow at 9 to call John",
+    },
+    "reminders_propose": {
+        "summary": "Propose a standalone reminder for confirmation",
+        "example": "Just nudge me September 28 at 18:00 about dinner",
+    },
+    "tasks_revise_pending": {
+        "summary": "Revise a pending task/reminder proposal",
+        "example": "No, make it 10",
+    },
+    "tasks_confirm_pending": {
+        "summary": "Confirm the pending proposal (no time args)",
+        "example": "Yes / that's correct / do it",
+    },
+    "tasks_discard_pending": {
+        "summary": "Discard the active proposal; promote the next queued one",
+        "example": "No, skip that one / cancel that reminder proposal",
     },
     "tasks_list": {
         "summary": "List tasks by status",
@@ -609,15 +644,27 @@ TOOL_METADATA = {
     },
     "tasks_resolve": {
         "summary": "Find tasks by title/tag substring (not full spoken language)",
-        "example": "Find the task whose title contains Álgebra Lineal #1",
+        "example": "Find the task whose title contains Linear Algebra #1",
     },
     "tasks_complete": {
-        "summary": "Mark a task done by id or title substring",
-        "example": "Complete the task Álgebra Lineal #1",
+        "summary": "Mark a task done by id or title substring (cancels its reminder)",
+        "example": "Complete the task Linear Algebra #1",
     },
-    "current_time": {
-        "summary": "Get the host's current local datetime",
-        "example": "What time is it? / what time is in one hour?",
+    "reminders_list": {
+        "summary": "List pending reminders",
+        "example": "What reminders do I have?",
+    },
+    "reminders_cancel": {
+        "summary": "Cancel one or all pending reminders",
+        "example": "Delete all my reminders / cancel the bathroom reminder",
+    },
+    "tasks_reschedule_reminder": {
+        "summary": "Same task, new reminder time (including overdue)",
+        "example": "Remind me about that run tomorrow at 10",
+    },
+    "reminders_reschedule": {
+        "summary": "Reschedule a reminder by job id",
+        "example": "Move reminder abc to 18:00",
     },
 }
 
@@ -634,6 +681,9 @@ class Agent:
         self.actor = actor
         # Convenience for call sites that still expect .memory
         self.memory = state.session
+        task_tools.set_timezone(
+            self.cfg.get("calendar_timezone") or DEFAULT_TIMEZONE
+        )
 
     def ask(self, text: str) -> str:
         turn = TurnContext(
@@ -649,6 +699,12 @@ class Agent:
         )
         active_tools = bundle.filter_tools(TOOLS)
         grounding = default_grounding(set(bundle.tool_names))
+        pending = self.state.session.pending_confirmation
+        grounding.set_pending_context(
+            pending=bool(pending),
+            user_text=text,
+            active_ask=(pending or {}).get("ask"),
+        )
 
         messages = turn.build_messages()
 
@@ -747,7 +803,8 @@ class Agent:
                     print(f"[agent:tool:error] {exc}")
 
                     result = {
-                        "error": str(exc)
+                        "ok": False,
+                        "error": str(exc),
                     }
 
                 print(f"[agent:tool-result] {result}")

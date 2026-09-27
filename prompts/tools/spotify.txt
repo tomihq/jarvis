@@ -13,6 +13,9 @@ over computer tools for music playback control.
 
 For requests like "play X" or "put on X" where X is a song or artist,
 call spotify_play with that query. Do not open the Spotify desktop UI.
+Never claim you lack Spotify access or that a track does not exist
+without calling spotify_play first — Whisper mishears names often;
+search anyway and report the real tool result.
 
 If the user says "play the music", "play music", "resume", or "unpause"
 without naming a song, call spotify_resume — never spotify_play("music").
