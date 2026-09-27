@@ -112,6 +112,18 @@ def local_naive_to_utc_iso(
             "error": f"Invalid local_datetime: {exc}",
         }
 
+    # Reject invented far-past years (model often defaults to 2023/2024).
+    now_local = datetime.now(tz).replace(microsecond=0)
+    if local.year < now_local.year:
+        return None, None, {
+            "ok": False,
+            "error": (
+                f"local_datetime year {local.year} is before the current "
+                f"year {now_local.year}. Call get_current_datetime() and "
+                "use that year — do not invent dates."
+            ),
+        }
+
     due_utc = (
         local.astimezone(timezone.utc)
         .replace(microsecond=0)

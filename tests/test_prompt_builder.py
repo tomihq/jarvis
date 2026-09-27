@@ -47,13 +47,14 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     assert "tasks_complete" in tasks.tools
     assert "tasks_propose_deadline" in tasks.tools
     assert "tasks_confirm_pending" in tasks.tools
+    assert "tasks_discard_pending" in tasks.tools
     assert "reminders_propose" in tasks.tools
     assert "get_current_datetime" in tasks.tools
     assert "reminders_cancel" in tasks.tools
     assert "tasks_reschedule_reminder" in tasks.tools
     assert "tasks_create_with_reminder" not in tasks.tools
     assert "reminders_create" not in tasks.tools
-    assert tasks.prompt_file == "tools/tasks.txt"
+    assert tasks.prompt_file == "tools/tasks.md"
 
     spotify = next(p for p in TOOL_PROMPT_PACKS if p.id == "spotify")
     assert "spotify_play" in spotify.tools

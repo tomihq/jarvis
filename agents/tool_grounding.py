@@ -76,16 +76,19 @@ class ToolGrounding:
         self._confirmations: dict[str, str] = {}
         self._pending = False
         self._user_text = ""
+        self._active_ask: str | None = None
 
     def set_pending_context(
         self,
         *,
         pending: bool,
         user_text: str = "",
+        active_ask: str | None = None,
     ) -> None:
         """Tell grounding whether a structured pending confirmation exists."""
         self._pending = pending
         self._user_text = user_text or ""
+        self._active_ask = (active_ask or "").strip() or None
 
     def observe(self, tool_name: str, result: Any) -> None:
         if not isinstance(result, dict):
@@ -134,6 +137,47 @@ class ToolGrounding:
                     log=(
                         "affirmative with pending confirmation — "
                         "forcing tasks_confirm_pending"
+                    ),
+                )
+
+        # Correction of the active proposal → revise, never new propose.
+        # Skip if we already have a grounded tasks ask (e.g. propose that
+        # the host auto-routed to revise of the active action).
+        if (
+            self._pending
+            and _is_correction(self._user_text)
+            and "tasks_revise_pending" not in tools_used
+            and "tasks" not in self._confirmations
+            and "tasks_revise_pending" in self._tool_names
+        ):
+            if "pending_revise" not in self._retried:
+                self._retried.add("pending_revise")
+                return GroundingVerdict(
+                    answer=answer,
+                    retry=True,
+                    nudge=_PENDING_REVISE_NUDGE,
+                    log=(
+                        "correction with pending confirmation — "
+                        "forcing tasks_revise_pending"
+                    ),
+                )
+
+        # Reject / cancel active → discard.
+        if (
+            self._pending
+            and _is_discard(self._user_text)
+            and "tasks_discard_pending" not in tools_used
+            and "tasks_discard_pending" in self._tool_names
+        ):
+            if "pending_discard" not in self._retried:
+                self._retried.add("pending_discard")
+                return GroundingVerdict(
+                    answer=answer,
+                    retry=True,
+                    nudge=_PENDING_DISCARD_NUDGE,
+                    log=(
+                        "discard with pending confirmation — "
+                        "forcing tasks_discard_pending"
                     ),
                 )
 
@@ -196,21 +240,53 @@ class ToolGrounding:
                     ),
                 )
 
+        # Still holding an active confirmation and the model drifted to a
+        # queued item (or free-form) without resolving the active one.
+        if self._pending and self._active_ask:
+            resolved = tools_used & {
+                "tasks_confirm_pending",
+                "tasks_revise_pending",
+                "tasks_discard_pending",
+            }
+            if not resolved:
+                return GroundingVerdict(
+                    answer=self._active_ask,
+                    log=(
+                        "active confirmation unresolved — "
+                        "re-speaking active ask"
+                    ),
+                )
+
         return GroundingVerdict(answer=answer)
 
 
 _PENDING_CONFIRM_NUDGE = (
-    "[Jarvis runtime] The user affirmed a pending task/reminder proposal. "
+    "[Jarvis runtime] The user affirmed the *active* pending proposal. "
     "Call tasks_confirm_pending() now with NO datetime arguments. "
     "Do not recompute or pass a new time — use the frozen pending action. "
-    "Then confirm briefly from that tool result only."
+    "Do not jump to a queued proposal. Then confirm briefly from that "
+    "tool result only (if next_ask is present, present it after Done)."
+)
+
+_PENDING_REVISE_NUDGE = (
+    "[Jarvis runtime] The user is correcting the *active* pending proposal. "
+    "Call tasks_revise_pending(...) with the corrected fields only "
+    "(e.g. local_datetime). Do NOT call tasks_propose_deadline — that "
+    "creates/queues a new action. Do NOT advance to a queued proposal. "
+    "Then ask for confirmation again from the revise tool result."
+)
+
+_PENDING_DISCARD_NUDGE = (
+    "[Jarvis runtime] The user rejected the *active* pending proposal. "
+    "Call tasks_discard_pending() now. Do not propose a replacement "
+    "unless they clearly asked for a new independent action."
 )
 
 _AFFIRMATIVE_RE = re.compile(
     r"^\s*("
     r"yes|yep|yeah|yup|ok(ay)?|sure|"
     r"do\s+it|go\s+ahead|confirm|"
-    r"that('?s|\s+is)\s+correct|"
+    r"that('?s|\s+is)\s+(correct|okay|ok|fine)|"
     r"s[ií]|dale|okey|claro|hacelo|hazlo|adelante|"
     r"est[aá]\s+bien|perfecto"
     r")\b",
@@ -220,6 +296,27 @@ _AFFIRMATIVE_RE = re.compile(
 _NEGATION_RE = re.compile(
     r"\b(no|nope|don'?t|do\s+not|cancel|wait|change|instead|"
     r"make\s+it|actually)\b",
+    re.IGNORECASE,
+)
+
+_CORRECTION_RE = re.compile(
+    r"^\s*("
+    r"no\b|nope|nah|"
+    r"that('?s|\s+is)\s+not(\s+correct)?|"
+    r"not\s+correct|wrong|"
+    r"change\b|actually|instead|"
+    r"make\s+it|pasalo|ponelo"
+    r")",
+    re.IGNORECASE,
+)
+
+_DISCARD_RE = re.compile(
+    r"^\s*("
+    r"forget\s+it|never\s+mind|nevermind|"
+    r"cancel(\s+it)?|skip(\s+it)?|"
+    r"don'?t|do\s+not|"
+    r"olvidalo|dejalo|cancelalo"
+    r")\b",
     re.IGNORECASE,
 )
 
@@ -234,6 +331,22 @@ def _is_affirmative(text: str) -> bool:
     if _NEGATION_RE.search(raw):
         return False
     return True
+
+
+def _is_correction(text: str) -> bool:
+    raw = (text or "").strip()
+    if not raw or len(raw) > 120:
+        return False
+    if _is_affirmative(raw) or _is_discard(raw):
+        return False
+    return bool(_CORRECTION_RE.match(raw))
+
+
+def _is_discard(text: str) -> bool:
+    raw = (text or "").strip()
+    if not raw or len(raw) > 80:
+        return False
+    return bool(_DISCARD_RE.match(raw))
 
 
 def _fire_clock(fire_at: str) -> str:
@@ -383,6 +496,9 @@ TV_RULE = ActionGroundingRule(
 def tasks_propose_confirmation(result: dict) -> str | None:
     if result.get("ok") is not True:
         return f"Couldn't prepare that: {result.get('error', 'error')}"
+    # Queued behind an active confirmation — do not overwrite TTS.
+    if result.get("queued"):
+        return None
     ask = (result.get("ask") or "").strip()
     if ask:
         return ask
@@ -407,8 +523,22 @@ def tasks_confirm_pending_confirmation(result: dict) -> str | None:
         _fire_clock(fire_at) if fire_at else ""
     )
     if label:
-        return f'Done — "{title}" is set for {label}.'
-    return f'Done — "{title}" is set.'
+        done = f'Done — "{title}" is set for {label}.'
+    else:
+        done = f'Done — "{title}" is set.'
+    next_ask = (result.get("next_ask") or result.get("ask") or "").strip()
+    if next_ask and result.get("next_pending"):
+        return f"{done} {next_ask}"
+    return done
+
+
+def tasks_discard_pending_confirmation(result: dict) -> str | None:
+    if result.get("ok") is not True:
+        return f"Couldn't cancel that: {result.get('error', 'error')}"
+    next_ask = (result.get("next_ask") or result.get("ask") or "").strip()
+    if next_ask and result.get("next_pending"):
+        return f"Okay, cancelled. {next_ask}"
+    return "Okay, cancelled that proposal."
 
 
 def tasks_reschedule_reminder_confirmation(result: dict) -> str | None:
@@ -526,6 +656,7 @@ TASKS_RULE = ActionGroundingRule(
             "reminders_propose",
             "tasks_revise_pending",
             "tasks_confirm_pending",
+            "tasks_discard_pending",
             "tasks_list",
             "tasks_complete",
             "reminders_list",
@@ -608,6 +739,7 @@ TASKS_RULE = ActionGroundingRule(
         "reminders_propose": tasks_propose_confirmation,
         "tasks_revise_pending": tasks_propose_confirmation,
         "tasks_confirm_pending": tasks_confirm_pending_confirmation,
+        "tasks_discard_pending": tasks_discard_pending_confirmation,
         "reminders_list": reminders_list_confirmation,
         "tasks_list": tasks_list_confirmation,
         "tasks_complete": tasks_complete_confirmation,

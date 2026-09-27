@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from state.action_coordinator import ActionCoordinator, USER_CONFIRMATION
+
 
 # Keep recent turns for short follow-ups (propose → yes / correction).
 MAX_MESSAGES = 6
@@ -14,7 +16,7 @@ MAX_EVENTS = 8
 class SessionMemory:
     messages: list[dict] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
-    pending_confirmation: dict[str, Any] | None = None
+    actions: ActionCoordinator = field(default_factory=ActionCoordinator)
 
     # ─────────────────────────────────────────
     # Conversation
@@ -35,14 +37,35 @@ class SessionMemory:
         self._trim_messages()
 
     # ─────────────────────────────────────────
-    # Pending confirmation (structured, not chat)
+    # Pending confirmation (via exclusive resource)
     # ─────────────────────────────────────────
 
+    @property
+    def pending_confirmation(self) -> dict[str, Any] | None:
+        """Active payload holding USER_CONFIRMATION (or None)."""
+        return self.actions.pending_confirmation()
+
     def set_pending_confirmation(self, pending: dict[str, Any]) -> None:
-        self.pending_confirmation = dict(pending)
+        """Replace/revise the active confirmation payload (legacy helper)."""
+        ask = pending.get("ask") or ""
+        kind = pending.get("kind") or "task_with_reminder"
+        if self.actions.has_pending_confirmation():
+            self.actions.revise_active(
+                USER_CONFIRMATION,
+                payload=pending,
+                ask=ask,
+            )
+        else:
+            self.actions.submit(
+                kind=kind,
+                payload=pending,
+                ask=ask,
+            )
 
     def clear_pending_confirmation(self) -> None:
-        self.pending_confirmation = None
+        """Resolve/discard without promote — prefer coordinator resolve."""
+        if self.actions.has_pending_confirmation():
+            self.actions.resolve_active(USER_CONFIRMATION)
 
     # ─────────────────────────────────────────
     # Events
@@ -131,7 +154,7 @@ class SessionMemory:
     def reset(self) -> None:
         self.messages.clear()
         self.events.clear()
-        self.pending_confirmation = None
+        self.actions.reset()
 
     def _trim_messages(self) -> None:
         if len(self.messages) > MAX_MESSAGES:

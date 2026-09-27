@@ -242,6 +242,76 @@ def _build_pending(
     return pending, None
 
 
+def _proposal_ask(pending: dict[str, Any]) -> str:
+    title = (pending.get("title") or "").strip()
+    label = pending.get("local_label") or ""
+    if title:
+        return (
+            f'I\'ll create the reminder for "{title}" on '
+            f"{label} your local time. Is that correct?"
+        )
+    return (
+        f"I'll remind you on {label} your local time. Is that correct?"
+    )
+
+
+def _same_confirmation_target(
+    active_payload: dict[str, Any],
+    new_payload: dict[str, Any],
+) -> bool:
+    """True when a new propose is really a correction of the active one."""
+    if (active_payload.get("kind") or "") != (new_payload.get("kind") or ""):
+        return False
+    a_title = (active_payload.get("title") or "").casefold().strip()
+    n_title = (new_payload.get("title") or "").casefold().strip()
+    if a_title and n_title:
+        return (
+            a_title == n_title
+            or a_title in n_title
+            or n_title in a_title
+        )
+    # Standalone reminders: same channel → treat as revise of active.
+    if not a_title and not n_title:
+        return True
+    return False
+
+
+def _submit_confirmation(
+    *,
+    kind: str,
+    pending: dict[str, Any],
+) -> dict:
+    from state.action_coordinator import USER_CONFIRMATION
+
+    ask = _proposal_ask(pending)
+    pending = dict(pending)
+    pending["ask"] = ask
+    session = _session_mem()
+    active = session.actions.active_for(USER_CONFIRMATION)
+    # Correction of the active action must revise — never enqueue a twin.
+    if active is not None and _same_confirmation_target(
+        active.payload, pending
+    ):
+        print(
+            f"[reminder] propose→revise active id={active.id[:8]} "
+            f"(same target; not enqueueing)"
+        )
+        out = session.actions.revise_active(
+            USER_CONFIRMATION,
+            payload=pending,
+            ask=ask,
+        )
+        out["revised"] = True
+        out["propose_rerouted"] = True
+        return out
+    return session.actions.submit(
+        kind=kind,
+        payload=pending,
+        ask=ask,
+        requires=frozenset({USER_CONFIRMATION}),
+    )
+
+
 def tasks_propose_deadline(
     title: str,
     local_datetime: str,
@@ -251,9 +321,9 @@ def tasks_propose_deadline(
     """
     Propose a dated task+reminder for user confirmation. Does NOT create.
 
-    Interpret the user's natural language yourself (use
-    get_current_datetime when needed). Pass the intended local wall time
-    as a naive ISO datetime. Never invent UTC.
+    If another confirmation is already active, this proposal is queued and
+    will become active only after the current one is confirmed, revised
+    until confirmed, or discarded — it will not overwrite the active one.
 
     Args:
         title: Short task title.
@@ -278,17 +348,7 @@ def tasks_propose_deadline(
     if err is not None:
         return err
     assert pending is not None
-    _session_mem().set_pending_confirmation(pending)
-    return {
-        "ok": True,
-        "proposed": True,
-        "pending": dict(pending),
-        "local_label": pending["local_label"],
-        "ask": (
-            f'I\'ll create the reminder for "{pending["title"]}" on '
-            f'{pending["local_label"]} your local time. Is that correct?'
-        ),
-    }
+    return _submit_confirmation(kind="task_with_reminder", pending=pending)
 
 
 def reminders_propose(
@@ -298,6 +358,8 @@ def reminders_propose(
 ) -> dict:
     """
     Propose a standalone reminder for confirmation. Does NOT create.
+
+    Queued behind any active confirmation (same exclusive resource).
 
     Args:
         message: Text to deliver when the reminder fires.
@@ -316,17 +378,7 @@ def reminders_propose(
     if err is not None:
         return err
     assert pending is not None
-    _session_mem().set_pending_confirmation(pending)
-    return {
-        "ok": True,
-        "proposed": True,
-        "pending": dict(pending),
-        "local_label": pending["local_label"],
-        "ask": (
-            f"I'll remind you on {pending['local_label']} "
-            f"your local time. Is that correct?"
-        ),
-    }
+    return _submit_confirmation(kind="reminder", pending=pending)
 
 
 def tasks_revise_pending(
@@ -335,11 +387,13 @@ def tasks_revise_pending(
     local_datetime: str | None = None,
 ) -> dict:
     """
-    Update the pending proposal (correction). Still does NOT create.
+    Update the *active* pending proposal (correction). Still does NOT create.
 
-    Pass only fields that change. If local_datetime changes, the host
-    re-converts to UTC and freezes a new due_utc.
+    Does not touch queued proposals waiting for confirmation. Pass only
+    fields that change.
     """
+    from state.action_coordinator import USER_CONFIRMATION
+
     session = _session_mem()
     current = session.pending_confirmation
     if not current:
@@ -375,41 +429,53 @@ def tasks_revise_pending(
     if err is not None:
         return err
     assert pending is not None
-    session.set_pending_confirmation(pending)
     label_subject = pending["title"] or pending["message"] or "that"
-    return {
-        "ok": True,
-        "proposed": True,
-        "pending": dict(pending),
-        "local_label": pending["local_label"],
-        "ask": (
-            f'Okay — "{label_subject}" on {pending["local_label"]} '
-            f"your local time. Is that correct?"
-        ),
-    }
+    ask = (
+        f'Okay — "{label_subject}" on {pending["local_label"]} '
+        f"your local time. Is that correct?"
+    )
+    pending["ask"] = ask
+    return session.actions.revise_active(
+        USER_CONFIRMATION,
+        payload=pending,
+        ask=ask,
+    )
 
 
-def tasks_confirm_pending(**_kwargs) -> dict:
+def tasks_discard_pending(**_kwargs) -> dict:
     """
-    Create the pending task/reminder using the frozen due_utc.
-
-    Takes no temporal arguments — any kwargs from the model are ignored.
-    Do not recompute the datetime. Call only after the user explicitly
-    affirms the proposal.
+    Discard the active confirmation without creating. Promotes the next
+    queued confirmation (if any).
     """
-    from state import task_reminder_use_cases as use_cases
-    from tools import reminder_tools
+    from state.action_coordinator import USER_CONFIRMATION
 
     if _kwargs:
         print(
-            f"[reminder] confirm_pending ignoring unexpected kwargs: "
+            f"[reminder] discard_pending ignoring unexpected kwargs: "
             f"{sorted(_kwargs)}"
         )
-
     session = _session_mem()
-    pending = session.pending_confirmation
-    if not pending:
-        return {"ok": False, "error": "No pending confirmation"}
+    discarded, nxt, err = session.actions.discard_active(USER_CONFIRMATION)
+    if err is not None:
+        return err
+    assert discarded is not None
+    out: dict = {
+        "ok": True,
+        "discarded": True,
+        "action_id": discarded.id,
+        "queue_remaining": session.actions.queued_count(),
+    }
+    if nxt is not None:
+        out["next_pending"] = dict(nxt.payload)
+        out["next_ask"] = nxt.ask
+        out["ask"] = nxt.ask
+    return out
+
+
+def _create_from_pending(pending: dict[str, Any]) -> dict:
+    """Persist the frozen pending payload. Does not touch the coordinator."""
+    from state import task_reminder_use_cases as use_cases
+    from tools import reminder_tools
 
     due_utc = pending.get("due_utc")
     if not due_utc:
@@ -440,7 +506,6 @@ def tasks_confirm_pending(**_kwargs) -> dict:
             source=_default_source,
             service=service,
         )
-        session.clear_pending_confirmation()
         print(
             f"[reminder] SCHEDULED id={job.id[:8]} "
             f"fire_at={job.fire_at} task={task.id[:8]} "
@@ -467,7 +532,6 @@ def tasks_confirm_pending(**_kwargs) -> dict:
             task_id=pending.get("task_id"),
             service=service,
         )
-        session.clear_pending_confirmation()
         print(
             f"[reminder] SCHEDULED id={job.id[:8]} "
             f"fire_at={job.fire_at} "
@@ -483,6 +547,47 @@ def tasks_confirm_pending(**_kwargs) -> dict:
         "ok": False,
         "error": f"Unknown pending kind: {kind!r}",
     }
+
+
+def tasks_confirm_pending(**_kwargs) -> dict:
+    """
+    Create the *active* pending task/reminder using its frozen due_utc.
+
+    Takes no temporal arguments — any kwargs from the model are ignored.
+    After success, the next queued confirmation (if any) is promoted and
+    returned as next_pending / next_ask — do not skip to it until the
+    user resolves the active one.
+    """
+    from state.action_coordinator import USER_CONFIRMATION
+
+    if _kwargs:
+        print(
+            f"[reminder] confirm_pending ignoring unexpected kwargs: "
+            f"{sorted(_kwargs)}"
+        )
+
+    session = _session_mem()
+    pending = session.pending_confirmation
+    if not pending:
+        return {"ok": False, "error": "No pending confirmation"}
+
+    # Snapshot before resolve so create uses the frozen active payload.
+    snapshot = dict(pending)
+    created = _create_from_pending(snapshot)
+    if created.get("ok") is not True:
+        return created
+
+    _resolved, nxt, err = session.actions.resolve_active(USER_CONFIRMATION)
+    if err is not None:
+        # Created in store but coordinator failed — still report create ok.
+        print(f"[reminder] confirm coordinator: {err}")
+
+    created["queue_remaining"] = session.actions.queued_count()
+    if nxt is not None:
+        created["next_pending"] = dict(nxt.payload)
+        created["next_ask"] = nxt.ask
+    return created
+
 
 
 def _status_filter(status: str) -> tuple[TaskStatus | None, dict | None]:

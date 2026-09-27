@@ -200,6 +200,41 @@ def test_affirmative_yes_jarvis_thats_correct():
     assert "tasks_confirm_pending" in (first.nudge or "")
 
 
+def test_correction_forces_revise_not_propose():
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=True,
+        user_text="No, that's not correct. Natalia tomorrow at 9am.",
+        active_ask='I\'ll create the reminder for "Call Natalia"…',
+    )
+    first = grounding.review(
+        "Now, for Call Emilia…",
+        tools_used=set(),
+    )
+    assert first.retry
+    assert "tasks_revise_pending" in (first.nudge or "")
+    assert "propose" in (first.nudge or "").lower()
+
+
+def test_unresolved_active_respeaking_ask():
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=True,
+        user_text="hmm",
+        active_ask='I\'ll create the reminder for "Call Natalia" on September 28, 2026 at 09:00. Is that correct?',
+    )
+    grounding.observe(
+        "tasks_propose_deadline",
+        {"ok": True, "queued": True, "ask": None},
+    )
+    verdict = grounding.review(
+        'Now, for "Call Emilia" on September 30 at 21:00. Is that correct?',
+        tools_used={"tasks_propose_deadline"},
+    )
+    assert "Natalia" in verdict.answer
+    assert "Emilia" not in verdict.answer
+
+
 def test_ungrounded_list_claim_retries():
     grounding = default_grounding(set(TASKS_RULE.tools))
     first = grounding.review(

@@ -470,6 +470,7 @@ TOOLS = {
     "reminders_propose": reminder_tools.reminders_propose,
     "tasks_revise_pending": task_tools.tasks_revise_pending,
     "tasks_confirm_pending": task_tools.tasks_confirm_pending,
+    "tasks_discard_pending": task_tools.tasks_discard_pending,
     "reminders_list": reminder_tools.reminders_list,
     "reminders_cancel": reminder_tools.reminders_cancel,
     "tasks_reschedule_reminder": reminder_tools.tasks_reschedule_reminder,
@@ -633,6 +634,10 @@ TOOL_METADATA = {
         "summary": "Confirm the pending proposal (no time args)",
         "example": "Yes / that's correct / do it",
     },
+    "tasks_discard_pending": {
+        "summary": "Discard the active proposal; promote the next queued one",
+        "example": "No, skip that one / cancel that reminder proposal",
+    },
     "tasks_list": {
         "summary": "List tasks by status",
         "example": "What do I still have pending?",
@@ -694,9 +699,11 @@ class Agent:
         )
         active_tools = bundle.filter_tools(TOOLS)
         grounding = default_grounding(set(bundle.tool_names))
+        pending = self.state.session.pending_confirmation
         grounding.set_pending_context(
-            pending=bool(self.state.session.pending_confirmation),
+            pending=bool(pending),
             user_text=text,
+            active_ask=(pending or {}).get("ask"),
         )
 
         messages = turn.build_messages()
