@@ -92,12 +92,31 @@ def reminders_propose(
 
 
 def reminders_list() -> dict:
-    """List pending delayed jobs (reminders)."""
+    """List pending delayed jobs with display title for speech.
+
+    Prefer the linked Task title when present; fall back to the spoken
+    payload message for standalone nudges.
+    """
     pending = _job_store().list_pending()
+    tasks = _task_store()
+    tasks.reload()
+    jobs_out: list[dict] = []
+    for job in pending:
+        row = job.to_dict()
+        title = ""
+        if job.task_id:
+            task = tasks.get(job.task_id)
+            if task is not None and (task.title or "").strip():
+                title = task.title.strip()
+        if not title:
+            payload = job.payload if isinstance(job.payload, dict) else {}
+            title = str(payload.get("message") or "").strip()
+        row["title"] = title
+        jobs_out.append(row)
     return {
         "ok": True,
-        "count": len(pending),
-        "jobs": [j.to_dict() for j in pending],
+        "count": len(jobs_out),
+        "jobs": jobs_out,
     }
 
 
