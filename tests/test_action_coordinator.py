@@ -1,100 +1,92 @@
-"""Exclusive confirmation resource: serialize Natalia then Emilia."""
+"""Exclusive confirmation: one active propose; sequential isolation."""
 
-from state.action_coordinator import USER_CONFIRMATION, ActionCoordinator
 from state.jarvis_state import JarvisState
 from tools import task_tools
 from agents.tool_grounding import TASKS_RULE, ToolGrounding
 
 
-def test_second_propose_queues_does_not_overwrite(tmp_path):
+def _propose(title: str, local_datetime: str, message: str | None = None):
+    return task_tools.tasks_propose_deadline(
+        title=title,
+        due_type="absolute",
+        local_datetime=local_datetime,
+        message=message or f"Reminder for {title}",
+    )
+
+
+def test_second_propose_while_active_is_rejected(tmp_path):
     state = JarvisState.create(
         ltm_path=tmp_path / "ltm.json",
         tasks_path=tmp_path / "tasks.json",
         plans_path=tmp_path / "plans.json",
         delayed_jobs_path=tmp_path / "jobs.json",
     )
-    first = task_tools.tasks_propose_deadline(
-        title="Call Natalia",
-        message="Reminder to call Natalia",
-        local_datetime="2026-09-28T09:00:00",
-    )
+    first = _propose("Call Natalia", "2026-09-28T09:00:00")
     assert first["ok"] is True
-    assert first["queued"] is False
     assert first["proposed"] is True
     assert "Natalia" in first["ask"]
 
-    second = task_tools.tasks_propose_deadline(
-        title="Call Emilia",
-        message="Reminder to call Emilia",
-        local_datetime="2026-09-30T21:00:00",
-    )
-    assert second["ok"] is True
-    assert second["queued"] is True
-    assert second["ask"] is None
-    assert second["queue_position"] == 1
+    second = _propose("Call Emilia", "2026-09-30T21:00:00")
+    assert second["ok"] is False
+    assert "active" in second["error"].lower()
+    assert second.get("active_ask")
 
     active = state.session.pending_confirmation
     assert active is not None
     assert active["title"] == "Call Natalia"
     assert active["due_utc"] == "2026-09-28T12:00:00Z"
-    assert state.session.actions.queued_count() == 1
+    assert state.session.actions.queued_count() == 0
 
 
-def test_confirm_natalia_then_promotes_emilia(tmp_path):
+def test_confirm_then_propose_next_keeps_own_time(tmp_path):
+    """Natalia T1 / Emilia T2: Emilia never inherits Natalia's time."""
     state = JarvisState.create(
         ltm_path=tmp_path / "ltm.json",
         tasks_path=tmp_path / "tasks.json",
         plans_path=tmp_path / "plans.json",
         delayed_jobs_path=tmp_path / "jobs.json",
     )
-    task_tools.tasks_propose_deadline(
-        title="Call Natalia",
-        local_datetime="2026-09-28T09:00:00",
-    )
-    task_tools.tasks_propose_deadline(
-        title="Call Emilia",
-        local_datetime="2026-09-30T21:00:00",
-    )
+    t1 = "2026-09-28T09:00:00"
+    t2 = "2026-09-30T21:00:00"
+    assert _propose("Call Natalia", t1)["ok"] is True
     natalia_utc = state.session.pending_confirmation["due_utc"]
+    assert natalia_utc == "2026-09-28T12:00:00Z"
+
+    blocked = _propose("Call Emilia", t2)
+    assert blocked["ok"] is False
 
     confirmed = task_tools.tasks_confirm_pending()
     assert confirmed["ok"] is True
     assert confirmed["task"]["title"] == "Call Natalia"
     assert confirmed["job"]["fire_at"] == natalia_utc
-    assert confirmed.get("next_pending") is not None
-    assert confirmed["next_pending"]["title"] == "Call Emilia"
-    assert "Emilia" in confirmed["next_ask"]
+    assert confirmed.get("next_pending") is None
+    assert state.session.pending_confirmation is None
 
-    # Emilia is now the active confirmation — not yet created.
+    second = _propose("Call Emilia", t2)
+    assert second["ok"] is True
     active = state.session.pending_confirmation
-    assert active is not None
     assert active["title"] == "Call Emilia"
-    assert len(state.delayed_jobs.list_pending()) == 1
+    assert active["due_utc"] == "2026-10-01T00:00:00Z"
+    assert active["due_utc"] != natalia_utc
 
     confirmed2 = task_tools.tasks_confirm_pending()
     assert confirmed2["ok"] is True
     assert confirmed2["task"]["title"] == "Call Emilia"
-    assert confirmed2.get("next_pending") is None
-    assert state.session.pending_confirmation is None
+    assert confirmed2["job"]["fire_at"] == active["due_utc"]
+    assert confirmed2["job"]["fire_at"] != natalia_utc
     assert len(state.delayed_jobs.list_pending()) == 2
 
 
-def test_revise_stays_on_active_does_not_promote(tmp_path):
+def test_revise_stays_on_active(tmp_path):
     state = JarvisState.create(
         ltm_path=tmp_path / "ltm.json",
         tasks_path=tmp_path / "tasks.json",
         plans_path=tmp_path / "plans.json",
         delayed_jobs_path=tmp_path / "jobs.json",
     )
-    task_tools.tasks_propose_deadline(
-        title="Call Natalia",
-        local_datetime="2026-09-28T09:00:00",
-    )
-    task_tools.tasks_propose_deadline(
-        title="Call Emilia",
-        local_datetime="2026-09-30T21:00:00",
-    )
+    _propose("Call Natalia", "2026-09-28T09:00:00")
     revised = task_tools.tasks_revise_pending(
+        due_type="absolute",
         local_datetime="2026-09-28T10:00:00",
     )
     assert revised["ok"] is True
@@ -102,11 +94,10 @@ def test_revise_stays_on_active_does_not_promote(tmp_path):
     active = state.session.pending_confirmation
     assert active["title"] == "Call Natalia"
     assert active["due_utc"] == "2026-09-28T13:00:00Z"
-    assert state.session.actions.queued_count() == 1
     assert state.delayed_jobs.list_pending() == []
 
 
-def test_grounding_keeps_first_ask_when_second_queued():
+def test_grounding_keeps_active_ask_when_second_propose_fails():
     grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
     grounding.observe(
         "tasks_propose_deadline",
@@ -120,10 +111,9 @@ def test_grounding_keeps_first_ask_when_second_queued():
     grounding.observe(
         "tasks_propose_deadline",
         {
-            "ok": True,
-            "queued": True,
-            "ask": None,
-            "queue_position": 1,
+            "ok": False,
+            "error": "Another confirmation is already active.",
+            "active_ask": 'I\'ll create the reminder for "Call Natalia"…',
         },
     )
     verdict = grounding.review("Sure.", tools_used={"tasks_propose_deadline"})
@@ -131,7 +121,8 @@ def test_grounding_keeps_first_ask_when_second_queued():
     assert "Emilia" not in verdict.answer
 
 
-def test_grounding_confirm_then_next_ask():
+def test_grounding_confirm_retries_before_done():
+    """After confirm-only, nudge once so multi-item requests can continue."""
     grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
     grounding.observe(
         "tasks_confirm_pending",
@@ -141,46 +132,83 @@ def test_grounding_confirm_then_next_ask():
             "local_label": "September 28, 2026 at 09:00",
             "task": {"title": "Call Natalia"},
             "job": {"fire_at": "2026-09-28T12:00:00Z"},
-            "next_pending": {"title": "Call Emilia"},
-            "next_ask": (
-                'I\'ll create the reminder for "Call Emilia" on '
-                "September 30, 2026 at 21:00 your local time. "
+        },
+    )
+    first = grounding.review("Done.", tools_used={"tasks_confirm_pending"})
+    assert first.retry is True
+    assert "NEXT remaining" in (first.nudge or "")
+    assert "checking for next remaining item" in (first.log or "")
+
+    # Nothing left to propose — accept grounded Done.
+    second = grounding.review("Done.", tools_used={"tasks_confirm_pending"})
+    assert second.retry is False
+    assert "Call Natalia" in second.answer
+    assert "Is that correct" not in second.answer
+
+
+def test_grounding_confirm_then_propose_speaks_next_ask():
+    """Confirm then propose in same turn → speak the new ask, not Done."""
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.observe(
+        "tasks_confirm_pending",
+        {
+            "ok": True,
+            "confirmed": True,
+            "local_label": "September 28, 2026 at 09:00",
+            "task": {"title": "Call Natalia"},
+            "job": {"fire_at": "2026-09-28T12:00:00Z"},
+        },
+    )
+    grounding.observe(
+        "tasks_propose_deadline",
+        {
+            "ok": True,
+            "proposed": True,
+            "ask": (
+                'I\'ll create the reminder for "Buy gifts" on '
+                "September 30, 2026 at 09:00 your local time. "
                 "Is that correct?"
             ),
         },
     )
-    verdict = grounding.review("Done.", tools_used={"tasks_confirm_pending"})
-    assert "Call Natalia" in verdict.answer
-    assert "Call Emilia" in verdict.answer
+    verdict = grounding.review(
+        "Done.",
+        tools_used={"tasks_confirm_pending", "tasks_propose_deadline"},
+    )
+    assert verdict.retry is False
+    assert "Buy gifts" in verdict.answer
     assert "Is that correct" in verdict.answer
+    assert "Call Natalia" not in verdict.answer or "Buy gifts" in verdict.answer
 
 
-def test_propose_same_title_revises_active_not_queue(tmp_path):
+def test_grounding_discard_also_retries_for_next_item():
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.observe(
+        "tasks_discard_pending",
+        {"ok": True, "discarded": True},
+    )
+    first = grounding.review("Okay.", tools_used={"tasks_discard_pending"})
+    assert first.retry is True
+    assert "NEXT remaining" in (first.nudge or "")
+    second = grounding.review("Okay.", tools_used={"tasks_discard_pending"})
+    assert second.retry is False
+    assert "cancelled" in second.answer.lower()
+
+
+def test_propose_same_title_revises_active(tmp_path):
     state = JarvisState.create(
         ltm_path=tmp_path / "ltm.json",
         tasks_path=tmp_path / "tasks.json",
         plans_path=tmp_path / "plans.json",
         delayed_jobs_path=tmp_path / "jobs.json",
     )
-    task_tools.tasks_propose_deadline(
-        title="Call Natalia",
-        local_datetime="2026-09-28T09:00:00",
-    )
-    task_tools.tasks_propose_deadline(
-        title="Call Emilia",
-        local_datetime="2026-09-30T21:00:00",
-    )
-    # Correction that wrongly uses propose — must revise active Natalia.
-    revised = task_tools.tasks_propose_deadline(
-        title="Call Natalia",
-        local_datetime="2026-09-28T10:00:00",
-    )
+    _propose("Call Natalia", "2026-09-28T09:00:00")
+    revised = _propose("Call Natalia", "2026-09-28T10:00:00")
     assert revised.get("revised") is True or revised.get("propose_rerouted")
-    assert revised["queued"] is False
     active = state.session.pending_confirmation
     assert active["title"] == "Call Natalia"
     assert active["due_utc"] == "2026-09-28T13:00:00Z"
-    assert state.session.actions.queued_count() == 1
+    assert state.session.actions.queued_count() == 0
     assert state.delayed_jobs.list_pending() == []
 
 

@@ -56,14 +56,11 @@ class TurnContext:
         if pending:
             label = pending.get("local_label") or ""
             title = pending.get("title") or pending.get("message") or "action"
-            queued = self.session.actions.queued_count()
             active_line = (
                 f"ACTIVE confirmation (respond with confirm/revise/discard "
-                f"only — do NOT propose a new action for this): "
+                f"only — do NOT propose a different item yet): "
                 f'"{title}" on {label}'
             )
-            if queued:
-                active_line += f" | {queued} more queued behind it"
             parts.append(active_line)
 
         ltm_slice = self.state.long_term.always_inject_context()

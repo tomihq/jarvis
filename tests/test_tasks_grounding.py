@@ -137,6 +137,11 @@ def test_confirm_pending_grounds_done():
             "job": {"fire_at": "2026-09-28T12:00:00Z"},
         },
     )
+    first = grounding.review(
+        "Done.",
+        tools_used={"tasks_confirm_pending"},
+    )
+    assert first.retry is True
     verdict = grounding.review(
         "Done.",
         tools_used={"tasks_confirm_pending"},
@@ -225,7 +230,14 @@ def test_unresolved_active_respeaking_ask():
     )
     grounding.observe(
         "tasks_propose_deadline",
-        {"ok": True, "queued": True, "ask": None},
+        {
+            "ok": False,
+            "error": "Another confirmation is already active.",
+            "active_ask": (
+                'I\'ll create the reminder for "Call Natalia" on '
+                "September 28, 2026 at 09:00. Is that correct?"
+            ),
+        },
     )
     verdict = grounding.review(
         'Now, for "Call Emilia" on September 30 at 21:00. Is that correct?',

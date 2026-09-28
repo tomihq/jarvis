@@ -79,6 +79,7 @@ def test_tools_create_with_reminder_and_complete(tmp_path):
     proposed = task_tools.tasks_propose_deadline(
         title="Salir a correr",
         message="Es hora de salir a correr",
+        due_type="absolute",
         local_datetime="2026-09-28T19:00:00",
     )
     assert proposed["ok"] is True
@@ -108,6 +109,7 @@ def test_reminders_create_standalone(tmp_path):
     )
     proposed = reminder_tools.reminders_propose(
         message="Just a nudge",
+        due_type="absolute",
         local_datetime="2026-09-28T19:00:00",
     )
     assert proposed["ok"] is True
@@ -128,6 +130,7 @@ def test_reminders_list_uses_task_title(tmp_path):
     )
     proposed = task_tools.tasks_propose_deadline(
         title="Call Emilia",
+        due_type="absolute",
         local_datetime="2026-09-28T09:00:00",
         message="Please call Emilia tomorrow at 9am",
     )
@@ -150,11 +153,13 @@ def test_reminders_cancel_all(tmp_path):
     )
     reminder_tools.reminders_propose(
         message="One",
+        due_type="absolute",
         local_datetime="2026-09-28T10:00:00",
     )
     task_tools.tasks_confirm_pending()
     reminder_tools.reminders_propose(
         message="Two",
+        due_type="absolute",
         local_datetime="2026-09-28T11:00:00",
     )
     task_tools.tasks_confirm_pending()
@@ -174,11 +179,13 @@ def test_reminders_cancel_by_message(tmp_path):
     )
     reminder_tools.reminders_propose(
         message="Time to stretch",
+        due_type="absolute",
         local_datetime="2026-09-28T10:00:00",
     )
     task_tools.tasks_confirm_pending()
     reminder_tools.reminders_propose(
         message="Time to study",
+        due_type="absolute",
         local_datetime="2026-09-28T11:00:00",
     )
     task_tools.tasks_confirm_pending()

@@ -119,6 +119,7 @@ def test_tool_reschedule_by_title(tmp_path):
     proposed = task_tools.tasks_propose_deadline(
         title="Salir a correr",
         message="run",
+        due_type="absolute",
         local_datetime="2026-09-28T19:00:00",
     )
     assert proposed["ok"] is True

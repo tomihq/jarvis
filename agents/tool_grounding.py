@@ -76,6 +76,7 @@ class ToolGrounding:
         self._pending = False
         self._user_text = ""
         self._active_ask: str | None = None
+        self._resolve_succeeded = False
 
     def set_pending_context(
         self,
@@ -92,6 +93,11 @@ class ToolGrounding:
     def observe(self, tool_name: str, result: Any) -> None:
         if not isinstance(result, dict):
             return
+        if (
+            tool_name in ("tasks_confirm_pending", "tasks_discard_pending")
+            and result.get("ok") is True
+        ):
+            self._resolve_succeeded = True
         for rule in self._rules:
             confirmer = rule.confirmers.get(tool_name)
             if confirmer is None:
@@ -228,6 +234,33 @@ class ToolGrounding:
                 ),
             )
 
+        # After a successful confirm/discard, give one chance to propose
+        # the next remaining item from the original multi-item request
+        # (no host queue — the model must re-read conversation history).
+        proposed = tools_used & {
+            "tasks_propose_deadline",
+            "reminders_propose",
+        }
+        if (
+            self._resolve_succeeded
+            and not proposed
+            and "continue_after_resolve" not in self._retried
+            and (
+                "tasks_propose_deadline" in self._tool_names
+                or "reminders_propose" in self._tool_names
+            )
+        ):
+            self._retried.add("continue_after_resolve")
+            return GroundingVerdict(
+                answer=answer,
+                retry=True,
+                nudge=_CONTINUE_AFTER_RESOLVE_NUDGE,
+                log=(
+                    "confirmation resolved — "
+                    "checking for next remaining item"
+                ),
+            )
+
         for rule in self._rules:
             confirmed = self._confirmations.get(rule.name)
             if confirmed is not None:
@@ -239,8 +272,8 @@ class ToolGrounding:
                     ),
                 )
 
-        # Still holding an active confirmation and the model drifted to a
-        # queued item (or free-form) without resolving the active one.
+        # Still holding an active confirmation and the model drifted
+        # without resolving the active one.
         if self._pending and self._active_ask:
             resolved = tools_used & {
                 "tasks_confirm_pending",
@@ -263,22 +296,37 @@ _PENDING_CONFIRM_NUDGE = (
     "[Jarvis runtime] The user affirmed the *active* pending proposal. "
     "Call tasks_confirm_pending() now with NO datetime arguments. "
     "Do not recompute or pass a new time — use the frozen pending action. "
-    "Do not jump to a queued proposal. Then confirm briefly from that "
-    "tool result only (if next_ask is present, present it after Done)."
+    "After that tool succeeds, if the user's earlier request still has "
+    "more dated items not yet proposed, call tasks_propose_deadline "
+    "(or reminders_propose) for the NEXT item in the same turn — one only. "
+    "Do not stop at Done if another item remains."
 )
 
 _PENDING_REVISE_NUDGE = (
     "[Jarvis runtime] The user is correcting the *active* pending proposal. "
     "Call tasks_revise_pending(...) with the corrected fields only "
-    "(e.g. local_datetime). Do NOT call tasks_propose_deadline — that "
-    "creates/queues a new action. Do NOT advance to a queued proposal. "
+    "(due_type + absolute or relative fields when changing time). "
+    "Do NOT call tasks_propose_deadline — that creates a new action. "
     "Then ask for confirmation again from the revise tool result."
 )
 
 _PENDING_DISCARD_NUDGE = (
     "[Jarvis runtime] The user rejected the *active* pending proposal. "
-    "Call tasks_discard_pending() now. Do not propose a replacement "
-    "unless they clearly asked for a new independent action."
+    "Call tasks_discard_pending() now. After discard succeeds, if the "
+    "user's earlier request still has more dated items not yet proposed, "
+    "propose the NEXT remaining item now (one only). Otherwise you may "
+    "stop."
+)
+
+_CONTINUE_AFTER_RESOLVE_NUDGE = (
+    "[Jarvis runtime] The active confirmation was just resolved "
+    "(confirmed or discarded). Re-read the user's earlier request in "
+    "this conversation. If any dated items from that request are still "
+    "not proposed (for example a second reminder after the one you just "
+    "finished), call tasks_propose_deadline or reminders_propose for "
+    "the NEXT remaining item NOW — exactly one. "
+    "Do not re-propose the item you already confirmed or discarded. "
+    "If nothing remains from that request, you may stop."
 )
 
 _AFFIRMATIVE_RE = re.compile(
@@ -494,10 +542,11 @@ TV_RULE = ActionGroundingRule(
 
 def tasks_propose_confirmation(result: dict) -> str | None:
     if result.get("ok") is not True:
+        # Defense: second propose while active — keep speaking the ask.
+        active_ask = (result.get("active_ask") or "").strip()
+        if active_ask:
+            return active_ask
         return f"Couldn't prepare that: {result.get('error', 'error')}"
-    # Queued behind an active confirmation — do not overwrite TTS.
-    if result.get("queued"):
-        return None
     ask = (result.get("ask") or "").strip()
     if ask:
         return ask
@@ -522,21 +571,13 @@ def tasks_confirm_pending_confirmation(result: dict) -> str | None:
         _fire_clock(fire_at) if fire_at else ""
     )
     if label:
-        done = f'Done — "{title}" is set for {label}.'
-    else:
-        done = f'Done — "{title}" is set.'
-    next_ask = (result.get("next_ask") or result.get("ask") or "").strip()
-    if next_ask and result.get("next_pending"):
-        return f"{done} {next_ask}"
-    return done
+        return f'Done — "{title}" is set for {label}.'
+    return f'Done — "{title}" is set.'
 
 
 def tasks_discard_pending_confirmation(result: dict) -> str | None:
     if result.get("ok") is not True:
         return f"Couldn't cancel that: {result.get('error', 'error')}"
-    next_ask = (result.get("next_ask") or result.get("ask") or "").strip()
-    if next_ask and result.get("next_pending"):
-        return f"Okay, cancelled. {next_ask}"
     return "Okay, cancelled that proposal."
 
 
@@ -715,8 +756,9 @@ TASKS_RULE = ActionGroundingRule(
         "[Jarvis runtime] You claimed a task/reminder fact without calling "
         "a tool this turn. Check the real store first: tasks_list for open "
         "to-dos, reminders_list for pending reminders. Deadline known → "
-        "tasks_propose_deadline with local_datetime (then wait for yes → "
-        "tasks_confirm_pending). Standalone nudge → reminders_propose. "
+        "tasks_propose_deadline with due_type absolute|relative (then "
+        "wait for yes → tasks_confirm_pending). Propose one item at a "
+        "time. Standalone nudge → reminders_propose. "
         "No deadline → tasks_create without due. Missing/ambiguous time → "
         "ask first. To cancel call reminders_cancel. To move a reminder "
         "call tasks_reschedule_reminder. To close call tasks_complete. "

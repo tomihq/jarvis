@@ -25,6 +25,7 @@ from agents.screen_safety import (
     tools_after_inspect,
 )
 from agents.tool_grounding import default_grounding
+from agents.tool_schema import tools_for_ollama
 from config import DEFAULT_TIMEZONE
 from state.jarvis_state import JarvisState
 
@@ -726,7 +727,7 @@ class Agent:
                 "keep_alive": "5m",
             }
             if tools_for_model:
-                chat_kwargs["tools"] = list(tools_for_model.values())
+                chat_kwargs["tools"] = tools_for_ollama(tools_for_model)
 
             response = ollama.chat(**chat_kwargs)
 

@@ -6,11 +6,24 @@ Completion goes through complete_task_and_cancel_reminder.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from scheduling.delayed_job_service import DelayedJobService
 from state.delayed_job_store import DelayedJobStore
 from state import task_reminder_use_cases as use_cases
 from state.task_store import TaskStore
 from tools.task_tools import resolve_due
+
+DueType = Literal["absolute", "relative"]
+RelativeUnit = Literal[
+    "seconds",
+    "minutes",
+    "hours",
+    "days",
+    "weeks",
+    "months",
+    "years",
+]
 
 _jobs: DelayedJobStore | None = None
 _tasks: TaskStore | None = None
@@ -46,8 +59,8 @@ def _task_store() -> TaskStore:
 _PROPOSE_NUDGE = (
     "Dated creates require propose → confirm. "
     "Call tasks_propose_deadline (or reminders_propose) with "
-    "local_datetime, ask the user, then tasks_confirm_pending. "
-    "Do not create directly."
+    "due_type absolute|relative and the matching fields, ask the "
+    "user, then tasks_confirm_pending. Do not create directly."
 )
 
 
@@ -78,15 +91,44 @@ def reminders_create(
 
 def reminders_propose(
     message: str,
-    local_datetime: str,
+    due_type: DueType,
+    local_datetime: str | None = None,
+    relative_amount: int | None = None,
+    relative_unit: RelativeUnit | None = None,
     task_id: str | None = None,
 ) -> dict:
-    """Propose a standalone reminder; see task_tools.reminders_propose."""
+    """
+    Propose a standalone reminder for confirmation. Does NOT create.
+
+    IMPORTANT: Optional does NOT mean "fill with a default value".
+    Do not send irrelevant optional fields. Omit them entirely.
+
+    ABSOLUTE example: due_type="absolute", local_datetime="2026-09-29T09:00:00"
+    (omit relative_amount, relative_unit).
+
+    RELATIVE example: due_type="relative", relative_amount=10,
+    relative_unit="minutes" (omit local_datetime).
+
+    Args:
+        message: Text to deliver when the reminder fires.
+        due_type: Discriminator. Must be "absolute" or "relative".
+        local_datetime: ONLY when due_type="absolute". Naive local ISO.
+            When due_type="relative", OMIT this field entirely.
+        relative_amount: ONLY when due_type="relative". Positive integer.
+            When due_type="absolute", OMIT entirely. Do NOT send 0.
+        relative_unit: ONLY when due_type="relative". When
+            due_type="absolute", OMIT entirely. Do NOT send "minutes"
+            as a placeholder.
+        task_id: Optional existing task to link. OMIT if unused.
+    """
     from tools import task_tools
 
     return task_tools.reminders_propose(
         message=message,
+        due_type=due_type,
         local_datetime=local_datetime,
+        relative_amount=relative_amount,
+        relative_unit=relative_unit,
         task_id=task_id,
     )
 

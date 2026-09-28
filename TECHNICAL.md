@@ -1606,24 +1606,30 @@ packs can submit their own kinds with the same or other resource ids.
 
 #### First consumer: dated tasks / reminders
 
-Dated creates go through propose → (optional revise) → confirm:
+Dated creates go through propose → (optional revise) → confirm.
+Task/reminder tools allow **at most one** active confirmation: a
+second propose while one is active is rejected (defense). The model
+must walk multi-item utterances sequentially (propose A → resolve →
+propose B). The coordinator may still queue for other domains.
 
 ```text
 tasks_propose_deadline / reminders_propose
-    → submit(requires={USER_CONFIRMATION})
-    → speak only the active ask (queued proposes return ask=None)
+    → due_type absolute|relative → freeze due_utc
+    → submit(requires={USER_CONFIRMATION}) if free
+    → else error (finish active first)
 
 tasks_revise_pending
-    → revise_active (correction; queue unchanged)
+    → revise_active (correction only)
 
 tasks_confirm_pending   # zero temporal args
-    → create from frozen due_utc → resolve_active → next_ask if any
+    → create from frozen due_utc → resolve_active
+    → model proposes next remaining item if any
 
 tasks_discard_pending
-    → discard_active → promote next
+    → discard_active
 ```
 
-Local datetime → UTC conversion and persistence live in the task tools /
+Local/relative → UTC conversion and persistence live in the task tools /
 stores. The coordinator never parses "tomorrow" or timezones.
 
 Any new feature that needs exclusive user confirmation should call

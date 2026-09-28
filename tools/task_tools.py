@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from state.models import ResolveResult, Task, TaskStatus
 from state.session_memory import SessionMemory
@@ -17,8 +17,19 @@ from state.task_store import TaskStore
 from tools.datetime_convert import (
     DEFAULT_TIMEZONE,
     get_current_datetime_payload,
-    local_naive_to_utc_iso,
+    resolve_due_fields,
 )
+
+DueType = Literal["absolute", "relative"]
+RelativeUnit = Literal[
+    "seconds",
+    "minutes",
+    "hours",
+    "days",
+    "weeks",
+    "months",
+    "years",
+]
 
 _tasks: TaskStore | None = None
 _session: SessionMemory | None = None
@@ -196,8 +207,9 @@ def get_current_datetime() -> dict:
     """
     Return the current UTC and configured local datetime.
 
-    Call when relative temporal expressions need a factual now
-    (tomorrow, at 9, in two hours). Do not invent now or UTC.
+    Call for absolute anchors (tomorrow, at 9, weekdays). Do not invent
+    now or UTC. For "in N units", use due_type=relative on propose —
+    do not compute the absolute yourself.
 
     Returns:
         utc, local, timezone (IANA).
@@ -213,28 +225,39 @@ def current_time() -> dict:
 def _build_pending(
     *,
     kind: str,
-    local_datetime: str,
+    due_type: str,
     title: str = "",
     message: str | None = None,
+    local_datetime: str | None = None,
+    relative_amount: int | None = None,
+    relative_unit: str | None = None,
     tags: list[str] | None = None,
     task_id: str | None = None,
+    now: datetime | None = None,
 ) -> tuple[dict[str, Any] | None, dict | None]:
-    due_utc, local_label, err = local_naive_to_utc_iso(
-        local_datetime,
-        user_timezone(),
+    due, due_utc, local_label, err = resolve_due_fields(
+        due_type=due_type,
+        local_datetime=local_datetime,
+        relative_amount=relative_amount,
+        relative_unit=relative_unit,
+        timezone_name=user_timezone(),
+        now=now,
     )
     if err is not None:
         return None, err
-    assert due_utc is not None and local_label is not None
+    assert due is not None and due_utc is not None and local_label is not None
     pending: dict[str, Any] = {
         "kind": kind,
         "title": (title or "").strip(),
         "message": (message or title or "").strip(),
-        "local_datetime": local_datetime.strip(),
+        "due": due,
         "timezone": user_timezone(),
         "due_utc": due_utc,
         "local_label": local_label,
     }
+    # Convenience mirrors for revise/grounding (absolute only).
+    if due["type"] == "absolute":
+        pending["local_datetime"] = due["local_datetime"]
     if tags is not None:
         pending["tags"] = list(tags)
     if task_id is not None:
@@ -276,6 +299,14 @@ def _same_confirmation_target(
     return False
 
 
+_ACTIVE_BLOCK_ERROR = (
+    "Another confirmation is already active. Finish it with "
+    "tasks_confirm_pending, tasks_revise_pending, or "
+    "tasks_discard_pending first — then propose the next item. "
+    "Do not batch-propose multiple items at once."
+)
+
+
 def _submit_confirmation(
     *,
     kind: str,
@@ -288,13 +319,13 @@ def _submit_confirmation(
     pending["ask"] = ask
     session = _session_mem()
     active = session.actions.active_for(USER_CONFIRMATION)
-    # Correction of the active action must revise — never enqueue a twin.
+    # Correction of the active action must revise — never a second pending.
     if active is not None and _same_confirmation_target(
         active.payload, pending
     ):
         print(
             f"[reminder] propose→revise active id={active.id[:8]} "
-            f"(same target; not enqueueing)"
+            f"(same target; not a new pending)"
         )
         out = session.actions.revise_active(
             USER_CONFIRMATION,
@@ -304,6 +335,14 @@ def _submit_confirmation(
         out["revised"] = True
         out["propose_rerouted"] = True
         return out
+    # Defense: at most one confirmation pending (no task/reminder queue).
+    if active is not None:
+        return {
+            "ok": False,
+            "error": _ACTIVE_BLOCK_ERROR,
+            "active": dict(active.payload),
+            "active_ask": active.ask,
+        }
     return session.actions.submit(
         kind=kind,
         payload=pending,
@@ -314,22 +353,47 @@ def _submit_confirmation(
 
 def tasks_propose_deadline(
     title: str,
-    local_datetime: str,
+    due_type: DueType,
+    local_datetime: str | None = None,
+    relative_amount: int | None = None,
+    relative_unit: RelativeUnit | None = None,
     message: str | None = None,
     tags: str | None = None,
 ) -> dict:
     """
     Propose a dated task+reminder for user confirmation. Does NOT create.
 
-    If another confirmation is already active, this proposal is queued and
-    will become active only after the current one is confirmed, revised
-    until confirmed, or discarded — it will not overwrite the active one.
+    Only one confirmation may be active. Propose the next item only after
+    the active one is confirmed or discarded (do not batch-propose).
+
+    IMPORTANT: Optional does NOT mean "fill with a default value".
+    Do not send irrelevant optional fields. Omit them entirely.
+
+    ABSOLUTE example (include ONLY these due fields):
+      due_type="absolute", local_datetime="2026-09-29T09:00:00"
+      Do NOT include relative_amount or relative_unit.
+
+    RELATIVE example (include ONLY these due fields):
+      due_type="relative", relative_amount=10, relative_unit="minutes"
+      Do NOT include local_datetime.
 
     Args:
         title: Short task title.
-        local_datetime: Naive local YYYY-MM-DDTHH:MM[:SS].
+        due_type: Discriminator. Must be "absolute" or "relative".
+        local_datetime: ONLY when due_type="absolute". Naive local
+            YYYY-MM-DDTHH-MM or with seconds. When due_type="relative",
+            OMIT this field entirely.
+        relative_amount: ONLY when due_type="relative". Positive integer.
+            When due_type="absolute", OMIT this field entirely. Do NOT
+            send 0 as a placeholder.
+        relative_unit: ONLY when due_type="relative". One of seconds,
+            minutes, hours, days, weeks, months, years. When
+            due_type="absolute", OMIT this field entirely. Do NOT send
+            "minutes" as a placeholder.
         message: Reminder text spoken later (same language as the user).
-        tags: Optional comma-separated tags.
+            OMIT if unused — do not send an empty string placeholder.
+        tags: Optional comma-separated tags. OMIT if unused — do not
+            send an empty string placeholder.
     """
     if not (title or "").strip():
         return {"ok": False, "error": "title is required"}
@@ -340,7 +404,10 @@ def tasks_propose_deadline(
     ]
     pending, err = _build_pending(
         kind="task_with_reminder",
+        due_type=due_type,
         local_datetime=local_datetime,
+        relative_amount=relative_amount,
+        relative_unit=relative_unit,
         title=title.strip(),
         message=message,
         tags=tag_list,
@@ -353,24 +420,46 @@ def tasks_propose_deadline(
 
 def reminders_propose(
     message: str,
-    local_datetime: str,
+    due_type: DueType,
+    local_datetime: str | None = None,
+    relative_amount: int | None = None,
+    relative_unit: RelativeUnit | None = None,
     task_id: str | None = None,
 ) -> dict:
     """
     Propose a standalone reminder for confirmation. Does NOT create.
 
-    Queued behind any active confirmation (same exclusive resource).
+    Only one confirmation may be active at a time.
+
+    IMPORTANT: Optional does NOT mean "fill with a default value".
+    Do not send irrelevant optional fields. Omit them entirely.
+
+    ABSOLUTE example: due_type="absolute", local_datetime="2026-09-29T09:00:00"
+    (omit relative_amount, relative_unit).
+
+    RELATIVE example: due_type="relative", relative_amount=10,
+    relative_unit="minutes" (omit local_datetime).
 
     Args:
         message: Text to deliver when the reminder fires.
-        local_datetime: Naive local YYYY-MM-DDTHH:MM[:SS].
-        task_id: Optional existing task to link.
+        due_type: Discriminator. Must be "absolute" or "relative".
+        local_datetime: ONLY when due_type="absolute". Naive local ISO.
+            When due_type="relative", OMIT this field entirely.
+        relative_amount: ONLY when due_type="relative". Positive integer.
+            When due_type="absolute", OMIT entirely. Do NOT send 0.
+        relative_unit: ONLY when due_type="relative". When
+            due_type="absolute", OMIT entirely. Do NOT send "minutes"
+            as a placeholder.
+        task_id: Optional existing task to link. OMIT if unused.
     """
     if not (message or "").strip():
         return {"ok": False, "error": "message is required"}
     pending, err = _build_pending(
         kind="reminder",
+        due_type=due_type,
         local_datetime=local_datetime,
+        relative_amount=relative_amount,
+        relative_unit=relative_unit,
         title="",
         message=message.strip(),
         task_id=task_id,
@@ -381,16 +470,50 @@ def reminders_propose(
     return _submit_confirmation(kind="reminder", pending=pending)
 
 
+def _due_args_provided(
+    due_type: str | None,
+    local_datetime: str | None,
+    relative_amount: int | None,
+    relative_unit: str | None,
+) -> bool:
+    if due_type is not None and str(due_type).strip():
+        return True
+    if local_datetime is not None and str(local_datetime).strip():
+        return True
+    if relative_amount is not None:
+        return True
+    if relative_unit is not None and str(relative_unit).strip():
+        return True
+    return False
+
+
 def tasks_revise_pending(
     title: str | None = None,
     message: str | None = None,
+    due_type: DueType | None = None,
     local_datetime: str | None = None,
+    relative_amount: int | None = None,
+    relative_unit: RelativeUnit | None = None,
 ) -> dict:
     """
     Update the *active* pending proposal (correction). Still does NOT create.
 
-    Does not touch queued proposals waiting for confirmation. Pass only
-    fields that change.
+    Pass only fields that change. Omit all due_* fields to keep the
+    frozen due. When changing time, pass a full due_type discriminator.
+
+    IMPORTANT: Optional does NOT mean "fill with a default value".
+    Do not send irrelevant optional fields.
+
+    Args:
+        title: New title, or OMIT to keep current.
+        message: New message, or OMIT to keep current.
+        due_type: When changing time: "absolute" or "relative". OMIT to
+            keep the frozen due.
+        local_datetime: ONLY with due_type="absolute". OMIT otherwise.
+        relative_amount: ONLY with due_type="relative". OMIT otherwise.
+            Do NOT send 0 as a placeholder.
+        relative_unit: ONLY with due_type="relative". OMIT otherwise.
+            Do NOT send "minutes" as a placeholder.
     """
     from state.action_coordinator import USER_CONFIRMATION
 
@@ -410,25 +533,70 @@ def tasks_revise_pending(
         if message is not None and str(message).strip()
         else current.get("message") or new_title
     )
-    new_local = (
-        local_datetime.strip()
-        if local_datetime is not None and str(local_datetime).strip()
-        else current.get("local_datetime") or ""
-    )
-    if not new_local:
-        return {"ok": False, "error": "pending has no local_datetime"}
 
-    pending, err = _build_pending(
-        kind=kind,
-        local_datetime=new_local,
-        title=new_title,
-        message=new_message,
-        tags=current.get("tags"),
-        task_id=current.get("task_id"),
-    )
-    if err is not None:
-        return err
-    assert pending is not None
+    if _due_args_provided(
+        due_type, local_datetime, relative_amount, relative_unit
+    ):
+        if not (due_type and str(due_type).strip()):
+            return {
+                "ok": False,
+                "error": (
+                    "Changing due requires due_type "
+                    "('absolute' or 'relative')"
+                ),
+            }
+        pending, err = _build_pending(
+            kind=kind,
+            due_type=str(due_type).strip(),
+            local_datetime=local_datetime,
+            relative_amount=relative_amount,
+            relative_unit=relative_unit,
+            title=new_title,
+            message=new_message,
+            tags=current.get("tags"),
+            task_id=current.get("task_id"),
+        )
+        if err is not None:
+            return err
+        assert pending is not None
+    else:
+        # Keep frozen due from the active pending.
+        pending = {
+            "kind": kind,
+            "title": new_title,
+            "message": new_message,
+            "due": dict(current["due"]) if current.get("due") else None,
+            "timezone": current.get("timezone") or user_timezone(),
+            "due_utc": current.get("due_utc"),
+            "local_label": current.get("local_label"),
+        }
+        if current.get("local_datetime"):
+            pending["local_datetime"] = current["local_datetime"]
+        if current.get("tags") is not None:
+            pending["tags"] = list(current["tags"])
+        if current.get("task_id") is not None:
+            pending["task_id"] = current["task_id"]
+        if not pending.get("due_utc"):
+            return {"ok": False, "error": "pending has no due_utc"}
+        if pending.get("due") is None:
+            # Legacy pending without nested due — rebuild from local_datetime.
+            legacy_local = current.get("local_datetime") or ""
+            if not legacy_local:
+                return {"ok": False, "error": "pending has no due"}
+            rebuilt, err = _build_pending(
+                kind=kind,
+                due_type="absolute",
+                local_datetime=legacy_local,
+                title=new_title,
+                message=new_message,
+                tags=current.get("tags"),
+                task_id=current.get("task_id"),
+            )
+            if err is not None:
+                return err
+            assert rebuilt is not None
+            pending = rebuilt
+
     label_subject = pending["title"] or pending["message"] or "that"
     ask = (
         f'Okay — "{label_subject}" on {pending["local_label"]} '
@@ -444,8 +612,10 @@ def tasks_revise_pending(
 
 def tasks_discard_pending(**_kwargs) -> dict:
     """
-    Discard the active confirmation without creating. Promotes the next
-    queued confirmation (if any).
+    Discard the active confirmation without creating.
+
+    After discard, propose the next remaining item from the original
+    request if any (do not rely on a host queue).
     """
     from state.action_coordinator import USER_CONFIRMATION
 
@@ -455,21 +625,16 @@ def tasks_discard_pending(**_kwargs) -> dict:
             f"{sorted(_kwargs)}"
         )
     session = _session_mem()
-    discarded, nxt, err = session.actions.discard_active(USER_CONFIRMATION)
+    discarded, _nxt, err = session.actions.discard_active(USER_CONFIRMATION)
     if err is not None:
         return err
     assert discarded is not None
-    out: dict = {
+    return {
         "ok": True,
         "discarded": True,
         "action_id": discarded.id,
         "queue_remaining": session.actions.queued_count(),
     }
-    if nxt is not None:
-        out["next_pending"] = dict(nxt.payload)
-        out["next_ask"] = nxt.ask
-        out["ask"] = nxt.ask
-    return out
 
 
 def _create_from_pending(pending: dict[str, Any]) -> dict:
@@ -554,9 +719,8 @@ def tasks_confirm_pending(**_kwargs) -> dict:
     Create the *active* pending task/reminder using its frozen due_utc.
 
     Takes no temporal arguments — any kwargs from the model are ignored.
-    After success, the next queued confirmation (if any) is promoted and
-    returned as next_pending / next_ask — do not skip to it until the
-    user resolves the active one.
+    After success there is no host-queued next item: if the original
+    request had more reminders, propose the next one yourself.
     """
     from state.action_coordinator import USER_CONFIRMATION
 
@@ -577,15 +741,12 @@ def tasks_confirm_pending(**_kwargs) -> dict:
     if created.get("ok") is not True:
         return created
 
-    _resolved, nxt, err = session.actions.resolve_active(USER_CONFIRMATION)
+    _resolved, _nxt, err = session.actions.resolve_active(USER_CONFIRMATION)
     if err is not None:
         # Created in store but coordinator failed — still report create ok.
         print(f"[reminder] confirm coordinator: {err}")
 
     created["queue_remaining"] = session.actions.queued_count()
-    if nxt is not None:
-        created["next_pending"] = dict(nxt.payload)
-        created["next_ask"] = nxt.ask
     return created
 
 
@@ -632,8 +793,9 @@ def tasks_create(
             "ok": False,
             "error": (
                 "Dated tasks require tasks_propose_deadline "
-                "(local_datetime) then tasks_confirm_pending — "
-                "do not pass due args to tasks_create"
+                "(due_type + absolute or relative fields) then "
+                "tasks_confirm_pending — do not pass due args to "
+                "tasks_create"
             ),
         }
 

@@ -1,17 +1,42 @@
 """Deterministic local datetime ↔ UTC helpers.
 
-No natural-language parsing. The LLM supplies a structured naive local
-datetime; this module validates, attaches the configured IANA zone, and
-converts to UTC for persistence.
+No natural-language parsing. The LLM supplies a structured due
+(absolute local datetime XOR relative amount+unit); this module
+validates, attaches the configured IANA zone, and converts to UTC for
+persistence.
 """
 
 from __future__ import annotations
 
+import calendar
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from config import DEFAULT_TIMEZONE
+
+# Re-export for callers that historically imported from this module.
+__all__ = [
+    "DEFAULT_TIMEZONE",
+    "RELATIVE_UNITS",
+    "format_local_label",
+    "format_stored_as_local",
+    "get_current_datetime_payload",
+    "local_clock_hhmm",
+    "local_naive_to_utc_iso",
+    "resolve_due_fields",
+    "resolve_timezone",
+]
+
+RELATIVE_UNITS = frozenset({
+    "seconds",
+    "minutes",
+    "hours",
+    "days",
+    "weeks",
+    "months",
+    "years",
+})
 
 # Naive local: YYYY-MM-DDTHH:MM or YYYY-MM-DDTHH:MM:SS — no Z/offset.
 _NAIVE_LOCAL_RE = re.compile(
@@ -207,3 +232,186 @@ def get_current_datetime_payload(
         "local": local.isoformat(),
         "timezone": canonical,
     }
+
+
+def _blank(value: object | None) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str) and not value.strip():
+        return True
+    return False
+
+
+def _add_calendar_months(local: datetime, months: int) -> datetime:
+    """Add calendar months; clamp day to last valid day of target month."""
+    month_index = local.month - 1 + months
+    year = local.year + month_index // 12
+    month = month_index % 12 + 1
+    last_day = calendar.monthrange(year, month)[1]
+    day = min(local.day, last_day)
+    return local.replace(year=year, month=month, day=day)
+
+
+def relative_offset_to_local(
+    *,
+    amount: int,
+    unit: str,
+    timezone_name: str | None = None,
+    now: datetime | None = None,
+) -> tuple[datetime | None, dict | None]:
+    """Apply a structured relative offset to now in the user timezone."""
+    try:
+        n = int(amount)
+    except (TypeError, ValueError):
+        return None, {
+            "ok": False,
+            "error": "relative_amount must be a positive integer",
+        }
+    if n <= 0:
+        return None, {
+            "ok": False,
+            "error": "relative_amount must be a positive integer",
+        }
+
+    unit_key = (unit or "").strip().lower()
+    if unit_key not in RELATIVE_UNITS:
+        return None, {
+            "ok": False,
+            "error": (
+                f"relative_unit must be one of "
+                f"{sorted(RELATIVE_UNITS)} (got {unit!r})"
+            ),
+        }
+
+    tz = resolve_timezone(timezone_name)
+    if now is None:
+        clock = datetime.now(tz).replace(microsecond=0)
+    elif now.tzinfo is None:
+        clock = now.replace(tzinfo=tz, microsecond=0)
+    else:
+        clock = now.astimezone(tz).replace(microsecond=0)
+
+    if unit_key == "seconds":
+        local = clock + timedelta(seconds=n)
+    elif unit_key == "minutes":
+        local = clock + timedelta(minutes=n)
+    elif unit_key == "hours":
+        local = clock + timedelta(hours=n)
+    elif unit_key == "days":
+        local = clock + timedelta(days=n)
+    elif unit_key == "weeks":
+        local = clock + timedelta(weeks=n)
+    elif unit_key == "months":
+        local = _add_calendar_months(clock, n)
+    else:  # years
+        local = _add_calendar_months(clock, n * 12)
+
+    return local, None
+
+
+def resolve_due_fields(
+    *,
+    due_type: str,
+    local_datetime: str | None = None,
+    relative_amount: int | None = None,
+    relative_unit: str | None = None,
+    timezone_name: str | None = None,
+    now: datetime | None = None,
+) -> tuple[dict | None, str | None, str | None, dict | None]:
+    """Validate a discriminated due and freeze UTC + local label.
+
+    Returns ``(due, due_utc, local_label, error_dict)``.
+    ``due`` is the nested source-of-truth shape:
+    ``{"type": "absolute", "local_datetime": "..."}`` or
+    ``{"type": "relative", "amount": N, "unit": "..."}``.
+    """
+    kind = (due_type or "").strip().lower()
+    has_local = not _blank(local_datetime)
+    has_amount = relative_amount is not None and not (
+        isinstance(relative_amount, str) and not str(relative_amount).strip()
+    )
+    has_unit = not _blank(relative_unit)
+
+    if kind not in {"absolute", "relative"}:
+        return None, None, None, {
+            "ok": False,
+            "error": (
+                "due_type must be 'absolute' or 'relative' "
+                f"(got {due_type!r})"
+            ),
+        }
+
+    if kind == "absolute":
+        if has_amount or has_unit:
+            return None, None, None, {
+                "ok": False,
+                "error": (
+                    "due_type=absolute must not include "
+                    "relative_amount or relative_unit"
+                ),
+            }
+        if not has_local:
+            return None, None, None, {
+                "ok": False,
+                "error": "due_type=absolute requires local_datetime",
+            }
+        raw = str(local_datetime).strip()
+        due_utc, local_label, err = local_naive_to_utc_iso(
+            raw,
+            timezone_name,
+        )
+        if err is not None:
+            return None, None, None, err
+        due = {"type": "absolute", "local_datetime": raw}
+        return due, due_utc, local_label, None
+
+    # relative
+    if has_local:
+        return None, None, None, {
+            "ok": False,
+            "error": (
+                "due_type=relative must not include local_datetime"
+            ),
+        }
+    if not has_amount:
+        return None, None, None, {
+            "ok": False,
+            "error": "due_type=relative requires relative_amount",
+        }
+    if not has_unit:
+        return None, None, None, {
+            "ok": False,
+            "error": "due_type=relative requires relative_unit",
+        }
+
+    try:
+        amount_int = int(relative_amount)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None, None, None, {
+            "ok": False,
+            "error": "relative_amount must be a positive integer",
+        }
+
+    unit_key = str(relative_unit).strip().lower()
+    local, err = relative_offset_to_local(
+        amount=amount_int,
+        unit=unit_key,
+        timezone_name=timezone_name,
+        now=now,
+    )
+    if err is not None:
+        return None, None, None, err
+    assert local is not None
+
+    due_utc = (
+        local.astimezone(timezone.utc)
+        .replace(microsecond=0)
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+    )
+    local_label = format_local_label(local)
+    due = {
+        "type": "relative",
+        "amount": amount_int,
+        "unit": unit_key,
+    }
+    return due, due_utc, local_label, None

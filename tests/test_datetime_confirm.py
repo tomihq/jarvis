@@ -78,6 +78,7 @@ def test_propose_sets_pending_without_creating(tmp_path):
     result = task_tools.tasks_propose_deadline(
         title="Call John",
         message="Time to call John",
+        due_type="absolute",
         local_datetime="2026-09-28T09:00:00",
     )
     assert result["ok"] is True
@@ -98,6 +99,7 @@ def test_confirm_uses_frozen_due_utc(tmp_path):
     task_tools.tasks_propose_deadline(
         title="Call John",
         message="Time to call John",
+        due_type="absolute",
         local_datetime="2026-09-28T09:00:00",
     )
     frozen = state.session.pending_confirmation["due_utc"]
@@ -129,6 +131,7 @@ def test_confirm_ignores_model_kwargs(tmp_path):
     task_tools.tasks_propose_deadline(
         title="Call John",
         message="Time to call John",
+        due_type="absolute",
         local_datetime="2026-09-28T09:00:00",
     )
     frozen = state.session.pending_confirmation["due_utc"]
@@ -148,9 +151,11 @@ def test_revise_pending_replaces_due_utc(tmp_path):
     )
     task_tools.tasks_propose_deadline(
         title="Call John",
+        due_type="absolute",
         local_datetime="2026-09-28T09:00:00",
     )
     revised = task_tools.tasks_revise_pending(
+        due_type="absolute",
         local_datetime="2026-09-28T10:00:00",
     )
     assert revised["ok"] is True
