@@ -242,6 +242,77 @@ def _blank(value: object | None) -> bool:
     return False
 
 
+# Models often fill optional schema arms with junk ("none", 0, lone
+# "minutes") instead of omitting them. Treat those as absent.
+_PLACEHOLDER_TOKENS = frozenset({
+    "",
+    "none",
+    "null",
+    "n/a",
+    "na",
+    "-",
+    "undefined",
+})
+
+
+def _placeholder_relative_amount(value: object | None) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        raw = value.strip().lower()
+        if raw in _PLACEHOLDER_TOKENS or raw == "0":
+            return True
+        try:
+            return int(raw) == 0
+        except ValueError:
+            return False
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, (int, float)):
+        return value == 0
+    return False
+
+
+def _placeholder_relative_unit(value: object | None) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return value.strip().lower() in _PLACEHOLDER_TOKENS
+    return False
+
+
+def _scrub_due_placeholders(
+    *,
+    due_type: str,
+    local_datetime: str | None,
+    relative_amount: int | None,
+    relative_unit: str | None,
+) -> tuple[str | None, int | None, str | None]:
+    """Drop schema-fill noise before XOR validation.
+
+    Live failure: due_type=absolute + local_datetime + relative_amount=0
+    or relative_unit=\"minutes\" → hard error spoken to the user.
+    """
+    kind = (due_type or "").strip().lower()
+    local = None if _blank(local_datetime) else str(local_datetime).strip()
+    if isinstance(local, str) and local.lower() in _PLACEHOLDER_TOKENS:
+        local = None
+
+    amount: int | None = relative_amount
+    unit: str | None = relative_unit
+    if _placeholder_relative_amount(amount):
+        amount = None
+    if _placeholder_relative_unit(unit):
+        unit = None
+
+    # Absolute + clock: a lone relative_unit (no positive amount) is
+    # always schema noise — models send relative_unit="minutes".
+    if kind == "absolute" and local is not None and amount is None:
+        unit = None
+
+    return local, amount, unit
+
+
 def _add_calendar_months(local: datetime, months: int) -> datetime:
     """Add calendar months; clamp day to last valid day of target month."""
     month_index = local.month - 1 + months
@@ -326,6 +397,12 @@ def resolve_due_fields(
     ``{"type": "relative", "amount": N, "unit": "..."}``.
     """
     kind = (due_type or "").strip().lower()
+    local_datetime, relative_amount, relative_unit = _scrub_due_placeholders(
+        due_type=kind,
+        local_datetime=local_datetime,
+        relative_amount=relative_amount,
+        relative_unit=relative_unit,
+    )
     has_local = not _blank(local_datetime)
     has_amount = relative_amount is not None and not (
         isinstance(relative_amount, str) and not str(relative_amount).strip()

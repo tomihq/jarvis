@@ -11,12 +11,18 @@ def test_tools_bound_via_jarvis_state(tmp_path):
         plans_path=tmp_path / "plans.json",
     )
 
-    remembered = memory_tools.memory_remember(
-        "Challenge my tech decisions",
-        kind="preference",
-        always_inject=True,
+    memory_tools.set_turn_user_text(
+        "Remember that I want you to challenge my tech decisions"
     )
-    assert remembered["ok"] is True
+    try:
+        remembered = memory_tools.memory_remember(
+            "Challenge my tech decisions",
+            kind="preference",
+            always_inject=True,
+        )
+        assert remembered["ok"] is True
+    finally:
+        memory_tools.clear_turn_user_text()
 
     listed = memory_tools.memory_list(kind="preference")
     assert listed["count"] == 1

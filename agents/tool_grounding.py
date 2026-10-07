@@ -108,6 +108,7 @@ class ToolGrounding:
         self._allow_continue_after_resolve = False
         self._tasks_proposal_ok = False
         self._memory_ask_required = False
+        self._memory_policy_rejected = False
 
     def set_pending_context(
         self,
@@ -137,9 +138,18 @@ class ToolGrounding:
         ):
             self._resolve_succeeded = True
         if tool_name == "memory_remember" and result.get("ok") is not True:
+            code = str(result.get("code") or "").strip().lower()
             err = str(result.get("error") or "").lower()
-            if "ask the user" in err or "placeholder" in err:
+            # Incomplete / placeholder → force clarify ask.
+            if code == "incomplete" or (
+                not code
+                and ("ask the user" in err or "placeholder" in err)
+            ):
                 self._memory_ask_required = True
+            # Unauthorized / non-durable → do NOT ask; respond/act normally.
+            elif code in ("not_authorized", "not_durable"):
+                self._memory_policy_rejected = True
+                self._confirmations.pop("memory", None)
         for rule in self._rules:
             confirmer = rule.confirmers.get(tool_name)
             if confirmer is None:
@@ -224,6 +234,33 @@ class ToolGrounding:
                 log=(
                     "memory_remember rejected as empty/placeholder — "
                     "asking what to store"
+                ),
+            )
+
+        # Policy rejected write (no persist signal / non-durable content):
+        # never force "what should I remember?" — answer the user request.
+        if (
+            self._memory_policy_rejected
+            and "memory" not in self._confirmations
+            and MEMORY_RULE.claims(answer)
+        ):
+            if "memory_policy" not in self._retried:
+                self._retried.add("memory_policy")
+                return GroundingVerdict(
+                    answer=answer,
+                    retry=True,
+                    nudge=_MEMORY_POLICY_REJECT_NUDGE,
+                    log=(
+                        "memory write rejected by host policy — "
+                        "respond without claiming remember"
+                    ),
+                )
+            # Strip ungrounded remember claim; keep any non-claim answer.
+            return GroundingVerdict(
+                answer=answer if not MEMORY_RULE.claims(answer) else "",
+                log=(
+                    "memory write rejected by host policy after retry — "
+                    "dropping remember claim"
                 ),
             )
 
@@ -1024,6 +1061,13 @@ _MEMORY_VAGUE_NUDGE = (
     "UNKNOWN. Ask one clear question about what to store. Do NOT call "
     "memory_remember yet — an intention to remember is not content. "
     "Do not invent fillers or claim you already saved anything."
+)
+
+_MEMORY_POLICY_REJECT_NUDGE = (
+    "[Jarvis runtime] memory_remember was rejected by the host write "
+    "policy (no persistence authorization, or content is not durable). "
+    "Do NOT claim you remembered anything. Do NOT ask what to store. "
+    "Respond to the user's request normally (greet, answer, act)."
 )
 
 _MEMORY_ASK = re.compile(

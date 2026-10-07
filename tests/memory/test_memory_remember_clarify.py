@@ -58,13 +58,17 @@ def test_memory_remember_rejects_placeholder_content(tmp_path):
 def test_memory_remember_accepts_concrete_content(tmp_path):
     _bind(tmp_path)
 
-    result = memory_tools.memory_remember(
-        "Prefer short answers",
-        kind="preference",
-        scope="user",
-    )
-    assert result["ok"] is True
-    assert result["entry"]["content"] == "Prefer short answers"
+    memory_tools.set_turn_user_text("I prefer short answers")
+    try:
+        result = memory_tools.memory_remember(
+            "Prefer short answers",
+            kind="preference",
+            scope="user",
+        )
+        assert result["ok"] is True
+        assert result["entry"]["content"] == "Prefer short answers"
+    finally:
+        memory_tools.clear_turn_user_text()
 
 
 def test_memory_prompt_requires_ask_when_content_missing():
@@ -77,11 +81,13 @@ def test_memory_prompt_requires_ask_when_content_missing():
         / "memory.md"
     ).read_text(encoding="utf-8")
     lowered = text.lower()
-    assert "memory precondition" in lowered
+    assert "memory write precondition" in lowered
     assert "i need you to remember something" in lowered
     assert "what do you want me to remember" in lowered
     assert "content=unknown" in lowered.replace(" ", "")
     assert "intention to remember is not content" in lowered
+    assert "not_authorized" in lowered
+    assert "host enforces a write policy" in lowered
 
 
 def test_system_prompt_companion_clarify():

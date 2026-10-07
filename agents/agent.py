@@ -838,6 +838,30 @@ class Agent:
             source_user_text=(pending or {}).get("source_user_text") or "",
         )
 
+        # Host provenance for memory write policy (not model-supplied).
+        memory_tools.set_turn_user_text(text)
+        try:
+            return self._ask_loop(
+                turn=turn,
+                text=text,
+                active_tools=active_tools,
+                grounding=grounding,
+                on_delta=on_delta,
+                on_clear_stream=on_clear_stream,
+            )
+        finally:
+            memory_tools.clear_turn_user_text()
+
+    def _ask_loop(
+        self,
+        *,
+        turn: TurnContext,
+        text: str,
+        active_tools: dict,
+        grounding,
+        on_delta: Callable[[str], None] | None,
+        on_clear_stream: Callable[[], None] | None,
+    ) -> str:
         messages = turn.build_messages()
 
         tools_used: set[str] = set()

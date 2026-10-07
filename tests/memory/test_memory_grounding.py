@@ -237,16 +237,21 @@ def test_successful_remember_grounds_and_rewrites(tmp_path):
         plans_path=tmp_path / "plans.json",
     )
     grounding = default_grounding(set(MEMORY_RULE.tools))
-    result = memory_tools.memory_remember(
-        "Prefer short answers",
-        kind="preference",
-    )
-    grounding.observe("memory_remember", result)
+    memory_tools.set_turn_user_text("I prefer short answers")
+    try:
+        result = memory_tools.memory_remember(
+            "Prefer short answers",
+            kind="preference",
+        )
+        assert result["ok"] is True
+        grounding.observe("memory_remember", result)
 
-    verdict = grounding.review(
-        "I've successfully remembered something with a fake id.",
-        tools_used={"memory_remember"},
-    )
-    assert not verdict.retry
-    assert "Prefer short answers" in verdict.answer
-    assert "fake id" not in verdict.answer.lower()
+        verdict = grounding.review(
+            "I've successfully remembered something with a fake id.",
+            tools_used={"memory_remember"},
+        )
+        assert not verdict.retry
+        assert "Prefer short answers" in verdict.answer
+        assert "fake id" not in verdict.answer.lower()
+    finally:
+        memory_tools.clear_turn_user_text()

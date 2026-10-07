@@ -5,10 +5,16 @@ from __future__ import annotations
 import re
 
 from state.long_term_memory import LongTermMemory
+from state.memory_write_policy import (
+    CODE_INCOMPLETE,
+    MemoryWriteCandidate,
+    authorize_memory_write,
+)
 from state.models import MemoryKind, MemoryScope
 
 _ltm: LongTermMemory | None = None
 _default_source: str = "general"
+_turn_user_text: str = ""
 
 _KINDS: tuple[MemoryKind, ...] = (
     "preference",
@@ -122,6 +128,20 @@ def bind(long_term: LongTermMemory, source: str = "general") -> None:
     _default_source = source
 
 
+def set_turn_user_text(text: str | None) -> None:
+    """Host provenance for this agent turn (not model-supplied)."""
+    global _turn_user_text
+    _turn_user_text = (text or "").strip()
+
+
+def clear_turn_user_text() -> None:
+    set_turn_user_text("")
+
+
+def turn_user_text() -> str:
+    return _turn_user_text
+
+
 def _store() -> LongTermMemory:
     if _ltm is None:
         raise RuntimeError("Long-term memory is not bound")
@@ -146,14 +166,6 @@ def _norm_scope(scope: str | None) -> MemoryScope | None | dict:
     return scope_norm  # type: ignore[return-value]
 
 
-def _norm_content(content: str | None) -> str | dict:
-    """Require concrete substance; empty/placeholder/intent-only rejected."""
-    text = (content or "").strip()
-    if memory_content_incomplete(text):
-        return {"ok": False, "error": _ASK_WHAT_ERROR}
-    return text
-
-
 def memory_remember(
     content: str,
     kind: str = "fact",
@@ -168,7 +180,8 @@ def memory_remember(
     fact, decision, or project note). If they only said "remember
     something" without saying WHAT, ask first — never invent fillers
     like "something to remember". Do NOT dump ordinary chat into
-    long-term memory.
+    long-term memory. The host rejects writes without a persistence
+    signal in the user utterance.
 
     Args:
         content: Concrete thing to remember (required; not a placeholder).
@@ -178,19 +191,36 @@ def memory_remember(
         scope: user (about the person / how to behave) or memory (projects,
             facts, decisions). Defaults: preference→user, else→memory.
     """
-    content_res = _norm_content(content)
-    if isinstance(content_res, dict):
-        return content_res
-
     kind_res = _norm_kind(kind)
     if isinstance(kind_res, dict):
         return kind_res
     if kind_res is None:
-        return {"ok": False, "error": f"kind must be one of {_KINDS}"}
+        return {
+            "ok": False,
+            "error": f"kind must be one of {_KINDS}",
+            "code": CODE_INCOMPLETE,
+        }
 
     scope_res = _norm_scope(scope)
     if isinstance(scope_res, dict):
         return scope_res
+
+    content_text = (content or "").strip()
+    decision = authorize_memory_write(
+        MemoryWriteCandidate(
+            content=content_text,
+            kind=kind_res,
+            scope=scope_res,
+            always_inject=bool(always_inject),
+            user_text=_turn_user_text,
+        )
+    )
+    if not decision.ok:
+        return {
+            "ok": False,
+            "error": decision.error or _ASK_WHAT_ERROR,
+            "code": decision.code,
+        }
 
     tag_list = [
         t.strip()
@@ -199,7 +229,7 @@ def memory_remember(
     ]
 
     entry = _store().remember(
-        content_res,
+        content_text,
         kind=kind_res,
         tags=tag_list,
         source=_default_source,

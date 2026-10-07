@@ -34,18 +34,17 @@ file is cleared and Jarvis may speak a one-shot
 A hard kill mid-propose leaves the JSON until the next session attach,
 which discards the orphan file without restoring it as active.
 
-## Long-term memory trusts the model’s tool call
+## Long-term memory write policy (host authorization)
 
 Spoken lines like “I’ll keep that in mind” are not proof of persistence.
 Only a successful `memory_remember` / `memory_replace` updates
-`long_term.json`. Empty/whitespace, known placeholders (“something to
-remember”, “None”, “algo”), and remember-intent utterances used as
-content (“Jarvis, I need you to remember something”) are rejected by
-the host. Vague user asks with no payload force a clarify question;
-grounding ignores memory confirmations on those turns. Ungrounded
-“I remembered…” claims are grounded like Spotify/tasks — but other junk
-(“thanks”, “CTRL+C”) can still be saved if the model calls the tool with
-non-empty filler; there is no full content allowlist.
+`long_term.json`. The host `MemoryWritePolicy` authorizes writes from
+the current user utterance (provenance) plus durable candidate shape:
+empty/placeholders, remember-intent-as-content, utterances with no
+persistence signal (remember/store/prefer/call me/…), and non-durable
+one-shot speech objects are rejected. Vague asks with no payload still
+force a clarify question; `not_authorized` / `not_durable` do not — the
+model must respond/act normally. This is not full NLU; edge cases remain.
 
 ## Partial Whisper is synchronous during the soft silence gap
 

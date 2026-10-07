@@ -85,6 +85,32 @@ def test_invalid_absolute_plus_relative_fields():
     assert "absolute" in err["error"].lower()
 
 
+def test_absolute_scrubs_placeholder_relative_fields():
+    """Live bug: 'at 17pm today' → absolute + relative_amount=0 / unit=minutes."""
+    cases = [
+        {"relative_amount": 0, "relative_unit": "minutes"},
+        {"relative_amount": 0, "relative_unit": None},
+        {"relative_amount": None, "relative_unit": "minutes"},
+        {"relative_amount": "none", "relative_unit": "none"},
+        {"relative_amount": "0", "relative_unit": "null"},
+    ]
+    for extra in cases:
+        due, utc, label, err = resolve_due_fields(
+            due_type="absolute",
+            local_datetime="2026-10-07T17:00:00",
+            timezone_name=DEFAULT_TIMEZONE,
+            now=NOW,
+            **extra,
+        )
+        assert err is None, extra
+        assert due == {
+            "type": "absolute",
+            "local_datetime": "2026-10-07T17:00:00",
+        }
+        assert utc is not None
+        assert "17:00" in (label or "")
+
+
 def test_invalid_relative_missing_unit():
     _due, _utc, _label, err = resolve_due_fields(
         due_type="relative",
@@ -214,3 +240,17 @@ def test_propose_absolute_and_relative_via_tools(tmp_path, monkeypatch):
     )
     assert both["ok"] is False
     assert "absolute" in both["error"].lower()
+
+    # Live bug: model fills optional relative arms with placeholders.
+    scrubbed = task_tools.tasks_propose_deadline(
+        title="Hang out with Sofia",
+        due_type="absolute",
+        local_datetime="2026-10-07T17:00:00",
+        relative_amount=0,
+        relative_unit="minutes",
+    )
+    assert scrubbed["ok"] is True
+    assert scrubbed["pending"]["due"]["type"] == "absolute"
+    assert scrubbed["pending"]["due"]["local_datetime"] == (
+        "2026-10-07T17:00:00"
+    )

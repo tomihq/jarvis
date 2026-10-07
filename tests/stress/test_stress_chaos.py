@@ -93,6 +93,9 @@ def test_stress_parallel_memory_and_session_same_state(state):
 
     def worker(n: int) -> None:
         try:
+            memory_tools.set_turn_user_text(
+                f"I prefer pref-{n}-short-answers"
+            )
             memory_tools.memory_remember(
                 f"pref-{n}-short-answers",
                 kind="preference",
@@ -130,6 +133,9 @@ def test_stress_parallel_profiles_do_not_mix(tmp_path, monkeypatch):
         config.ensure_dirs()
         st = JarvisState.create()
         for i in range(30):
+            memory_tools.set_turn_user_text(
+                f"Remember that {token}-{i}"
+            )
             memory_tools.memory_remember(
                 f"{token}-{i}",
                 kind="fact",
@@ -243,24 +249,35 @@ def test_stress_grounding_battery():
 
 
 def test_stress_interleaved_memory_junk_filter_contract(state):
-    """Host rejects empty remember; non-empty junk still persists.
+    """Host rejects empty + unauthorized junk; authorized prefs persist.
 
-    Documents: empty/whitespace content fails; if the model calls
-    memory_remember on 'thanks', it still persists (no allowlist).
-    Trust = tool log / JSON, not spoken words.
+    Documents: empty fails; 'thanks' without persistence signal is
+    rejected by write policy; authorized preferences still persist.
     """
     empty = memory_tools.memory_remember("", kind="fact", scope="memory")
     assert empty["ok"] is False
-    memory_tools.memory_remember("thanks", kind="fact", scope="memory")
-    memory_tools.memory_remember(
+    assert empty.get("code") == "incomplete"
+
+    memory_tools.set_turn_user_text("thanks")
+    junk = memory_tools.memory_remember(
+        "thanks", kind="fact", scope="memory"
+    )
+    assert junk["ok"] is False
+    assert junk.get("code") == "not_authorized"
+
+    memory_tools.set_turn_user_text("I prefer short answers")
+    ok = memory_tools.memory_remember(
         "I prefer short answers",
         kind="preference",
         scope="user",
         always_inject=True,
     )
+    assert ok["ok"] is True
+    memory_tools.clear_turn_user_text()
+
     entries = memory_tools.memory_list()["entries"]
     contents = {e["content"] for e in entries}
-    assert "thanks" in contents  # host does NOT filter junk — known gap
+    assert "thanks" not in contents
     assert "I prefer short answers" in contents
     ctx = state.long_term.always_inject_context()
     assert "short answers" in ctx

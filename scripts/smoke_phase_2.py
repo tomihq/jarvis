@@ -29,6 +29,7 @@ def main() -> int:
     state = JarvisState.create()
 
     # Dual scope: preference → user
+    memory_tools.set_turn_user_text("I prefer short answers")
     r = memory_tools.memory_remember(
         "I prefer short answers",
         kind="preference",
@@ -39,6 +40,9 @@ def main() -> int:
     assert r["entry"]["scope"] == "user"
     print("USER remember OK")
 
+    memory_tools.set_turn_user_text(
+        "Remember that Project jarvis uses local Ollama"
+    )
     r2 = memory_tools.memory_remember(
         "Project jarvis uses local Ollama",
         kind="project",
@@ -46,6 +50,7 @@ def main() -> int:
     )
     assert r2["ok"] is True
     assert r2["entry"]["scope"] == "memory"
+    memory_tools.clear_turn_user_text()
 
     listed_user = memory_tools.memory_list(scope="user")
     assert listed_user["count"] == 1
