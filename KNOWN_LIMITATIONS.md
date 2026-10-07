@@ -38,10 +38,14 @@ which discards the orphan file without restoring it as active.
 
 Spoken lines like “I’ll keep that in mind” are not proof of persistence.
 Only a successful `memory_remember` / `memory_replace` updates
-`long_term.json`. Empty/whitespace `content` is rejected by the host, and
-ungrounded “I remembered…” claims are grounded like Spotify/tasks — but
-junk (“thanks”, “CTRL+C”) can still be saved if the model calls the tool
-with non-empty filler; there is no content allowlist.
+`long_term.json`. Empty/whitespace, known placeholders (“something to
+remember”, “None”, “algo”), and remember-intent utterances used as
+content (“Jarvis, I need you to remember something”) are rejected by
+the host. Vague user asks with no payload force a clarify question;
+grounding ignores memory confirmations on those turns. Ungrounded
+“I remembered…” claims are grounded like Spotify/tasks — but other junk
+(“thanks”, “CTRL+C”) can still be saved if the model calls the tool with
+non-empty filler; there is no full content allowlist.
 
 ## Partial Whisper is synchronous during the soft silence gap
 

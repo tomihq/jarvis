@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from state.long_term_memory import LongTermMemory
 from state.models import MemoryKind, MemoryScope
 
@@ -15,6 +17,103 @@ _KINDS: tuple[MemoryKind, ...] = (
     "project",
 )
 _SCOPES: tuple[MemoryScope, ...] = ("user", "memory")
+
+# Meta / filler content invented when the user said "remember something"
+# without saying what — never persist these. Includes stringified nulls
+# (live failure: model passed content="None") and the whole vague ask
+# used as content (live: "Jarvis, I need you to remember something").
+_PLACEHOLDER_CONTENT = re.compile(
+    r"""(?ix)^
+    (
+        none|null|undefined|nil|nan|n/?a
+        |
+        this|that|it
+        |
+        something
+        (
+            \s+to\s+remember
+            | \s+for\s+(me|you|later|tomorrow)
+            | \s+important
+        )?
+        |
+        (a|the|some)\s+(thing|note|fact|memory|preference|detail|item)
+        (\s+to\s+remember)?
+        (\s+for\s+(me|you))?
+        |
+        (please\s+)?remember(\s+(this|that|something|it))?
+        |
+        (user|they|he|she)\s+(asked|wants|said|told).{0,80}remember.{0,40}
+        |
+        (algo|una\s+cosa|un\s+dato)
+        (
+            \s+(para|que)\s+recordar
+            | \s+para\s+m[ií]
+            | \s+importante
+        )?
+        |
+        (por\s+favor\s+)?record[aá](\s+(esto|eso|algo))?
+    )
+    \.?$
+    """,
+)
+
+# Whole utterance is remember-intent with no payload ("I need you to
+# remember something"). Same shape as user-side vague detection — if the
+# model tries to store that utterance as content, reject it.
+_VAGUE_REMEMBER_UTTERANCE = re.compile(
+    r"^\s*"
+    r"(?:"
+    # EN
+    r"(?:hey\s+|hi\s+|hello\s+|ok\s+|okay\s+|jarvis[,:]?\s+)*"
+    r"(?:"
+    r"(?:i\s+)?(?:need|want|have)\s+(?:you\s+)?to\s+"
+    r"|(?:can|could|would)\s+you\s+"
+    r"|(?:please\s+)?"
+    r")?"
+    r"(?:remember|store|save|memorize)\s+"
+    r"(?:something|anything|this|that|it|"
+    r"a\s+(?:note|thing|fact|memory))"
+    r"(?:\s+for\s+me)?"
+    r"|"
+    # ES
+    r"(?:che\s+|ey\s+|hola\s+|ok\s+|jarvis[,:]?\s+)*"
+    r"(?:"
+    r"necesito\s+que\s+(?:me\s+)?"
+    r"|quiero\s+que\s+(?:me\s+)?"
+    r"|(?:por\s+favor\s+)?"
+    r")?"
+    r"(?:recuerdes|record[aá]s?|guarda(?:s|r)?|acordate)\s+"
+    r"(?:algo|esto|eso|una\s+cosa)"
+    r"(?:\s+para\s+m[ií])?"
+    r")"
+    r"\s*[.!?]*\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+_ASK_WHAT_ERROR = (
+    "content is missing or is only a placeholder — ask the user "
+    "what to remember before calling memory_remember. Do not invent "
+    "filler like 'something to remember' / 'algo para recordar', and "
+    "do not store the user's remember-intent utterance as content."
+)
+
+
+def is_vague_remember_utterance(text: str | None) -> bool:
+    """True when text is remember-intent with no concrete payload."""
+    value = (text or "").strip()
+    if not value:
+        return False
+    return bool(_VAGUE_REMEMBER_UTTERANCE.search(value))
+
+
+def memory_content_incomplete(content: str | None) -> bool:
+    """True when content is empty, placeholder, or intent-without-payload."""
+    text = (content or "").strip()
+    if not text:
+        return True
+    if _PLACEHOLDER_CONTENT.match(text):
+        return True
+    return is_vague_remember_utterance(text)
 
 
 def bind(long_term: LongTermMemory, source: str = "general") -> None:
@@ -48,16 +147,10 @@ def _norm_scope(scope: str | None) -> MemoryScope | None | dict:
 
 
 def _norm_content(content: str | None) -> str | dict:
-    """Require non-empty user-supplied substance; empty writes are rejected."""
+    """Require concrete substance; empty/placeholder/intent-only rejected."""
     text = (content or "").strip()
-    if not text:
-        return {
-            "ok": False,
-            "error": (
-                "content is required — ask the user what to remember "
-                "before calling memory_remember"
-            ),
-        }
+    if memory_content_incomplete(text):
+        return {"ok": False, "error": _ASK_WHAT_ERROR}
     return text
 
 
@@ -71,13 +164,14 @@ def memory_remember(
     """
     Persist a lasting preference, decision, fact, or project note.
 
-    Use only when the user asks to remember something durable, or clearly
-    states a lasting preference / project decision. If they did not say
-    WHAT to remember, ask first — do not invent content. Do NOT dump
-    ordinary chat into long-term memory.
+    Use only when the user gave concrete content to store (a preference,
+    fact, decision, or project note). If they only said "remember
+    something" without saying WHAT, ask first — never invent fillers
+    like "something to remember". Do NOT dump ordinary chat into
+    long-term memory.
 
     Args:
-        content: Concrete thing to remember (required, non-empty).
+        content: Concrete thing to remember (required; not a placeholder).
         kind: One of preference, decision, fact, project.
         tags: Optional comma-separated tags (e.g. "jarvis,security").
         always_inject: If true, include this in every agent system prompt.

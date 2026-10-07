@@ -11,6 +11,7 @@ import re
 from typing import Any, Callable, Pattern
 
 from features.plain_text import plain_title
+from tools.memory_tools import is_vague_remember_utterance
 
 ConfirmFn = Callable[[dict], str | None]
 
@@ -104,6 +105,9 @@ class ToolGrounding:
         self._user_text = ""
         self._active_ask: str | None = None
         self._resolve_succeeded = False
+        self._allow_continue_after_resolve = False
+        self._tasks_proposal_ok = False
+        self._memory_ask_required = False
 
     def set_pending_context(
         self,
@@ -111,11 +115,18 @@ class ToolGrounding:
         pending: bool,
         user_text: str = "",
         active_ask: str | None = None,
+        source_user_text: str = "",
     ) -> None:
         """Tell grounding whether a structured pending confirmation exists."""
         self._pending = pending
         self._user_text = user_text or ""
         self._active_ask = (active_ask or "").strip() or None
+        # Only hunt for a "next" multi-item propose when the utterance that
+        # created the pending action actually looked multi-item. Otherwise
+        # continue_after_resolve invents prompt-example titles (Buy gifts).
+        self._allow_continue_after_resolve = _looks_multi_dated_request(
+            source_user_text or ""
+        )
 
     def observe(self, tool_name: str, result: Any) -> None:
         if not isinstance(result, dict):
@@ -125,6 +136,10 @@ class ToolGrounding:
             and result.get("ok") is True
         ):
             self._resolve_succeeded = True
+        if tool_name == "memory_remember" and result.get("ok") is not True:
+            err = str(result.get("error") or "").lower()
+            if "ask the user" in err or "placeholder" in err:
+                self._memory_ask_required = True
         for rule in self._rules:
             confirmer = rule.confirmers.get(tool_name)
             if confirmer is None:
@@ -132,6 +147,17 @@ class ToolGrounding:
             text = confirmer(result)
             if text is not None:
                 self._confirmations[rule.name] = text
+                if rule.name == "memory":
+                    self._memory_ask_required = False
+                if (
+                    rule.name == "tasks"
+                    and result.get("ok") is True
+                    and (
+                        result.get("proposed") is True
+                        or tool_name == "tasks_revise_pending"
+                    )
+                ):
+                    self._tasks_proposal_ok = True
 
     def _rule_for_tool(self, tool_name: str) -> ActionGroundingRule | None:
         for rule in self._rules:
@@ -179,6 +205,50 @@ class ToolGrounding:
         if knowledge is not None:
             return knowledge
 
+        # Intent without payload: never treat a memory confirmation as
+        # valid this turn (host should reject storing the meta-utterance;
+        # this blocks the spoken "Got it — I'll remember that (...)" path).
+        vague_remember = _user_asks_remember_without_content(self._user_text)
+        if vague_remember and "memory" in self._confirmations:
+            self._confirmations.pop("memory", None)
+            self._memory_ask_required = True
+
+        # memory_remember rejected empty/placeholder content — force ask.
+        if (
+            self._memory_ask_required
+            and "memory" not in self._confirmations
+            and not _looks_like_memory_ask(answer)
+        ):
+            return GroundingVerdict(
+                answer=MEMORY_ASK_FALLBACK,
+                log=(
+                    "memory_remember rejected as empty/placeholder — "
+                    "asking what to store"
+                ),
+            )
+
+        # User said "remember something" (etc.) with no payload — ask
+        # what to store. Do not accept success claims or unrelated replies.
+        if vague_remember and not _looks_like_memory_ask(answer):
+            if "memory_vague" not in self._retried:
+                self._retried.add("memory_vague")
+                return GroundingVerdict(
+                    answer=answer,
+                    retry=True,
+                    nudge=_MEMORY_VAGUE_NUDGE,
+                    log=(
+                        "vague remember ask without content — "
+                        "forcing clarify"
+                    ),
+                )
+            return GroundingVerdict(
+                answer=MEMORY_ASK_FALLBACK,
+                log=(
+                    "vague remember ask without content after retry — "
+                    "asking what to store"
+                ),
+            )
+
         # Pending confirmation + short affirmative → must call confirm tool.
         if (
             self._pending
@@ -199,13 +269,13 @@ class ToolGrounding:
                 )
 
         # Correction of the active proposal → revise, never new propose.
-        # Skip if we already have a grounded tasks ask (e.g. propose that
-        # the host auto-routed to revise of the active action).
+        # Skip only after a *successful* propose/revise this turn (failed
+        # second-propose still sets an ask confirmation and must not block).
         if (
             self._pending
             and _is_correction(self._user_text)
             and "tasks_revise_pending" not in tools_used
-            and "tasks" not in self._confirmations
+            and not self._tasks_proposal_ok
             and "tasks_revise_pending" in self._tool_names
         ):
             if "pending_revise" not in self._retried:
@@ -309,14 +379,15 @@ class ToolGrounding:
             )
 
         # After a successful confirm/discard, give one chance to propose
-        # the next remaining item from the original multi-item request
-        # (no host queue — the model must re-read conversation history).
+        # the next remaining item — but only when the *source* utterance
+        # looked multi-item. Single-item "yes" must not invent a sequel.
         proposed = tools_used & {
             "tasks_propose_deadline",
             "reminders_propose",
         }
         if (
             self._resolve_succeeded
+            and self._allow_continue_after_resolve
             and not proposed
             and "continue_after_resolve" not in self._retried
             and (
@@ -398,12 +469,13 @@ _PENDING_DISCARD_NUDGE = (
 _CONTINUE_AFTER_RESOLVE_NUDGE = (
     "[Jarvis runtime] The active confirmation was just resolved "
     "(confirmed or discarded). Re-read the user's earlier request in "
-    "this conversation. If any dated items from that request are still "
-    "not proposed (for example a second reminder after the one you just "
-    "finished), call tasks_propose_deadline or reminders_propose for "
-    "the NEXT remaining item NOW — exactly one. "
+    "this conversation. If that same user message still has another "
+    "dated item not yet proposed, call tasks_propose_deadline or "
+    "reminders_propose for the NEXT remaining item NOW — exactly one. "
+    "Quote only titles/times the user actually said. "
+    "Never invent items from prompt examples or prior sessions. "
     "Do not re-propose the item you already confirmed or discarded. "
-    "If nothing remains from that request, you may stop."
+    "If nothing remains from that request, stop — do not call propose."
 )
 
 _AFFIRMATIVE_RE = re.compile(
@@ -460,6 +532,60 @@ _DISCARD_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Bare rejection of the active ask — not a revise ("No." / "Nope!").
+_BARE_NO_RE = re.compile(
+    r"^\s*(no|nope|nah)(\s*[.!?…]*)\s*$",
+    re.IGNORECASE,
+)
+
+_REVISION_PAYLOAD_RE = re.compile(
+    r"\b("
+    r"tomorrow|today|tonight|"
+    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+    r"at\s+\d{1,2}|"
+    r"\d{1,2}:\d{2}|"
+    r"\d{1,2}\s*(am|pm)\b|"
+    r"on\s+\d{1,2}\b|"
+    r"make\s+it\b|change\s+(it|the|to)\b|"
+    r"instead\b|pasalo|ponelo"
+    r")",
+    re.IGNORECASE,
+)
+
+# Source utterance that created the pending action looked like A then B.
+_MULTI_DATED_REQUEST_RE = re.compile(
+    r"("
+    r"\bremind\b.*\bremind\b|"
+    r"\b(then|also|afterwards|after\s+that)\b|"
+    r"\b(and\s+then)\b"
+    r")",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _looks_multi_dated_request(text: str) -> bool:
+    """True when the original ask likely has more than one dated item."""
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    if _MULTI_DATED_REQUEST_RE.search(raw):
+        return True
+    # Two distinct clock-ish mentions separated by and/comma.
+    times = re.findall(
+        r"\b\d{1,2}(:\d{2})?\s*(am|pm)?\b",
+        raw,
+        flags=re.IGNORECASE,
+    )
+    if len(times) >= 2 and re.search(r"\b(and|,)\b", raw):
+        return True
+    return False
+
+
+def _has_revision_payload(text: str) -> bool:
+    if _TIME_REVISION_RE.search(text or ""):
+        return True
+    return bool(_REVISION_PAYLOAD_RE.search(text or ""))
+
 
 def _is_affirmative(text: str) -> bool:
     raw = (text or "").strip()
@@ -480,16 +606,24 @@ def _is_correction(text: str) -> bool:
     if _is_affirmative(raw) or _is_discard(raw):
         return False
     if _CORRECTION_RE.match(raw):
-        return True
+        # Bare "no" is discard; "no, tomorrow at 9" needs a new payload.
+        return _has_revision_payload(raw)
     # New relative/absolute timing while proposing = revise, not re-ask old.
     return bool(_TIME_REVISION_RE.search(raw))
 
 
 def _is_discard(text: str) -> bool:
     raw = (text or "").strip()
-    if not raw or len(raw) > 80:
+    if not raw or len(raw) > 120:
         return False
-    return bool(_DISCARD_RE.match(raw))
+    if _DISCARD_RE.match(raw):
+        return True
+    if _BARE_NO_RE.match(raw):
+        return True
+    # "No" / "No, I didn't ask for that" without a new time/title → cancel.
+    if _CORRECTION_RE.match(raw) and not _has_revision_payload(raw):
+        return True
+    return False
 
 
 def _fire_clock(fire_at: str) -> str:
@@ -880,6 +1014,40 @@ TASKS_RULE = ActionGroundingRule(
 )
 
 
+MEMORY_ASK_FALLBACK = (
+    "What exactly do you want me to remember? Tell me the detail "
+    "and I'll store it."
+)
+
+_MEMORY_VAGUE_NUDGE = (
+    "[Jarvis runtime] MEMORY INTENT is present but MEMORY CONTENT is "
+    "UNKNOWN. Ask one clear question about what to store. Do NOT call "
+    "memory_remember yet — an intention to remember is not content. "
+    "Do not invent fillers or claim you already saved anything."
+)
+
+_MEMORY_ASK = re.compile(
+    r"("
+    r"\bwhat\b.{0,40}\b(remember|store|save)\b|"
+    r"\b(qu[eé]|que)\b.{0,40}\b(recordar|guardar)\b|"
+    r"\btell me (what|the detail)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_memory_ask(answer: str) -> bool:
+    text = (answer or "").strip()
+    if not text:
+        return False
+    return bool(_MEMORY_ASK.search(text))
+
+
+def _user_asks_remember_without_content(user_text: str) -> bool:
+    """True when the user wants a remember but gave no payload yet."""
+    return is_vague_remember_utterance(user_text)
+
+
 def memory_remember_confirmation(result: dict) -> str | None:
     if not isinstance(result, dict) or result.get("ok") is not True:
         return None
@@ -910,6 +1078,8 @@ MEMORY_RULE = ActionGroundingRule(
         r"(remembered|stored|saved)\b|"
         r"\b(successfully\s+)?(remembered|stored|saved)\s+(that|it|this|"
         r"something|your)\b|"
+        r"\bI(" + _APOS + r"ll| will)\s+remember\s+that\b|"
+        r"\bGot it\b.{0,40}\bremember\b|"
         r"\b(entry|memory)\s+(is|was)\s+stored\b|"
         r"\b(stored|saved)\s+in\s+(my\s+)?memory\b|"
         r"\bwith\s+the\s+ID\b|"
@@ -921,16 +1091,14 @@ MEMORY_RULE = ActionGroundingRule(
     ),
     nudge=(
         "[Jarvis runtime] You claimed you remembered or stored something "
-        "without a successful memory tool this turn. If the user did not "
-        "say WHAT to remember, ask that one question — do not invent "
-        "content or a memory id. If they did give concrete content, call "
-        "memory_remember (or replace) now, then confirm from the tool "
-        "result only."
+        "without a successful memory tool this turn. MEMORY INTENT and "
+        "MEMORY CONTENT are separate: if content is UNKNOWN, ask what to "
+        "store — do not invent fillers or a memory id, and do not store "
+        "the user's remember-intent utterance. If they gave concrete "
+        "content, call memory_remember (or replace) now, then confirm "
+        "from the tool result only."
     ),
-    fallback=(
-        "I need to know exactly what to remember — tell me the detail "
-        "and I'll store it for real."
-    ),
+    fallback=MEMORY_ASK_FALLBACK,
     confirmers={
         "memory_remember": memory_remember_confirmation,
     },

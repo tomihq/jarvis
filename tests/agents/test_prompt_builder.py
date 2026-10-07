@@ -41,7 +41,7 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
 
     memory = next(p for p in TOOL_PROMPT_PACKS if p.id == "memory")
     assert "memory_remember" in memory.tools
-    assert memory.prompt_file == "tools/memory.txt"
+    assert memory.prompt_file == "tools/memory.md"
 
     specialists = next(p for p in TOOL_PROMPT_PACKS if p.id == "specialists")
     assert "ask_specialist" in specialists.tools

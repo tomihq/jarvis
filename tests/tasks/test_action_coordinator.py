@@ -124,6 +124,14 @@ def test_grounding_keeps_active_ask_when_second_propose_fails():
 def test_grounding_confirm_retries_before_done():
     """After confirm-only, nudge once so multi-item requests can continue."""
     grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=False,
+        user_text="yes",
+        source_user_text=(
+            "Remind me to call Natalia tomorrow at 9, "
+            "then remind me to buy gifts on September 30"
+        ),
+    )
     grounding.observe(
         "tasks_confirm_pending",
         {
@@ -144,6 +152,36 @@ def test_grounding_confirm_retries_before_done():
     assert second.retry is False
     assert "Call Natalia" in second.answer
     assert "Is that correct" not in second.answer
+
+
+def test_grounding_confirm_single_item_does_not_hunt_next():
+    """Live bug: yes on one reminder → host forced invent 'Buy gifts'."""
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=False,
+        user_text="Yes",
+        source_user_text=(
+            "I need you to remind me that I need to go to class "
+            "tomorrow at 17pm"
+        ),
+    )
+    grounding.observe(
+        "tasks_confirm_pending",
+        {
+            "ok": True,
+            "confirmed": True,
+            "local_label": "October 8, 2026 at 17:00",
+            "task": {"title": "Go to class"},
+            "job": {"fire_at": "2026-10-08T20:00:00Z"},
+        },
+    )
+    verdict = grounding.review(
+        "You'll receive a reminder tomorrow at 17:00 to go to class.",
+        tools_used={"tasks_confirm_pending"},
+    )
+    assert verdict.retry is False
+    assert "Go to class" in verdict.answer
+    assert "Buy gifts" not in verdict.answer
 
 
 def test_grounding_confirm_then_propose_speaks_next_ask():
@@ -183,6 +221,14 @@ def test_grounding_confirm_then_propose_speaks_next_ask():
 
 def test_grounding_discard_also_retries_for_next_item():
     grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=False,
+        user_text="no",
+        source_user_text=(
+            "Remind me to call Natalia tomorrow at 9, "
+            "then remind me to buy gifts on September 30"
+        ),
+    )
     grounding.observe(
         "tasks_discard_pending",
         {"ok": True, "discarded": True},

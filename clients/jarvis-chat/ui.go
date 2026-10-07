@@ -92,7 +92,7 @@ func styleTextInput(ti *textinput.Model) {
 	ti.Prompt = styleBrand.Render("▸ ")
 	ti.PromptStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(colCyanBright))
 	ti.TextStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(colInk))
-	ti.Placeholder = "Speak your mind…"
+	ti.Placeholder = "Speak your mind…  (or / for commands)"
 	ti.PlaceholderStyle = lipgloss.NewStyle().
 		Foreground(lipgloss.Color(colMuted)).
 		Italic(true)
@@ -273,7 +273,7 @@ func renderPrompt(width int, inputView string) string {
 }
 
 func renderFooter(width int) string {
-	h := "enter send · /mode voice|text|both · esc quit"
+	h := "enter send · / commands · tab complete · esc quit"
 	return styleHint.Width(width).Align(lipgloss.Center).Render(h)
 }
 

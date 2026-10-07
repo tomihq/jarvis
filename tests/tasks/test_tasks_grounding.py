@@ -127,6 +127,14 @@ def test_propose_confirmation_grounds_proposal_speech():
 
 def test_confirm_pending_grounds_done():
     grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=False,
+        user_text="yes",
+        source_user_text=(
+            "Remind me to call John tomorrow at 9, "
+            "then remind me to call Emilia on September 30"
+        ),
+    )
     grounding.observe(
         "tasks_confirm_pending",
         {
@@ -192,6 +200,47 @@ def test_affirmative_with_pending_forces_confirm():
     first = grounding.review("Ok.", tools_used=set())
     assert first.retry
     assert "tasks_confirm_pending" in (first.nudge or "")
+
+
+def test_bare_no_forces_discard_not_respeaking_ask():
+    """Live bug: 'No.' → model propose-failed → host re-spoke Buy gifts ask."""
+    ask = (
+        'I\'ll create the reminder for "Buy gifts" on '
+        "October 14, 2026 at 03:29 your local time. Is that correct?"
+    )
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=True,
+        user_text="No.",
+        active_ask=ask,
+    )
+    grounding.observe(
+        "reminders_propose",
+        {
+            "ok": False,
+            "error": "Another confirmation is already active.",
+            "active_ask": ask,
+        },
+    )
+    first = grounding.review(
+        "You have an active confirmation…",
+        tools_used={"reminders_propose"},
+    )
+    assert first.retry
+    assert "tasks_discard_pending" in (first.nudge or "")
+    assert ask not in first.answer or first.retry
+
+
+def test_no_i_didnt_ask_forces_discard():
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=True,
+        user_text="No. I didn't ask for that.",
+        active_ask='I\'ll create the reminder for "Buy gifts"…',
+    )
+    first = grounding.review("Sure.", tools_used=set())
+    assert first.retry
+    assert "tasks_discard_pending" in (first.nudge or "")
 
 
 def test_affirmative_yes_jarvis_thats_correct():

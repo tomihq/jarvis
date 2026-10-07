@@ -835,6 +835,7 @@ class Agent:
             pending=bool(pending),
             user_text=text,
             active_ask=(pending or {}).get("ask"),
+            source_user_text=(pending or {}).get("source_user_text") or "",
         )
 
         messages = turn.build_messages()
@@ -963,6 +964,25 @@ class Agent:
                 print(f"[agent:tool-result] {result}")
                 tools_used.add(name)
                 grounding.observe(name, result)
+
+                # Stamp the utterance that opened this propose so confirm
+                # turns know whether continue_after_resolve is allowed.
+                if (
+                    isinstance(result, dict)
+                    and result.get("ok") is True
+                    and result.get("proposed") is True
+                    and name
+                    in ("tasks_propose_deadline", "reminders_propose")
+                ):
+                    active = self.state.session.pending_confirmation
+                    if active and not active.get("source_user_text"):
+                        stamped = {
+                            k: v
+                            for k, v in active.items()
+                            if k != "action_id"
+                        }
+                        stamped["source_user_text"] = text
+                        self.state.session.set_pending_confirmation(stamped)
 
                 detail = None
                 if isinstance(result, dict):

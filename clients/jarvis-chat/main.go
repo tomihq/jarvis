@@ -16,6 +16,8 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/tomihq/jarvis/clients/jarvis-chat/addons"
 )
 
 const defaultWS = "ws://127.0.0.1:8765/ws"
@@ -43,8 +45,10 @@ type model struct {
 	ready         bool
 	err           string
 	sessionOn     bool
-	pulse   int
-	compact bool
+	pulse         int
+	compact       bool
+	addons        *addons.Registry
+	menu          addons.Menu
 }
 
 type wsEventMsg Event
@@ -59,12 +63,13 @@ func initialModel(wsURL string) model {
 	ti.Focus()
 
 	return model{
-		wsURL:   wsURL,
-		input:   ti,
+		wsURL:  wsURL,
+		input:  ti,
 		streams: map[int]int{},
-		mode:    "?",
-		state:   "connecting",
-		status:  "dialing " + wsURL,
+		mode:   "?",
+		state:  "connecting",
+		status: "dialing " + wsURL,
+		addons: addons.Default(),
 	}
 }
 
@@ -106,25 +111,68 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, pulseCmd())
 
 	case tea.KeyMsg:
+		// Slash autocomplete menu — intercept before input/viewport.
+		if m.menu.Visible() {
+			switch msg.Type {
+			case tea.KeyUp:
+				m.menu.Move(-1)
+				return m, nil
+			case tea.KeyDown:
+				m.menu.Move(1)
+				return m, nil
+			case tea.KeyTab:
+				if v := m.menu.CompleteValue(); v != "" {
+					m.input.SetValue(v)
+					m.input.CursorEnd()
+					m.menu.Sync(v, m.addons)
+				}
+				return m, nil
+			case tea.KeyEsc:
+				m.menu.Dismiss(m.input.Value())
+				return m, nil
+			}
+		}
+
 		switch msg.Type {
-		case tea.KeyCtrlC, tea.KeyEsc:
+		case tea.KeyCtrlC:
+			if m.client != nil {
+				m.client.close()
+			}
+			return m, tea.Quit
+		case tea.KeyEsc:
 			if m.client != nil {
 				m.client.close()
 			}
 			return m, tea.Quit
 		case tea.KeyEnter:
 			text := strings.TrimSpace(m.input.Value())
-			if text == "" || m.client == nil {
+			if text == "" {
 				break
 			}
-			if text == "/quit" || text == "/exit" {
-				m.client.close()
-				return m, tea.Quit
+
+			if strings.HasPrefix(text, "/") {
+				run := text
+				if m.menu.Visible() {
+					if sel, ok := m.menu.Selected(); ok {
+						_, args, _ := addons.Parse(text)
+						if sel.NeedsArg && args == "" {
+							m.input.SetValue("/" + sel.Name + " ")
+							m.input.CursorEnd()
+							m.menu.Sync(m.input.Value(), m.addons)
+							break
+						}
+						if args != "" {
+							run = "/" + sel.Name + " " + args
+						} else {
+							run = "/" + sel.Name
+						}
+					}
+				}
+				return m.runSlash(run)
 			}
-			if strings.HasPrefix(text, "/mode ") {
-				mode := strings.TrimSpace(strings.TrimPrefix(text, "/mode "))
-				_ = m.client.setMode(mode)
-				m.input.SetValue("")
+
+			if m.client == nil {
+				m.err = "not connected — run make start"
 				break
 			}
 			if m.hostBusy || m.awaitingReply {
@@ -139,6 +187,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.activity = "Signal sent — standing by…"
 				m.lines = append(m.lines, line{role: "user", text: text})
 				m.input.SetValue("")
+				m.menu.Sync("", m.addons)
+				m.rewriteViewport()
+			}
+		}
+
+	case addons.WeatherMsg:
+		if msg.Err != "" {
+			m.err = msg.Err
+			m.activity = ""
+		} else {
+			m.err = ""
+			m.activity = "Ready for more."
+			if msg.Text != "" {
+				m.lines = append(m.lines, line{role: "system", text: msg.Text})
 				m.rewriteViewport()
 			}
 		}
@@ -180,8 +242,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	cmds = append(cmds, cmd)
-	m.viewport, cmd = m.viewport.Update(msg)
-	cmds = append(cmds, cmd)
+	wasMenu := m.menu.Visible()
+	m.menu.Sync(m.input.Value(), m.addons)
+	if m.ready && wasMenu != m.menu.Visible() {
+		m.layoutViewport()
+		m.rewriteViewport()
+	}
+	// When the slash menu is open, keep ↑↓ for the picker (not the feed).
+	if !m.menu.Visible() {
+		m.viewport, cmd = m.viewport.Update(msg)
+		cmds = append(cmds, cmd)
+	}
 	return m, tea.Batch(cmds...)
 }
 
@@ -189,6 +260,10 @@ func (m *model) layoutViewport() {
 	w := max(20, m.width)
 	h := max(12, m.height)
 	_, feedH := layoutHeights(h, w, m.compact)
+	feedH -= m.menu.HeightEstimate()
+	if feedH < 3 {
+		feedH = 3
+	}
 	// Panel border eats 2 rows; viewport is inner body.
 	innerH := feedH - 2
 	if innerH < 3 {
@@ -230,10 +305,11 @@ func (m *model) applyEvent(ev Event) {
 		m.refreshStatus()
 
 	case "activity":
+		// Status chrome only — do not append into the transcript feed.
+		// (Doing so sat between the optimistic YOU line and the host
+		// transcript echo, which broke consecutive-user dedupe.)
 		if msg := strField(ev, "message"); msg != "" {
 			m.activity = msg
-			m.lines = append(m.lines, line{role: "system", text: "· " + msg})
-			m.rewriteViewport()
 		}
 		m.refreshStatus()
 
@@ -268,11 +344,11 @@ func (m *model) applyEvent(ev Event) {
 		if text == "" {
 			return
 		}
-		if role == "user" && len(m.lines) > 0 {
-			last := m.lines[len(m.lines)-1]
-			if last.role == "user" && last.text == text {
-				return
-			}
+		// Local Enter already painted the YOU line; host echoes it via
+		// transcript. Skip the echo when the latest user line matches
+		// (ignore trailing system rows if any slip in).
+		if role == "user" && recentUserMatches(m.lines, text) {
+			return
 		}
 		m.lines = append(m.lines, line{role: role, text: text})
 		if role == "assistant" {
@@ -388,32 +464,34 @@ func (m model) View() string {
 	feedInner := m.viewport.View()
 	feed := renderFeedPanel(w, feedH, feedInner, len(m.lines) == 0)
 
+	menuView := ""
+	if m.menu.Visible() {
+		menuView = addons.RenderMenu(m.menu, w)
+	}
 	prompt := renderPrompt(w, m.input.View())
 	footer := renderFooter(w)
 
-	chrome := lipgloss.JoinVertical(lipgloss.Left,
-		brand,
-		"",
-		status,
-		rule,
-		activity,
-		"",
-		feed,
-		"",
-		prompt,
-		footer,
-	)
+	parts := []string{brand, "", status, rule, activity, "", feed, ""}
+	if menuView != "" {
+		parts = append(parts, menuView)
+	}
+	parts = append(parts, prompt, footer)
+	chrome := lipgloss.JoinVertical(lipgloss.Left, parts...)
 
 	// If we still overflow (tiny IDE pane), drop gaps / shrink feed feel
 	// by trusting lipgloss — but always keep brand on top.
 	if lipgloss.Height(chrome) > h {
-		chrome = lipgloss.JoinVertical(lipgloss.Left,
+		compactParts := []string{
 			renderBrand(w, true),
 			status,
 			activity,
 			renderFeedPanel(w, max(3, h-8), feedInner, len(m.lines) == 0),
-			prompt,
-		)
+		}
+		if menuView != "" {
+			compactParts = append(compactParts, menuView)
+		}
+		compactParts = append(compactParts, prompt)
+		chrome = lipgloss.JoinVertical(lipgloss.Left, compactParts...)
 	}
 	return chrome
 }
@@ -423,6 +501,22 @@ func max(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// recentUserMatches reports whether the newest non-system transcript
+// line is a user message with the same text (optimistic local send).
+func recentUserMatches(lines []line, text string) bool {
+	for i := len(lines) - 1; i >= 0; i-- {
+		switch lines[i].role {
+		case "system":
+			continue
+		case "user":
+			return lines[i].text == text
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func main() {

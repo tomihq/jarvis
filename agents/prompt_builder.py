@@ -278,7 +278,7 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
             "session_search",
             "session_browse",
         ),
-        prompt_file="tools/memory.txt",
+        prompt_file="tools/memory.md",
         enabled=lambda: True,
     ),
     ToolPromptPack(
