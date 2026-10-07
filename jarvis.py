@@ -278,6 +278,33 @@ def load_wakeword_model():
         raise SystemExit(f"No pude cargar el modelo wake-word Jarvis: {exc}") from exc
 
 
+def wait_for_text_session(
+    *,
+    system_queue=None,
+    pending_reminders=None,
+    on_system_event=None,
+    should_open_session=None,
+):
+    """Idle wait when MODE=TEXT — no mic; open session on HUD type."""
+    print("[wake] TEXT mode — type in the HUD (no wake word). Ctrl+C to exit.")
+    lock_check_frames = 0
+    while True:
+        if should_open_session is not None and should_open_session():
+            return "text", None
+        if on_system_event is not None:
+            has_queued = system_queue is not None and not system_queue.empty()
+            has_pending = bool(pending_reminders)
+            lock_check_frames += 1
+            due_pending_check = has_pending and lock_check_frames >= 10
+            if due_pending_check:
+                lock_check_frames = 0
+            if has_queued or due_pending_check:
+                delivered = on_system_event()
+                if delivered:
+                    return "reminder", None
+        time.sleep(0.1)
+
+
 def wait_for_jarvis(
     wake_model,
     threshold: float,
@@ -285,15 +312,16 @@ def wait_for_jarvis(
     system_queue=None,
     pending_reminders=None,
     on_system_event=None,
+    should_open_session=None,
 ):
-    """Block until wake word, or return after delivering a system reminder.
+    """Block until wake word, HUD text session, or system reminder.
 
-    Returns ("wake", score) or ("reminder", None).
+    Returns ("wake", score), ("text", None), or ("reminder", None).
     """
 
     print(
         "[wake] Esperando "
-        "'Hey Jarvis' / 'Jarvis'... "
+        "'Hey Jarvis' / 'Jarvis' (o texto en el HUD)... "
         "Ctrl+C para salir."
     )
 
@@ -308,6 +336,9 @@ def wait_for_jarvis(
     ) as stream:
 
         while True:
+            if should_open_session is not None and should_open_session():
+                return "text", None
+
             if on_system_event is not None:
                 has_queued = (
                     system_queue is not None
@@ -504,174 +535,55 @@ def process_one_command(
 
         bus.add_transcript("user", text)
 
-        # ─────────────────────────────────────────
-        # Session control
-        # ─────────────────────────────────────────
+        # Exclusive core only while processing — not while mic listened.
+        from features.session.input_channel import channel as input_channel
 
-        if is_goodbye(text):
-            print("[jarvis] Goodbye detected.")
-
-            goodbye = TTS_MESSAGES["goodbye"]
-            bus.add_transcript("assistant", goodbye)
-            speak(
-                goodbye,
-                enabled=tts_enabled(cfg, dry_run),
-            )
-            # reset_session runs in the outer loop; notice spoken there.
-
-            return "goodbye", greeted
-
-        # ─────────────────────────────────────────
-        # Speaker verification (session gate)
-        # ─────────────────────────────────────────
-
-        voice_verified = False
-
-        if not session.is_authenticated():
-            if not verify_current_speaker(
-                cfg,
-                verifier,
-                wav,
-            ):
-                reject_unrecognized_voice(cfg, dry_run)
-                return 3, greeted
-
-            session.refresh()
-            voice_verified = True
-
-        # ─────────────────────────────────────────
-        # Greetings
-        # ─────────────────────────────────────────
-
-        if is_greeting(text):
-            message = (
-                TTS_MESSAGES["follow_up"]
-                if greeted
-                else greeting_message(cfg)
-            )
-
-            bus.add_transcript("assistant", message)
-            speak(
-                message,
-                enabled=tts_enabled(cfg, dry_run),
-            )
-
+        if not input_channel.try_begin_turn("voice"):
+            print("[jarvis] voice utterance dropped — text owns the turn")
             bus.set_state("listening")
-            return 0, True
-
-        # ─────────────────────────────────────────
-        # Semantic command router
-        # FAST PATH
-        # ─────────────────────────────────────────
-
-        action = router.detect(text)
-
-        if action is not None:
-            print(
-                f"[intent] {action} "
-                "(semantic router)"
-            )
-
-            # Always re-check voice for dangerous actions,
-            # even if the session is already open.
-            if action_requires_admin_voice(action) and not voice_verified:
-                print(
-                    f"[speaker] Re-checking voice for "
-                    f"dangerous action '{action}'"
-                )
-                if not verify_current_speaker(
-                    cfg,
-                    verifier,
-                    wav,
-                ):
-                    reject_unrecognized_voice(cfg, dry_run)
-                    return 3, greeted
-
-            result = execute_action(
-                action,
-                dry_run,
-            )
-
-            state.session.remember_action(
-                action=action,
-                success=result == 0,
-            )
-
-            if result == 0:
-                if COMMANDS[action].get("info_only"):
-                    response = capabilities_speech()
-                else:
-                    response = RESPONSES.get(
-                        action,
-                        "Done.",
-                    )
-            else:
-                response = TTS_MESSAGES["action_failed"]
-
-            if not dry_run:
-                bus.add_transcript("assistant", response)
-                speak(
-                    response,
-                    enabled=tts_enabled(cfg, dry_run),
-                )
-
-            bus.set_state("listening")
-            return result, greeted
-
-        # ─────────────────────────────────────────
-        # Conversational Agent
-        # SLOW PATH
-        # ─────────────────────────────────────────
-
-        print(
-            "[agent] No local action detected. "
-            "Sending to conversational agent."
-        )
-
-        if dry_run:
-            print(
-                f"[dry-run] Would send to agent: {text!r}"
-            )
-            bus.set_state("listening")
-            return 0, greeted
+            return "system_event", greeted
+        bus.set_input(input_channel.snapshot())
 
         try:
-            response = agent.ask(text)
+            # Speaker gate before the shared text turn (keyboard skips this).
+            voice_verified = False
+            if not is_goodbye(text) and not session.is_authenticated():
+                if not verify_current_speaker(cfg, verifier, wav):
+                    reject_unrecognized_voice(cfg, dry_run)
+                    return 3, greeted
+                session.refresh()
+                voice_verified = True
 
-        except Exception as exc:
-            print(f"[agent:error] {exc}")
+            from features.session.text_turn import handle_user_text
 
-            fallback = "I couldn't process that request."
-            bus.add_transcript("assistant", fallback)
-            speak(
-                fallback,
-                enabled=tts_enabled(cfg, dry_run),
+            def _allow_dangerous(action: str) -> bool:
+                if voice_verified:
+                    return True
+                print(
+                    f"[speaker] Re-checking voice for dangerous action "
+                    f"'{action}'"
+                )
+                if not verify_current_speaker(cfg, verifier, wav):
+                    reject_unrecognized_voice(cfg, dry_run)
+                    return False
+                return True
+
+            return handle_user_text(
+                text,
+                cfg=cfg,
+                agent=agent,
+                state=state,
+                router=router,
+                dry_run=dry_run,
+                speak_enabled=tts_enabled(cfg, dry_run),
+                stream=True,
+                greeted=greeted,
+                execute_action=execute_action,
+                allow_dangerous=_allow_dangerous,
             )
-
-            bus.set_state("listening")
-            return 2, greeted
-
-        if not response:
-            print("[agent] Empty response.")
-
-            unknown = TTS_MESSAGES["command_unknown"]
-            bus.add_transcript("assistant", unknown)
-            speak(
-                unknown,
-                enabled=tts_enabled(cfg, dry_run),
-            )
-
-            bus.set_state("listening")
-            return 2, greeted
-
-        bus.add_transcript("assistant", response)
-        speak(
-            response,
-            enabled=tts_enabled(cfg, dry_run),
-        )
-
-        bus.set_state("listening")
-        return 0, greeted
+        finally:
+            input_channel.end_turn()
+            bus.set_input(input_channel.snapshot())
 
     finally:
         try:
@@ -739,9 +651,16 @@ def run(args):
     # Se carga UNA sola vez.
     router = IntentRouter()
 
+    from features.session.input_channel import channel
+    from features.session.text_turn import handle_user_text
+
+    def publish_input() -> None:
+        bus.set_input(channel.snapshot())
+
+    publish_input()
     print("[jarvis] Ready.")
-    print("[jarvis] Waiting for wake word...")
-    print(f"[jarvis] UI: {ui.url}  (make ui)")
+    print("[jarvis] Waiting for wake word or HUD text...")
+    print(f"[jarvis] UI: {ui.url}  (make ui) · MODE toggle: VOICE/TEXT/BOTH")
 
     def _store_recovery_brief(line: str) -> None:
         last_recovery_brief.clear()
@@ -789,21 +708,45 @@ def run(args):
         while True:
             bus.set_state("idle")
             bus.set_session(False)
+            publish_input()
 
-            kind, _score = wait_for_jarvis(
-                wake,
-                cfg["wake_threshold"],
-                system_queue=system_queue,
-                pending_reminders=pending_reminders,
-                on_system_event=deliver_out_of_session,
-            )
+            def _should_open_from_text() -> bool:
+                if not channel.allows_text():
+                    return False
+                if channel.consume_session_request():
+                    return True
+                return channel.has_text()
+
+            if channel.allows_voice():
+                kind, _score = wait_for_jarvis(
+                    wake,
+                    cfg["wake_threshold"],
+                    system_queue=system_queue,
+                    pending_reminders=pending_reminders,
+                    on_system_event=deliver_out_of_session,
+                    should_open_session=_should_open_from_text,
+                )
+            else:
+                kind, _score = wait_for_text_session(
+                    system_queue=system_queue,
+                    pending_reminders=pending_reminders,
+                    on_system_event=deliver_out_of_session,
+                    should_open_session=_should_open_from_text,
+                )
             if kind == "reminder":
                 # Delivered outside a voice session; keep waiting.
                 continue
 
-            print("[jarvis] ✓ Session active")
+            opened_by_text = kind == "text"
+            print(
+                "[jarvis] ✓ Session active"
+                + (" (text)" if opened_by_text else "")
+            )
             bus.set_session(True)
             bus.set_state("listening")
+            publish_input()
+            if opened_by_text:
+                bus.activity("Session open — reading your message…")
 
             # ─────────────────────────────────────
             # New session
@@ -823,6 +766,9 @@ def run(args):
                 last_recovery_brief.clear()
             agent = Agent(cfg, state)
             session = AuthSession()
+            # Keyboard / HUD text is trusted on this local machine.
+            if opened_by_text:
+                session.refresh()
             last_activity = time.monotonic()
 
             def deliver_in_session() -> int:
@@ -866,18 +812,23 @@ def run(args):
                 return n
 
             def _should_interrupt() -> bool:
-                # Fresh FIRE events, or deferred deliveries once unlocked.
+                # Fresh FIRE events, deferred deliveries, or HUD text
+                # waiting — never overlap voice capture with a text turn.
                 if not system_queue.empty():
                     return True
                 if pending_reminders and lock_probe.is_unlocked():
                     return True
+                if channel.allows_text() and channel.has_text():
+                    return True
                 return False
 
-            if tts_enabled(cfg, args.dry_run):
+            if opened_by_text:
+                # Silent open — typing is the "a escondidas" channel.
+                greeted = False
+            elif tts_enabled(cfg, args.dry_run):
                 message = greeting_message(cfg)
                 bus.add_transcript("assistant", message)
                 speak(message)
-
                 greeted = True
             else:
                 greeted = False
@@ -885,18 +836,52 @@ def run(args):
             time.sleep(0.15)
 
             # ─────────────────────────────────────
-            # Session loop
+            # Session loop — exclusive turns only
             # ─────────────────────────────────────
 
             while True:
                 deliver_in_session()
+                publish_input()
 
                 remaining = SESSION_TIMEOUT - (
                     time.monotonic() - last_activity
                 )
                 if remaining <= 0:
                     result = "idle_timeout"
-                else:
+                elif channel.allows_text() and channel.has_text():
+                    line = channel.pop_text()
+                    if not line:
+                        continue
+                    if not channel.try_begin_turn("text"):
+                        # Race: voice holds the turn — put back.
+                        channel.submit_text(line)
+                        time.sleep(0.05)
+                        continue
+                    publish_input()
+                    try:
+                        bus.add_transcript("user", line)
+                        print(f"[{user_name(cfg)}] (text) '{line}'")
+                        result, greeted = handle_user_text(
+                            line,
+                            cfg=cfg,
+                            agent=agent,
+                            state=state,
+                            router=router,
+                            dry_run=args.dry_run,
+                            speak_enabled=False,
+                            stream=True,
+                            greeted=greeted,
+                            execute_action=execute_action,
+                            allow_dangerous=None,
+                        )
+                    finally:
+                        channel.end_turn()
+                        publish_input()
+                elif channel.allows_voice():
+                    # Do NOT hold the turn lock while the mic is idle-
+                    # listening — that made every typed reply look "busy".
+                    # Lock is taken inside process_one_command only after
+                    # STT yields an utterance (see try_begin_turn("voice")).
                     result, greeted = process_one_command(
                         cfg,
                         whisper,
@@ -910,9 +895,22 @@ def run(args):
                         idle_timeout_seconds=remaining,
                         should_interrupt=_should_interrupt,
                     )
+                    publish_input()
+                else:
+                    # TEXT-only: wait for the next HUD line (or idle out).
+                    line = channel.pop_text(timeout=min(0.5, max(0.05, remaining)))
+                    if line is None:
+                        if remaining <= 0.5:
+                            result = "idle_timeout"
+                        else:
+                            continue
+                    else:
+                        # Re-queue and let the text branch handle it.
+                        channel.submit_text(line)
+                        continue
 
                 if result == "system_event":
-                    # Reminder arrived while listening — deliver and continue.
+                    # Reminder or pending HUD text — deliver / type next.
                     continue
 
                 if result in ("goodbye", "idle_timeout"):
@@ -943,6 +941,7 @@ def run(args):
                         )
                     session.invalidate()
                     bus.set_session(False)
+                    publish_input()
 
                     time.sleep(1.0)
 
@@ -1040,27 +1039,15 @@ def main():
 
 
 def is_greeting(text: str) -> bool:
-    norm = normalize(text)
-    if not norm:
-        return False
-    return any(phrase in norm for phrase in GREETING_PHRASES)
+    from features.session.text_turn import is_greeting as _is_greeting
+
+    return _is_greeting(text)
 
 
 def is_goodbye(text: str) -> bool:
-    text = text.lower().strip()
+    from features.session.text_turn import is_goodbye as _is_goodbye
 
-    goodbye_phrases = [
-        "bye jarvis",
-        "goodbye jarvis",
-        "bye",
-        "goodbye",
-        "that's all",
-        "stop listening",
-        "go to sleep",
-        "sleep jarvis",
-    ]
-
-    return any(phrase in text for phrase in goodbye_phrases)
+    return _is_goodbye(text)
 
 
 if __name__ == "__main__":

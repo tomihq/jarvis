@@ -1,0 +1,126 @@
+"""Keyboard channel: shared text turn + streaming feed (no TTS)."""
+
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+from agents.agent import Agent
+from agents.intent_router import IntentRouter
+from agents.llm_client import FakeLLMClient
+from features.session.text_turn import handle_user_text, is_goodbye, is_greeting
+from features.ui.events import EventBus
+from state.jarvis_state import JarvisState
+
+
+def _msg(content: str, tool_calls=None):
+    return SimpleNamespace(
+        message=SimpleNamespace(content=content, tool_calls=tool_calls)
+    )
+
+
+def _state(tmp_path):
+    return JarvisState.create(
+        ltm_path=tmp_path / "ltm.json",
+        tasks_path=tmp_path / "tasks.json",
+        plans_path=tmp_path / "plans.json",
+        delayed_jobs_path=tmp_path / "jobs.json",
+        pending_confirm_path=tmp_path / "pending.json",
+        bind_session_history=False,
+    )
+
+
+def test_goodbye_and_greeting_helpers():
+    assert is_goodbye("bye jarvis")
+    assert is_greeting("hey jarvis")
+
+
+def test_bus_transcript_stream_lifecycle():
+    bus = EventBus()
+    events: list[dict] = []
+    bus.subscribe(events.append)
+
+    sid = bus.begin_transcript_stream("assistant")
+    bus.append_transcript_stream(sid, "Hel")
+    bus.append_transcript_stream(sid, "lo")
+    bus.finalize_transcript_stream(sid, "Hello")
+
+    types = [e["type"] for e in events]
+    assert "transcript_start" in types
+    assert "transcript_delta" in types
+    assert "transcript_end" in types
+    history = next(e for e in bus.snapshot() if e["type"] == "history")
+    assert history["messages"][-1]["text"] == "Hello"
+
+
+def test_bus_abandon_stream_removes_draft():
+    bus = EventBus()
+    sid = bus.begin_transcript_stream("assistant")
+    bus.append_transcript_stream(sid, "draft")
+    bus.abandon_transcript_stream(sid)
+    history = next(e for e in bus.snapshot() if e["type"] == "history")
+    assert history["messages"] == []
+
+
+def test_agent_ask_streams_deltas(tmp_path):
+    cfg = {
+        "user_name": "Tom",
+        "calendar_timezone": "America/Argentina/Buenos_Aires",
+        "home_city": "Buenos Aires",
+        "models": {"coordinator": {"provider": "fake", "model": "t"}},
+    }
+    fake = FakeLLMClient(
+        responses=[_msg("Hi there")],
+        stream_pieces=["Hi ", "there"],
+    )
+    agent = Agent(cfg, _state(tmp_path), llm=fake, model="t")
+    deltas: list[str] = []
+    answer = agent.ask("hello", on_delta=deltas.append)
+    assert answer == "Hi there"
+    assert deltas == ["Hi ", "there"]
+    assert fake.calls[-1]["stream"] is True
+
+
+def test_handle_user_text_no_speak_streams_to_bus(tmp_path, monkeypatch):
+    from features.ui import events as events_mod
+
+    test_bus = EventBus()
+    monkeypatch.setattr(events_mod, "bus", test_bus)
+    monkeypatch.setattr("features.session.text_turn.bus", test_bus)
+
+    cfg = {
+        "user_name": "Tom",
+        "calendar_timezone": "America/Argentina/Buenos_Aires",
+        "home_city": "Buenos Aires",
+        "models": {"coordinator": {"provider": "fake", "model": "t"}},
+    }
+    fake = FakeLLMClient(
+        responses=[_msg("Sure thing.")],
+        stream_pieces=["Sure ", "thing."],
+    )
+    agent = Agent(cfg, _state(tmp_path), llm=fake, model="t")
+    router = IntentRouter()
+    monkeypatch.setattr(router, "detect", MagicMock(return_value=None))
+
+    spoken: list[str] = []
+    monkeypatch.setattr(
+        "features.session.text_turn.speak",
+        lambda text, enabled=True: spoken.append(text) or True,
+    )
+
+    test_bus.set_session(True)
+    test_bus.add_transcript("user", "say hi briefly")
+    code, _greeted = handle_user_text(
+        "say hi briefly",
+        cfg=cfg,
+        agent=agent,
+        state=agent.state,
+        router=router,
+        speak_enabled=False,
+        stream=True,
+        greeted=False,
+        execute_action=lambda *_a: 0,
+    )
+    assert code == 0
+    assert spoken == []
+    history = next(e for e in test_bus.snapshot() if e["type"] == "history")
+    texts = [m["text"] for m in history["messages"] if m["role"] == "assistant"]
+    assert texts[-1] == "Sure thing."

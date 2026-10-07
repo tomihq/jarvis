@@ -118,7 +118,7 @@ def cmd_print_config(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="jarvis_cli",
-        description="Jarvis profile / onboard helpers",
+        description="Jarvis profile / onboard helpers (chat TUI is Go: make chat)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

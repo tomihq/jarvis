@@ -289,14 +289,75 @@ class UiServer:
             for event in bus.snapshot():
                 await websocket.send(json.dumps(event))
 
-            async for _ in websocket:
-                # MVP: UI is display-only; ignore inbound messages.
-                pass
+            async for raw in websocket:
+                await self._handle_inbound(websocket, raw)
         except Exception:
             pass
         finally:
             with self._clients_lock:
                 self._clients.discard(websocket)
+
+    async def _handle_inbound(self, websocket, raw) -> None:
+        """HUD → host: set_mode / cycle_mode / user_text."""
+        try:
+            data = json.loads(raw) if isinstance(raw, (str, bytes)) else None
+        except (TypeError, json.JSONDecodeError):
+            return
+        if not isinstance(data, dict):
+            return
+
+        msg_type = str(data.get("type") or "")
+        from features.session.input_channel import channel
+        from features.ui.events import bus
+
+        if msg_type == "cycle_mode":
+            mode = channel.cycle_mode()
+            snap = channel.snapshot()
+            bus.set_input(snap)
+            await websocket.send(
+                json.dumps({"type": "input_ack", "ok": True, **snap})
+            )
+            print(f"[ui] input mode → {mode}")
+            return
+
+        if msg_type == "set_mode":
+            try:
+                mode = channel.set_mode(str(data.get("mode") or ""))
+            except ValueError as exc:
+                await websocket.send(
+                    json.dumps(
+                        {"type": "input_ack", "ok": False, "error": str(exc)}
+                    )
+                )
+                return
+            snap = channel.snapshot()
+            bus.set_input(snap)
+            await websocket.send(
+                json.dumps({"type": "input_ack", "ok": True, **snap})
+            )
+            print(f"[ui] input mode → {mode}")
+            return
+
+        if msg_type == "user_text":
+            result = channel.submit_text(str(data.get("text") or ""))
+            await websocket.send(
+                json.dumps({"type": "user_text_ack", **result})
+            )
+            if result.get("ok"):
+                preview = str(data.get("text") or "")[:48]
+                print(f"[ui] text queued: {preview!r}")
+                if bus.session_active:
+                    bus.activity(
+                        "Got it — working on your message…",
+                        source="text",
+                    )
+                else:
+                    bus.activity(
+                        "Got it — opening session from text "
+                        "(no wake word needed)…",
+                        source="text",
+                    )
+            return
 
     async def _broadcast(self, event: dict) -> None:
         payload = json.dumps(event)

@@ -221,6 +221,33 @@ def test_correction_forces_revise_not_propose():
     assert "propose" in (first.nudge or "").lower()
 
 
+def test_relative_time_soft_correction_forces_revise():
+    """Live failure: pending ask at 02:00, user says 'in 30 minutes'.
+
+    Without soft-correction detection the host re-spoke the stale ask.
+    """
+    stale = (
+        'I\'ll create the reminder for "Change Sound Request domain" '
+        "on October 8, 2026 at 02:00 your local time. Is that correct?"
+    )
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=True,
+        user_text="Now, maybe remind me in 30 minutes from now.",
+        active_ask=stale,
+    )
+    first = grounding.review(stale, tools_used=set())
+    assert first.retry
+    assert "tasks_revise_pending" in (first.nudge or "")
+    assert "relative" in (first.nudge or "").lower()
+
+    # After a forced retry still without revise: do NOT re-speak 02:00.
+    second = grounding.review(stale, tools_used=set())
+    assert not second.retry
+    assert "02:00" not in second.answer
+    assert "couldn't update" in second.answer.lower()
+
+
 def test_unresolved_active_respeaking_ask():
     grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
     grounding.set_pending_context(

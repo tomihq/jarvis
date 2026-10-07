@@ -511,6 +511,84 @@ body {
   text-shadow: 0 0 12px rgba(79, 210, 255, 0.45);
 }
 
+.mode-toggle {
+  appearance: none;
+  background: transparent;
+  border: 1px solid rgba(79, 210, 255, 0.35);
+  border-radius: 2px;
+  padding: 0.1rem 0.4rem;
+  cursor: pointer;
+  color: var(--cyan-bright);
+  text-shadow: 0 0 12px rgba(79, 210, 255, 0.45);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.mode-toggle:hover {
+  border-color: rgba(79, 210, 255, 0.75);
+  background: rgba(79, 210, 255, 0.08);
+}
+
+.mode-toggle:focus-visible {
+  outline: 1px solid var(--cyan-bright);
+  outline-offset: 2px;
+}
+
+.chat-composer {
+  display: flex;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+  align-items: stretch;
+}
+
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(4, 16, 42, 0.65);
+  border: 1px solid rgba(79, 210, 255, 0.28);
+  border-radius: 2px;
+  color: var(--ink);
+  font-family: var(--font-mono, "Share Tech Mono", monospace);
+  font-size: 0.85rem;
+  padding: 0.45rem 0.65rem;
+  letter-spacing: 0.02em;
+}
+
+.chat-input::placeholder {
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 0.72rem;
+}
+
+.chat-input:focus {
+  outline: none;
+  border-color: rgba(79, 210, 255, 0.7);
+  box-shadow: 0 0 12px rgba(79, 210, 255, 0.12);
+}
+
+.chat-input:disabled,
+.chat-send:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chat-send {
+  appearance: none;
+  background: rgba(79, 210, 255, 0.1);
+  border: 1px solid rgba(79, 210, 255, 0.45);
+  border-radius: 2px;
+  color: var(--cyan-bright);
+  font-family: var(--font-ui);
+  font-size: 0.58rem;
+  letter-spacing: 0.16em;
+  padding: 0 0.75rem;
+  cursor: pointer;
+}
+
+.chat-send:hover:not(:disabled) {
+  background: rgba(79, 210, 255, 0.18);
+}
+
 .metric-wave {
   display: flex;
   align-items: flex-end;

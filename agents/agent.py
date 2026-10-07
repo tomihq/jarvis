@@ -1,4 +1,7 @@
 import time
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any
 
 from computer.controller import DesktopController
 from computer.fake_provider import FakeUIProvider
@@ -742,7 +745,60 @@ class Agent:
         self._model = model or ref.model
         self._llm = llm or default_client_for_provider(ref.provider)
 
-    def ask(self, text: str) -> str:
+    def _complete_round(
+        self,
+        messages: list,
+        *,
+        tools_payload: Any,
+        on_delta: Callable[[str], None] | None,
+    ) -> Any:
+        """One model round — stream tokens when a callback is provided."""
+        kwargs = dict(
+            messages=messages,
+            tools=tools_payload,
+            model=self._model,
+            options={"num_ctx": CTX_LENGTH},
+            keep_alive="5m",
+        )
+        if on_delta is None or not hasattr(self._llm, "chat_stream"):
+            return self._llm.chat(**kwargs)
+
+        content_parts: list[str] = []
+        tool_calls = None
+        for chunk in self._llm.chat_stream(**kwargs):
+            message = getattr(chunk, "message", chunk)
+            if message is None:
+                continue
+            piece = getattr(message, "content", None) or ""
+            if piece:
+                content_parts.append(piece)
+                on_delta(piece)
+            calls = getattr(message, "tool_calls", None)
+            if calls:
+                tool_calls = calls
+
+        # Tool round: discard optimistic text so the UI does not flash junk.
+        if tool_calls:
+            return SimpleNamespace(
+                message=SimpleNamespace(
+                    content="".join(content_parts),
+                    tool_calls=tool_calls,
+                )
+            )
+        return SimpleNamespace(
+            message=SimpleNamespace(
+                content="".join(content_parts),
+                tool_calls=None,
+            )
+        )
+
+    def ask(
+        self,
+        text: str,
+        *,
+        on_delta: Callable[[str], None] | None = None,
+        on_clear_stream: Callable[[], None] | None = None,
+    ) -> str:
         turn = TurnContext(
             state=self.state,
             cfg=self.cfg,
@@ -781,12 +837,10 @@ class Agent:
                 if tools_for_model
                 else None
             )
-            response = self._llm.chat(
+            response = self._complete_round(
                 messages,
-                tools=tools_payload,
-                model=self._model,
-                options={"num_ctx": CTX_LENGTH},
-                keep_alive="5m",
+                tools_payload=tools_payload,
+                on_delta=on_delta,
             )
 
             print(
@@ -803,6 +857,8 @@ class Agent:
                 if verdict.log:
                     print(f"[agent] {verdict.log}")
                 if verdict.retry:
+                    if on_clear_stream is not None:
+                        on_clear_stream()
                     messages.append(
                         {
                             "role": "user",
@@ -811,8 +867,22 @@ class Agent:
                     )
                     continue
 
+                # Grounding may replace streamed prose with a host ask.
+                if (
+                    on_delta is not None
+                    and verdict.answer != answer
+                    and on_clear_stream is not None
+                ):
+                    on_clear_stream()
+                    if verdict.answer:
+                        on_delta(verdict.answer)
+
                 turn.remember_assistant(verdict.answer)
                 return verdict.answer
+
+            # Tool calls: wipe any streamed draft before side effects.
+            if on_clear_stream is not None:
+                on_clear_stream()
 
             # Ejecutamos TODAS las tools que pidió esta iteración
             batch_names = {

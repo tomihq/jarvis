@@ -36,7 +36,7 @@ export LD_LIBRARY_PATH := $(NVIDIA_LIBS):$(LD_LIBRARY_PATH)
 
 UI_URL := http://127.0.0.1:8765
 
-.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start stop restart status logs run ui clean test smoke-phase-0 smoke-phase-1 smoke-phase-2 smoke-phase-3 smoke-phase-4
+.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start stop restart status logs run ui chat chat-go chat-go-build clean test smoke-phase-0 smoke-phase-1 smoke-phase-2 smoke-phase-3 smoke-phase-4
 
 
 # ─────────────────────────────────────────────
@@ -224,6 +224,16 @@ ui:
 		exit 1; \
 	fi
 
+
+# Go TUI → same daemon core as voice (Python is brain only; requires make start).
+chat-go-build:
+	@mkdir -p bin
+	cd clients/jarvis-chat && go build -o ../../bin/jarvis-chat .
+
+chat-go chat: chat-go-build
+	@echo "→ bin/jarvis-chat  (daemon must be up: make start)"
+	@echo "  Same Agent/InputChannel as mic. One turn at a time."
+	./bin/jarvis-chat
 
 
 stop: check-setup

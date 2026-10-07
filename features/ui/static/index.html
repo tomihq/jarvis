@@ -244,7 +244,24 @@
           <div class="chat-frame">
             <p class="panel-label">DIALOGUE // FEED</p>
             <div id="messages" class="messages" role="log" aria-live="polite"></div>
-            <p class="chat-hint">VOICE CHANNEL ONLY — SAY “HEY JARVIS”</p>
+            <form id="chat-composer" class="chat-composer" hidden>
+              <input
+                id="chat-input"
+                class="chat-input"
+                type="text"
+                autocomplete="off"
+                spellcheck="true"
+                maxlength="2000"
+                placeholder="Type to Jarvis…"
+                aria-label="Message Jarvis"
+              />
+              <button id="chat-send" class="chat-send" type="submit" title="Send">
+                SEND
+              </button>
+            </form>
+            <p id="chat-hint" class="chat-hint">
+              MODE · BOTH — VOICE OR TYPE (ONE TURN AT A TIME)
+            </p>
           </div>
         </section>
       </main>
@@ -257,7 +274,15 @@
           </div>
           <div class="metric">
             <span class="metric-label">MODE</span>
-            <span class="metric-value">VOICE</span>
+            <button
+              id="mode-toggle"
+              class="metric-value mode-toggle"
+              type="button"
+              title="Cycle VOICE → TEXT → BOTH"
+              aria-label="Cycle input mode"
+            >
+              BOTH
+            </button>
           </div>
           <div class="metric-wave">
             <span></span><span></span><span></span><span></span><span></span>

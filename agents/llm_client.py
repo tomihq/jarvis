@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any, Protocol
 
 
@@ -31,6 +33,37 @@ class LLMClient(Protocol):
         keep_alive: str | None = None,
     ) -> Any: ...
 
+    def chat_stream(
+        self,
+        messages: list[Any],
+        *,
+        tools: Any = None,
+        model: str | None = None,
+        options: dict | None = None,
+        keep_alive: str | None = None,
+    ) -> Iterator[Any]: ...
+
+
+def _chat_kwargs(
+    *,
+    messages: list[Any],
+    tools: Any,
+    model: str | None,
+    options: dict | None,
+    keep_alive: str | None,
+) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+    }
+    if options is not None:
+        kwargs["options"] = options
+    if keep_alive is not None:
+        kwargs["keep_alive"] = keep_alive
+    if tools:
+        kwargs["tools"] = tools
+    return kwargs
+
 
 class OllamaClient:
     """Thin wrapper around ollama.chat (current production path)."""
@@ -46,16 +79,35 @@ class OllamaClient:
     ) -> Any:
         import ollama
 
-        kwargs: dict[str, Any] = {
-            "model": model,
-            "messages": messages,
-        }
-        if options is not None:
-            kwargs["options"] = options
-        if keep_alive is not None:
-            kwargs["keep_alive"] = keep_alive
-        if tools:
-            kwargs["tools"] = tools
+        return ollama.chat(
+            **_chat_kwargs(
+                messages=messages,
+                tools=tools,
+                model=model,
+                options=options,
+                keep_alive=keep_alive,
+            )
+        )
+
+    def chat_stream(
+        self,
+        messages: list[Any],
+        *,
+        tools: Any = None,
+        model: str | None = None,
+        options: dict | None = None,
+        keep_alive: str | None = None,
+    ) -> Iterator[Any]:
+        import ollama
+
+        kwargs = _chat_kwargs(
+            messages=messages,
+            tools=tools,
+            model=model,
+            options=options,
+            keep_alive=keep_alive,
+        )
+        kwargs["stream"] = True
         return ollama.chat(**kwargs)
 
 
@@ -65,6 +117,8 @@ class FakeLLMClient:
 
     responses: list[Any] = field(default_factory=list)
     calls: list[dict[str, Any]] = field(default_factory=list)
+    # When set, chat_stream yields these content pieces then the response head.
+    stream_pieces: list[str] | None = None
 
     def chat(
         self,
@@ -82,11 +136,49 @@ class FakeLLMClient:
                 "model": model,
                 "options": options,
                 "keep_alive": keep_alive,
+                "stream": False,
             }
         )
         if not self.responses:
             raise RuntimeError("FakeLLMClient has no responses left")
         return self.responses.pop(0)
+
+    def chat_stream(
+        self,
+        messages: list[Any],
+        *,
+        tools: Any = None,
+        model: str | None = None,
+        options: dict | None = None,
+        keep_alive: str | None = None,
+    ) -> Iterator[Any]:
+        self.calls.append(
+            {
+                "messages": messages,
+                "tools": tools,
+                "model": model,
+                "options": options,
+                "keep_alive": keep_alive,
+                "stream": True,
+            }
+        )
+        if not self.responses:
+            raise RuntimeError("FakeLLMClient has no responses left")
+        response = self.responses.pop(0)
+        message = getattr(response, "message", response)
+        content = getattr(message, "content", None) or ""
+        tool_calls = getattr(message, "tool_calls", None)
+        pieces = self.stream_pieces
+        if pieces is None:
+            pieces = [content] if content else [""]
+        for piece in pieces:
+            yield SimpleNamespace(
+                message=SimpleNamespace(content=piece, tool_calls=None)
+            )
+        # Final chunk may carry tool_calls (ollama-style).
+        yield SimpleNamespace(
+            message=SimpleNamespace(content="", tool_calls=tool_calls)
+        )
 
 
 def coordinator_model_ref(cfg: dict | None, *, fallback: str) -> ModelRef:

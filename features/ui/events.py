@@ -20,6 +20,13 @@ class EventBus:
         self._session_active = False
         self._messages: list[dict[str, str]] = []
         self._spotify: dict[str, Any] | None = None
+        self._input: dict[str, Any] = {
+            "mode": "both",
+            "busy": False,
+            "turn_source": None,
+            "allows_voice": True,
+            "allows_text": True,
+        }
 
     def subscribe(self, listener: Listener) -> Callable[[], None]:
         with self._lock:
@@ -87,6 +94,56 @@ class EventBus:
                 self._messages = self._messages[-40:]
         self.emit("transcript", role=role, text=text)
 
+    def begin_transcript_stream(self, role: str) -> int:
+        """Open a streaming feed line; returns stream id for deltas."""
+        message = {"role": role, "text": "", "streaming": True}
+        with self._lock:
+            self._messages.append(message)
+            if len(self._messages) > 40:
+                self._messages = self._messages[-40:]
+            stream_id = len(self._messages) - 1
+        self.emit("transcript_start", role=role, id=stream_id)
+        return stream_id
+
+    def append_transcript_stream(self, stream_id: int, delta: str) -> None:
+        if not delta:
+            return
+        with self._lock:
+            if stream_id < 0 or stream_id >= len(self._messages):
+                return
+            msg = self._messages[stream_id]
+            msg["text"] = (msg.get("text") or "") + delta
+        self.emit("transcript_delta", id=stream_id, delta=delta)
+
+    def finalize_transcript_stream(self, stream_id: int, text: str) -> None:
+        with self._lock:
+            if stream_id < 0 or stream_id >= len(self._messages):
+                return
+            msg = self._messages[stream_id]
+            msg["text"] = text or ""
+            msg.pop("streaming", None)
+            final = msg["text"]
+            role = msg.get("role") or "assistant"
+        if not final:
+            with self._lock:
+                if 0 <= stream_id < len(self._messages):
+                    self._messages.pop(stream_id)
+            self.emit("transcript_abandon", id=stream_id)
+            return
+        self.emit(
+            "transcript_end",
+            id=stream_id,
+            role=role,
+            text=final,
+        )
+
+    def abandon_transcript_stream(self, stream_id: int) -> None:
+        with self._lock:
+            if stream_id < 0 or stream_id >= len(self._messages):
+                return
+            self._messages.pop(stream_id)
+        self.emit("transcript_abandon", id=stream_id)
+
     def set_spotify(self, payload: dict[str, Any]) -> None:
         with self._lock:
             self._spotify = dict(payload)
@@ -98,6 +155,19 @@ class EventBus:
         self.emit("scene", **event)
         return {"type": "scene", **event}
 
+    def set_input(self, payload: dict[str, Any]) -> None:
+        """Broadcast input-channel mode / busy (voice | text | both)."""
+        with self._lock:
+            self._input = dict(payload)
+        self.emit("input", **payload)
+
+    def activity(self, message: str, **payload: Any) -> None:
+        """Tell clients what the brain is doing (not silent while working)."""
+        text = (message or "").strip()
+        if not text:
+            return
+        self.emit("activity", message=text, **payload)
+
     def snapshot(self) -> list[dict[str, Any]]:
         with self._lock:
             events: list[dict[str, Any]] = [
@@ -108,6 +178,10 @@ class EventBus:
                 {
                     "type": "state",
                     "state": self._state,
+                },
+                {
+                    "type": "input",
+                    **self._input,
                 },
                 {
                     "type": "history",

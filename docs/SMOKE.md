@@ -5,6 +5,20 @@ Más abajo: checklist humano. Donde hay `make smoke-phase-N`, también hay un ch
 
 ---
 
+## Text channel — Go TUI + HUD
+
+Python = cerebro (daemon). Chat de terminal = Go.
+
+```bash
+make start          # daemon (voz + agent + WS)
+make chat           # o make chat-go — TUI Go → mismo core
+```
+
+En el TUI: Enter envía; streaming en la shell. `/mode both|text|voice`. Esc sale.
+HUD opcional (`make ui`): MODE + composer en el FEED. Un turno a la vez.
+
+---
+
 ## Fase 0 — Portable / perfiles
 
 **Qué probás:** dos dueños no se mezclan.

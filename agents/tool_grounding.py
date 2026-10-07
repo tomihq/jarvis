@@ -219,6 +219,20 @@ class ToolGrounding:
                         "forcing tasks_revise_pending"
                     ),
                 )
+            # Retry already spent and still no revise — never fall through
+            # to re-speaking the stale ask or an ungrounded-tasks nudge
+            # that would leave the old time in the user's ear.
+            return GroundingVerdict(
+                answer=(
+                    "I couldn't update the pending reminder with "
+                    "that change. Say the new time again, or yes "
+                    "to keep the previous proposal."
+                ),
+                log=(
+                    "correction unresolved after revise retry — "
+                    "not re-speaking stale ask"
+                ),
+            )
 
         # Reject / cancel active → discard.
         if (
@@ -356,11 +370,14 @@ _PENDING_CONFIRM_NUDGE = (
 )
 
 _PENDING_REVISE_NUDGE = (
-    "[Jarvis runtime] The user is correcting the *active* pending proposal. "
-    "Call tasks_revise_pending(...) with the corrected fields only "
-    "(due_type + absolute or relative fields when changing time). "
-    "Do NOT call tasks_propose_deadline — that creates a new action. "
-    "Then ask for confirmation again from the revise tool result."
+    "[Jarvis runtime] The user is correcting the *active* pending proposal "
+    "(new time and/or title). Call tasks_revise_pending(...) NOW with the "
+    "corrected fields only. For 'in N minutes/hours', use "
+    'due_type="relative", relative_amount=N, relative_unit="minutes"|"hours" '
+    "(omit local_datetime). For a clock/date, use due_type=\"absolute\" + "
+    "local_datetime. Do NOT call tasks_propose_deadline — that is blocked "
+    "while this proposal is active. Then ask again from the revise tool "
+    "result — do not repeat the old ask."
 )
 
 _PENDING_DISCARD_NUDGE = (
@@ -410,6 +427,22 @@ _CORRECTION_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Soft correction while a propose is open: user gives a new relative/absolute
+# time without saying "no" (e.g. "remind me in 30 minutes from now").
+_TIME_REVISION_RE = re.compile(
+    r"\b("
+    r"in\s+\d+\s*(seconds?|minutes?|mins?|hours?|hrs?|days?)\b|"
+    r"\d+\s*(seconds?|minutes?|mins?|hours?|hrs?)\s+from\s+now\b|"
+    r"remind\s+me\s+in\b|"
+    r"from\s+now\b|"
+    r"in\s+half\s+an?\s+hour\b|"
+    r"en\s+\d+\s*(segundos?|minutos?|mins?|horas?|d[ií]as?)\b|"
+    r"dentro\s+de\s+\d+\b|"
+    r"en\s+media\s+hora\b"
+    r")",
+    re.IGNORECASE,
+)
+
 _DISCARD_RE = re.compile(
     r"^\s*("
     r"forget\s+it|never\s+mind|nevermind|"
@@ -435,11 +468,14 @@ def _is_affirmative(text: str) -> bool:
 
 def _is_correction(text: str) -> bool:
     raw = (text or "").strip()
-    if not raw or len(raw) > 120:
+    if not raw or len(raw) > 160:
         return False
     if _is_affirmative(raw) or _is_discard(raw):
         return False
-    return bool(_CORRECTION_RE.match(raw))
+    if _CORRECTION_RE.match(raw):
+        return True
+    # New relative/absolute timing while proposing = revise, not re-ask old.
+    return bool(_TIME_REVISION_RE.search(raw))
 
 
 def _is_discard(text: str) -> bool:

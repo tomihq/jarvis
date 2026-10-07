@@ -36,8 +36,18 @@
   const mediaPrev = document.getElementById("media-prev");
   const mediaToggle = document.getElementById("media-toggle");
   const mediaNext = document.getElementById("media-next");
+  const modeToggle = document.getElementById("mode-toggle");
+  const chatComposer = document.getElementById("chat-composer");
+  const chatInput = document.getElementById("chat-input");
+  const chatSend = document.getElementById("chat-send");
+  const chatHint = document.getElementById("chat-hint");
 
   const WEATHER_REFRESH_MS = 5 * 60 * 1000;
+  const MODE_HINT = {
+    voice: "MODE · VOICE — SAY “HEY JARVIS”",
+    text: "MODE · TEXT — TYPE BELOW (MIC OFF)",
+    both: "MODE · BOTH — VOICE OR TYPE · ONE TURN AT A TIME",
+  };
 
   let expanded = false;
   let ws = null;
@@ -46,6 +56,8 @@
   let sessionActive = false;
   let logLines = [];
   let wavePhase = 0;
+  let inputMode = "both";
+  let inputBusy = false;
 
   let spotifySnap = null;
   let spotifyReceivedAt = 0;
@@ -65,6 +77,7 @@
     statusLabel.textContent = STATUS[state];
     metricState.textContent = state.toUpperCase();
     pushLog(`STATE → ${state.toUpperCase()}`);
+    syncComposer();
   }
 
   function setExpanded(next) {
@@ -81,13 +94,61 @@
       : "Expand conversation";
     if (expanded) {
       messagesEl.scrollTop = messagesEl.scrollHeight;
+      syncComposer();
+      if (inputMode !== "voice" && chatInput && !chatInput.disabled) {
+        chatInput.focus();
+      }
     }
   }
 
-  function appendMessage(role, text) {
-    if (!text) return;
+  function wsSend(payload) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify(payload));
+    return true;
+  }
+
+  function syncComposer() {
+    const allowsText = inputMode === "text" || inputMode === "both";
+    const blocked =
+      inputBusy ||
+      currentState === "thinking" ||
+      currentState === "speaking";
+    if (chatComposer) {
+      chatComposer.hidden = !allowsText;
+    }
+    if (chatInput) {
+      chatInput.disabled = !allowsText || blocked;
+    }
+    if (chatSend) {
+      chatSend.disabled = !allowsText || blocked;
+    }
+    if (modeToggle) {
+      modeToggle.textContent = String(inputMode || "both").toUpperCase();
+    }
+    if (chatHint) {
+      chatHint.textContent = MODE_HINT[inputMode] || MODE_HINT.both;
+    }
+    app.dataset.inputMode = inputMode;
+  }
+
+  function applyInput(event) {
+    if (event.mode) inputMode = event.mode;
+    if (typeof event.busy === "boolean") inputBusy = event.busy;
+    syncComposer();
+    pushLog(
+      `MODE → ${String(inputMode).toUpperCase()}` +
+        (inputBusy ? " · BUSY" : "")
+    );
+  }
+
+  const streamNodes = new Map();
+
+  function appendMessage(role, text, opts = {}) {
+    if (!text && !opts.streaming) return null;
     const wrap = document.createElement("article");
     wrap.className = `msg msg-${role}`;
+    if (opts.streaming) wrap.classList.add("msg-streaming");
+    if (opts.streamId != null) wrap.dataset.streamId = String(opts.streamId);
 
     const roleEl = document.createElement("p");
     roleEl.className = "msg-role";
@@ -95,11 +156,12 @@
 
     const textEl = document.createElement("p");
     textEl.className = "msg-text";
-    textEl.textContent = text;
+    textEl.textContent = text || "";
 
     wrap.append(roleEl, textEl);
     messagesEl.appendChild(wrap);
     messagesEl.scrollTop = messagesEl.scrollHeight;
+    return { wrap, textEl };
   }
 
   function renderHistory(messages) {
@@ -129,8 +191,55 @@
             : `TX · ${String(event.text).slice(0, 42)}`
         );
         break;
+      case "transcript_start": {
+        const node = appendMessage(event.role, "", {
+          streaming: true,
+          streamId: event.id,
+        });
+        if (node) streamNodes.set(event.id, node);
+        pushLog("TX · STREAM");
+        break;
+      }
+      case "transcript_delta": {
+        const node = streamNodes.get(event.id);
+        if (!node) break;
+        node.textEl.textContent += event.delta || "";
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        break;
+      }
+      case "transcript_end": {
+        const node = streamNodes.get(event.id);
+        if (node) {
+          node.textEl.textContent = event.text || "";
+          node.wrap.classList.remove("msg-streaming");
+          streamNodes.delete(event.id);
+        } else {
+          appendMessage(event.role || "assistant", event.text || "");
+        }
+        pushLog(`TX · ${String(event.text || "").slice(0, 42)}`);
+        break;
+      }
+      case "transcript_abandon": {
+        const node = streamNodes.get(event.id);
+        if (node) {
+          node.wrap.remove();
+          streamNodes.delete(event.id);
+        }
+        break;
+      }
       case "history":
+        streamNodes.clear();
         renderHistory(event.messages);
+        break;
+      case "input":
+      case "input_ack":
+        applyInput(event);
+        break;
+      case "user_text_ack":
+        if (!event.ok) {
+          pushLog(`TX BLOCKED · ${String(event.error || "?").toUpperCase()}`);
+          syncComposer();
+        }
         break;
       case "spotify":
         applySpotifySnapshot(event);
@@ -407,6 +516,32 @@
     setExpanded(!expanded);
   });
 
+  if (modeToggle) {
+    modeToggle.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (!wsSend({ type: "cycle_mode" })) {
+        pushLog("MODE · WS OFFLINE");
+      }
+    });
+  }
+
+  if (chatComposer) {
+    chatComposer.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const text = (chatInput && chatInput.value) || "";
+      if (!text.trim()) return;
+      if (!wsSend({ type: "user_text", text })) {
+        pushLog("TX · WS OFFLINE");
+        return;
+      }
+      chatInput.value = "";
+      if (!expanded) setExpanded(true);
+      // Optimistic busy until host acks / state changes.
+      inputBusy = true;
+      syncComposer();
+    });
+  }
+
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && expanded) {
       setExpanded(false);
@@ -436,6 +571,7 @@
 
   setState("idle");
   setExpanded(false);
+  syncComposer();
   pushLog("HUD ONLINE");
   connect();
   fetchWeather();
