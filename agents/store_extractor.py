@@ -1,0 +1,170 @@
+"""Store-intent extractor: utterance → JSON. No tools, no chat history."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from agents.llm_client import LLMClient, coerce_chat_message
+from agents.prompt_builder import PROMPTS_DIR
+from state.due_utterance_policy import except_keep_from_utterance
+
+EXTRACTOR_TEMPERATURE = 0.0
+EXTRACTOR_CTX = 2048
+
+STORE_INTENTS = frozenset(
+    {
+        "list_reminders",
+        "delete_reminders",
+        "delete_reminders_except",
+        "list_tasks",
+        "list_memory",
+        "recall_memory",
+        "general",
+    }
+)
+
+_INTENT_ALIASES = {
+    "list_reminder": "list_reminders",
+    "show_reminders": "list_reminders",
+    "cancel_reminders": "delete_reminders",
+    "delete_reminder": "delete_reminders",
+    "cancel_all_reminders": "delete_reminders",
+    "delete_except": "delete_reminders_except",
+    "cancel_reminders_except": "delete_reminders_except",
+    "delete_reminder_except": "delete_reminders_except",
+    "list_task": "list_tasks",
+    "show_tasks": "list_tasks",
+    "list_memories": "list_memory",
+    "show_memory": "list_memory",
+    "recall": "recall_memory",
+    "chat": "general",
+    "other": "general",
+}
+
+GENERAL_INTENT = "general"
+
+
+@dataclass(frozen=True)
+class StorePlan:
+    intent: str = GENERAL_INTENT
+    keep_title: str | None = None
+    target_title: str | None = None
+    query: str | None = None
+
+    @property
+    def is_store(self) -> bool:
+        return self.intent in STORE_INTENTS and self.intent != GENERAL_INTENT
+
+
+GENERAL_PLAN = StorePlan()
+
+
+def _extractor_prompt() -> str:
+    return (PROMPTS_DIR / "store_extractor.md").read_text(encoding="utf-8").strip()
+
+
+def _parse_json_object(text: str) -> dict[str, Any] | None:
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    if raw.startswith("```"):
+        raw = re.sub(r"^```(?:json)?\s*", "", raw)
+        raw = re.sub(r"\s*```$", "", raw)
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        start = raw.find("{")
+        end = raw.rfind("}")
+        if start < 0 or end <= start:
+            return None
+        try:
+            data = json.loads(raw[start : end + 1])
+        except json.JSONDecodeError:
+            return None
+    return data if isinstance(data, dict) else None
+
+
+def _clean_str(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip().strip("\"'").strip()
+    if not text or text.lower() in {"null", "none", "n/a"}:
+        return None
+    return text
+
+
+def parse_store_plan(content: str, *, user_text: str = "") -> StorePlan:
+    """Parse extractor JSON. Host overlays except-keep from the utterance."""
+    data = _parse_json_object(content)
+    if data is None:
+        return GENERAL_PLAN
+
+    raw_intent = str(data.get("intent") or GENERAL_INTENT).strip().lower()
+    raw_intent = raw_intent.replace("-", "_").replace(" ", "_")
+    intent = _INTENT_ALIASES.get(raw_intent, raw_intent)
+    if intent not in STORE_INTENTS:
+        intent = GENERAL_INTENT
+
+    keep = _clean_str(data.get("keep_title"))
+    target = _clean_str(data.get("target_title"))
+    query = _clean_str(data.get("query"))
+
+    utterance_keep = except_keep_from_utterance(user_text)
+    if utterance_keep:
+        keep = utterance_keep
+        intent = "delete_reminders_except"
+
+    if intent == "delete_reminders_except" and not keep:
+        return StorePlan(intent=GENERAL_INTENT)
+
+    return StorePlan(
+        intent=intent,
+        keep_title=keep,
+        target_title=target,
+        query=query,
+    )
+
+
+def extract_store_intent(
+    llm: LLMClient,
+    user_text: str,
+    *,
+    model: str | None,
+) -> StorePlan:
+    """Call the extractor LLM. Invalid / failed JSON → general (no mutate)."""
+    messages = [
+        {"role": "system", "content": _extractor_prompt()},
+        {"role": "user", "content": user_text},
+    ]
+    try:
+        response = llm.chat(
+            messages,
+            tools=None,
+            model=model,
+            options={
+                "temperature": EXTRACTOR_TEMPERATURE,
+                "num_ctx": EXTRACTOR_CTX,
+            },
+            keep_alive="5m",
+            format="json",
+        )
+    except Exception as exc:
+        print(f"[store:extractor] failed ({exc}); treating as general")
+        return GENERAL_PLAN
+
+    assistant = coerce_chat_message(
+        getattr(response, "message", response),
+        default_role="assistant",
+    )
+    plan = parse_store_plan(
+        assistant.get("content") or "",
+        user_text=user_text,
+    )
+    print(
+        f"[store:extractor] intent={plan.intent} "
+        f"keep={plan.keep_title!r}"
+    )
+    return plan

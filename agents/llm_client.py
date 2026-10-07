@@ -31,6 +31,7 @@ class LLMClient(Protocol):
         model: str | None = None,
         options: dict | None = None,
         keep_alive: str | None = None,
+        format: Any = None,
     ) -> Any: ...
 
     def chat_stream(
@@ -41,6 +42,7 @@ class LLMClient(Protocol):
         model: str | None = None,
         options: dict | None = None,
         keep_alive: str | None = None,
+        format: Any = None,
     ) -> Iterator[Any]: ...
 
 
@@ -90,6 +92,7 @@ def _chat_kwargs(
     model: str | None,
     options: dict | None,
     keep_alive: str | None,
+    format: Any = None,
 ) -> dict[str, Any]:
     kwargs: dict[str, Any] = {
         "model": model,
@@ -101,6 +104,8 @@ def _chat_kwargs(
         kwargs["keep_alive"] = keep_alive
     if tools:
         kwargs["tools"] = tools
+    if format is not None:
+        kwargs["format"] = format
     return kwargs
 
 
@@ -115,6 +120,7 @@ class OllamaClient:
         model: str | None = None,
         options: dict | None = None,
         keep_alive: str | None = None,
+        format: Any = None,
     ) -> Any:
         import ollama
 
@@ -125,6 +131,7 @@ class OllamaClient:
                 model=model,
                 options=options,
                 keep_alive=keep_alive,
+                format=format,
             )
         )
 
@@ -136,6 +143,7 @@ class OllamaClient:
         model: str | None = None,
         options: dict | None = None,
         keep_alive: str | None = None,
+        format: Any = None,
     ) -> Iterator[Any]:
         import ollama
 
@@ -145,6 +153,7 @@ class OllamaClient:
             model=model,
             options=options,
             keep_alive=keep_alive,
+            format=format,
         )
         kwargs["stream"] = True
         return ollama.chat(**kwargs)
@@ -167,6 +176,7 @@ class FakeLLMClient:
         model: str | None = None,
         options: dict | None = None,
         keep_alive: str | None = None,
+        format: Any = None,
     ) -> Any:
         self.calls.append(
             {
@@ -175,6 +185,7 @@ class FakeLLMClient:
                 "model": model,
                 "options": options,
                 "keep_alive": keep_alive,
+                "format": format,
                 "stream": False,
             }
         )
@@ -190,6 +201,7 @@ class FakeLLMClient:
         model: str | None = None,
         options: dict | None = None,
         keep_alive: str | None = None,
+        format: Any = None,
     ) -> Iterator[Any]:
         self.calls.append(
             {
@@ -198,6 +210,7 @@ class FakeLLMClient:
                 "model": model,
                 "options": options,
                 "keep_alive": keep_alive,
+                "format": format,
                 "stream": True,
             }
         )

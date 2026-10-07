@@ -1,0 +1,166 @@
+"""Conversational narrator: drafts from backend JSON. No write tools."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from typing import Any
+
+from agents.llm_client import LLMClient, coerce_chat_message
+from agents.store_extractor import StorePlan
+from agents.tool_grounding import (
+    reminders_cancel_confirmation,
+    reminders_list_confirmation,
+    tasks_list_confirmation,
+)
+
+NARRATOR_TEMPERATURE = 0.7
+NARRATOR_CTX = 2048
+
+_NARRATOR_SYSTEM = (
+    "You are Jarvis. Draft a short spoken reply for the user. "
+    "You have NO tools. Use ONLY the backend JSON. "
+    "Do not invent reminders, tasks, memories, titles, or dates. "
+    "If a title is not in the JSON, do not mention it. "
+    "Confirm what actually changed and what remains."
+)
+
+_QUOTED = re.compile(r'"([^"]+)"')
+
+
+def host_store_speech(plan: StorePlan, result: dict[str, Any]) -> str:
+    """Deterministic fallback spoken from the store snapshot."""
+    action = str(result.get("action") or plan.intent)
+    if action in {"delete_reminders", "delete_reminders_except"}:
+        spoken = reminders_cancel_confirmation(result)
+        if spoken:
+            return spoken
+    if action == "list_reminders":
+        spoken = reminders_list_confirmation(result)
+        if spoken:
+            return spoken
+    if action == "list_tasks":
+        spoken = tasks_list_confirmation(result)
+        if spoken:
+            return spoken
+    if action in {"list_memory", "recall_memory"}:
+        entries = result.get("entries") or []
+        if result.get("ok") is False:
+            return f"Couldn't look that up: {result.get('error', 'error')}"
+        if not entries:
+            return "I don't have any stored memories matching that."
+        bits: list[str] = []
+        for entry in entries[:5]:
+            content = str(entry.get("content") or "").strip()
+            if content:
+                bits.append(content)
+        if not bits:
+            return "I don't have any stored memories matching that."
+        if len(bits) == 1:
+            return f"I remember: {bits[0]}."
+        body = "; ".join(bits)
+        return f"I remember: {body}."
+    if result.get("ok") is False:
+        return str(result.get("error") or "I couldn't do that.")
+    return "Done."
+
+
+def _allowed_phrases(result: dict[str, Any]) -> set[str]:
+    phrases: set[str] = set()
+    for title in result.get("deleted_titles") or []:
+        text = str(title).strip()
+        if text:
+            phrases.add(text.casefold())
+    for row in result.get("remaining_reminders") or []:
+        text = str(row.get("title") or "").strip()
+        if text:
+            phrases.add(text.casefold())
+    for job in (result.get("cancelled_jobs") or []) + (result.get("jobs") or []):
+        payload = job.get("payload") or {}
+        for key in ("title",):
+            text = str(job.get(key) or "").strip()
+            if text:
+                phrases.add(text.casefold())
+        text = str(payload.get("message") or "").strip()
+        if text:
+            phrases.add(text.casefold())
+    for task in result.get("tasks") or []:
+        text = str(task.get("title") or "").strip()
+        if text:
+            phrases.add(text.casefold())
+    for entry in result.get("entries") or []:
+        text = str(entry.get("content") or "").strip()
+        if text:
+            phrases.add(text.casefold())
+    return phrases
+
+
+def narrator_invented_titles(answer: str, result: dict[str, Any]) -> bool:
+    """True when quoted titles are not in the backend payload."""
+    allowed = _allowed_phrases(result)
+    if not allowed:
+        # Empty store: any quoted leftover name is invented.
+        return bool(_QUOTED.search(answer or ""))
+    for quoted in _QUOTED.findall(answer or ""):
+        needle = quoted.strip().casefold()
+        if not needle:
+            continue
+        if needle in allowed:
+            continue
+        if any(needle in phrase or phrase in needle for phrase in allowed):
+            continue
+        return True
+    return False
+
+
+def narrate_store_result(
+    llm: LLMClient,
+    *,
+    user_text: str,
+    plan: StorePlan,
+    result: dict[str, Any],
+    model: str | None,
+    on_delta: Callable[[str], None] | None = None,
+) -> str:
+    fallback = host_store_speech(plan, result)
+    payload = json.dumps(result, default=str, ensure_ascii=False)
+    messages = [
+        {"role": "system", "content": _NARRATOR_SYSTEM},
+        {
+            "role": "user",
+            "content": (
+                f"The user said: {user_text}\n\n"
+                f"The database already ran. Real result:\n{payload}\n\n"
+                "Confirm to the user what actually happened. "
+                "Do not invent items."
+            ),
+        },
+    ]
+    try:
+        response = llm.chat(
+            messages,
+            tools=None,
+            model=model,
+            options={
+                "temperature": NARRATOR_TEMPERATURE,
+                "num_ctx": NARRATOR_CTX,
+            },
+            keep_alive="5m",
+        )
+    except Exception as exc:
+        print(f"[store:narrator] failed ({exc}); using host speech")
+        answer = fallback
+    else:
+        assistant = coerce_chat_message(
+            getattr(response, "message", response),
+            default_role="assistant",
+        )
+        answer = (assistant.get("content") or "").strip() or fallback
+        if narrator_invented_titles(answer, result):
+            print("[store:narrator] invented titles — replacing with host speech")
+            answer = fallback
+
+    if on_delta is not None and answer:
+        on_delta(answer)
+    return answer

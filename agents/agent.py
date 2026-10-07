@@ -34,8 +34,11 @@ from agents.screen_safety import (
     format_inspect_observation,
     tools_after_inspect,
 )
+from agents.store_extractor import extract_store_intent
+from agents.store_narrator import narrate_store_result
 from agents.tool_grounding import default_grounding
 from agents.tool_schema import tools_for_ollama
+from state.store_ops import execute_store_plan
 from config import DEFAULT_TIMEZONE
 from state.jarvis_state import JarvisState
 
@@ -823,26 +826,65 @@ class Agent:
             actor=self.actor,
         )
         turn.remember_user(text)
-        bundle = turn.select_for_utterance(text)
-        print(
-            f"[agent] packs={sorted(bundle.pack_ids)} "
-            f"tools={len(bundle.tool_names)}"
-        )
-        active_tools = bundle.filter_tools(TOOLS)
-        grounding = default_grounding(set(bundle.tool_names))
         pending = self.state.session.pending_confirmation
-        grounding.set_pending_context(
-            pending=bool(pending),
-            user_text=text,
-            active_ask=(pending or {}).get("ask"),
-            source_user_text=(pending or {}).get("source_user_text") or "",
-        )
 
         # Host provenance for write policies (not model-supplied).
         from tools.turn_context import clear_turn_user_text, set_turn_user_text
 
         set_turn_user_text(text)
         try:
+            if not pending:
+                plan = extract_store_intent(
+                    self._llm,
+                    text,
+                    model=self._model,
+                )
+                if plan.is_store:
+                    result = execute_store_plan(
+                        intent=plan.intent,
+                        keep_title=plan.keep_title,
+                        query=plan.query,
+                        user_text=text,
+                    )
+                    print(
+                        f"[store] action={result.get('action')} "
+                        f"ok={result.get('ok')}"
+                    )
+                    turn.remember_tool(
+                        plan.intent,
+                        detail=str(
+                            result.get("code")
+                            or result.get("error")
+                            or result.get("deleted_count")
+                            or result.get("count")
+                            or ""
+                        )
+                        or None,
+                    )
+                    speech = narrate_store_result(
+                        self._llm,
+                        user_text=text,
+                        plan=plan,
+                        result=result,
+                        model=self._model,
+                        on_delta=on_delta,
+                    )
+                    turn.remember_assistant(speech)
+                    return speech
+
+            bundle = turn.select_for_utterance(text)
+            print(
+                f"[agent] packs={sorted(bundle.pack_ids)} "
+                f"tools={len(bundle.tool_names)}"
+            )
+            active_tools = bundle.filter_tools(TOOLS)
+            grounding = default_grounding(set(bundle.tool_names))
+            grounding.set_pending_context(
+                pending=bool(pending),
+                user_text=text,
+                active_ask=(pending or {}).get("ask"),
+                source_user_text=(pending or {}).get("source_user_text") or "",
+            )
             return self._ask_loop(
                 turn=turn,
                 text=text,

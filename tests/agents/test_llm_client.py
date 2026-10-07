@@ -30,8 +30,15 @@ def test_fake_client_records_calls():
             SimpleNamespace(message=SimpleNamespace(content="ok", tool_calls=None))
         ]
     )
-    fake.chat([{"role": "user", "content": "hi"}], model="m1")
+    fake.chat(
+        [{"role": "user", "content": "hi"}],
+        model="m1",
+        options={"temperature": 0.0},
+        format="json",
+    )
     assert fake.calls[0]["model"] == "m1"
+    assert fake.calls[0]["format"] == "json"
+    assert fake.calls[0]["options"]["temperature"] == 0.0
 
 
 def test_default_client_ollama():

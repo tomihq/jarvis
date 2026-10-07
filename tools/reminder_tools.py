@@ -194,26 +194,32 @@ def reminders_list() -> dict:
 
 def reminders_cancel(
     job_id: str | None = None,
+    job_ids: str | None = None,
     message_contains: str | None = None,
     all_pending: bool = False,
     except_contains: str | None = None,
+    keep_contains: str | None = None,
 ) -> dict:
     """
     Cancel pending reminder(s). Speak only from cancelled_jobs + remaining.
 
-    Prefer job_id from reminders_list. For "cancel all reminders",
+    Prefer job_id / job_ids from reminders_list. For "cancel all reminders",
     pass all_pending=True. For "remove all except X", pass except_contains
-    or rely on the host parsing "except X" from the user utterance.
+    (or keep_contains) or rely on the host parsing "except X" from the
+    user utterance.
 
     Args:
         job_id: Exact delayed-job id when known.
+        job_ids: Comma-separated delayed-job ids for batch cancel.
         message_contains: Substring of title or message to match.
         all_pending: If true, cancel every pending reminder (minus except).
         except_contains: Keep jobs whose title/message contain this text.
+        keep_contains: Alias of except_contains.
     """
     store = _job_store()
-    keep_needle = (except_contains or "").strip() or except_keep_from_utterance(
-        turn_user_text()
+    keep_needle = (
+        (except_contains or keep_contains or "").strip()
+        or except_keep_from_utterance(turn_user_text())
     )
     if keep_needle:
         keep_cf = keep_needle.casefold()
@@ -283,10 +289,42 @@ def reminders_cancel(
             "remaining": remaining,
         }
 
+    ids = [
+        part.strip()
+        for part in str(job_ids or "").split(",")
+        if part.strip()
+    ]
+    if ids:
+        pending = {j.id: j for j in store.list_pending()}
+        targets = []
+        missing = []
+        for item in ids:
+            job = pending.get(item)
+            if job is None:
+                missing.append(item)
+            else:
+                targets.append(job)
+        if missing and not targets:
+            return {
+                "ok": False,
+                "error": f"Unknown job id: {missing[0]}",
+                "remaining": _remaining_jobs(),
+            }
+        cancelled = _cancel_jobs(targets)
+        remaining = _remaining_jobs()
+        return {
+            "ok": True,
+            "count": len(cancelled),
+            "cancelled_jobs": [_job_out(j) for j in cancelled if j is not None],
+            "remaining": remaining,
+        }
+
     if not message_contains or not str(message_contains).strip():
         return {
             "ok": False,
-            "error": "Provide job_id, message_contains, or all_pending=True",
+            "error": (
+                "Provide job_id, job_ids, message_contains, or all_pending=True"
+            ),
             "remaining": _remaining_jobs(),
         }
 

@@ -72,7 +72,10 @@ def test_agent_ask_streams_deltas(tmp_path):
         "models": {"coordinator": {"provider": "fake", "model": "t"}},
     }
     fake = FakeLLMClient(
-        responses=[_msg("Hi there")],
+        responses=[
+            _msg('{"intent": "general"}'),
+            _msg("Hi there"),
+        ],
         stream_pieces=["Hi ", "there"],
     )
     agent = Agent(cfg, _state(tmp_path), llm=fake, model="t")
@@ -105,6 +108,7 @@ def test_stream_survives_tool_round_then_final(tmp_path):
     )
     fake = FakeLLMClient(
         responses=[
+            _msg('{"intent": "general"}'),
             _msg("", tool_calls=[tool_call]),
             _msg("Got it — I'll remember that."),
         ],
@@ -129,8 +133,10 @@ def test_stream_survives_tool_round_then_final(tmp_path):
     )
     assert "remember" in answer.lower() or "Got it" in answer
     assert remembered
-    # Second LLM call must receive plain dicts (not bare SimpleNamespace).
-    second_msgs = fake.calls[1]["messages"]
+    # Post-extractor coordinator round must receive plain dicts.
+    coord_msgs = fake.calls[1]["messages"]
+    assert all(isinstance(m, dict) for m in coord_msgs)
+    second_msgs = fake.calls[2]["messages"]
     assert all(isinstance(m, dict) for m in second_msgs)
     assert any(
         coerce_chat_message(m).get("role") == "assistant" for m in second_msgs
@@ -151,7 +157,10 @@ def test_handle_user_text_no_speak_streams_to_bus(tmp_path, monkeypatch):
         "models": {"coordinator": {"provider": "fake", "model": "t"}},
     }
     fake = FakeLLMClient(
-        responses=[_msg("Sure thing.")],
+        responses=[
+            _msg('{"intent": "general"}'),
+            _msg("Sure thing."),
+        ],
         stream_pieces=["Sure ", "thing."],
     )
     agent = Agent(cfg, _state(tmp_path), llm=fake, model="t")
