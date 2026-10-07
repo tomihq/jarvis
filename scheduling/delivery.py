@@ -13,6 +13,7 @@ from typing import Any, Callable, Sequence
 from scheduling.events import ReminderTriggered
 from scheduling.execution_policy import SessionLockProbe, may_deliver
 from scheduling.system_queue import SystemEventQueue
+from state.delivery_ledger import DeliveryLedger
 from state.task_reminder_use_cases import (
     OverdueIntention,
     format_overdue_recovery_speech,
@@ -26,17 +27,17 @@ def _short(job_id: str) -> str:
 def reminder_speech(
     event: ReminderTriggered,
     *,
-    user_name: str = "Tom",
+    user_name: str = "friend",
 ) -> str:
     """Build the spoken line from the payload — no LLM."""
     message = str(event.payload.get("message") or "").strip()
     if not message:
         message = "you have a reminder."
-    # Avoid "Hey Tom, Hey Tom, …" if the payload already greets.
+    # Avoid "Hey <name>, Hey <name>, …" if the payload already greets.
     lower = message.casefold()
     if lower.startswith("hey ") or lower.startswith("hi "):
         return message
-    name = (user_name or "Tom").strip() or "Tom"
+    name = (user_name or "friend").strip() or "friend"
     return f"Hey {name}, {message}"
 
 
@@ -67,7 +68,7 @@ def deferred_as_intentions(
 def recovery_brief_speech(
     items: Sequence[OverdueIntention],
     *,
-    user_name: str = "Tom",
+    user_name: str = "friend",
 ) -> str:
     """Concrete recovery TTS from overdue / deferred items."""
     return format_overdue_recovery_speech(items, user_name=user_name)
@@ -78,7 +79,7 @@ def recovery_offer_speech(
     *,
     deferred_count: int = 0,
     overdue: Sequence[OverdueIntention] | None = None,
-    user_name: str = "Tom",
+    user_name: str = "friend",
 ) -> str:
     """Deprecated name — prefer recovery_brief_speech.
 
@@ -107,15 +108,24 @@ def try_deliver_reminder(
     add_transcript: Callable[[str, str], Any] | None = None,
     probe: SessionLockProbe | None = None,
     pending: list[ReminderTriggered] | None = None,
-    user_name: str = "Tom",
+    user_name: str = "friend",
+    ledger: DeliveryLedger | None = None,
 ) -> bool:
     """Deliver one reminder if policy allows (unlocked at fire time).
 
-    Returns True if delivered.
+    Returns True if delivered (or skipped as already spoken — still counts
+    as handled for the queue).
     Returns False if deferred to pending (e.g. PC locked).
     """
     job = _short(event.job_id)
     msg = str(event.payload.get("message") or "")[:64]
+
+    if ledger is not None and ledger.was_spoken(event.job_id):
+        print(
+            f"[reminder] SKIP_DUP id={job} "
+            f"(already spoken; ledger bound) msg={msg!r}"
+        )
+        return True
 
     if not may_deliver(
         require_unlocked=event.require_unlocked,
@@ -137,6 +147,8 @@ def try_deliver_reminder(
     if add_transcript is not None:
         add_transcript("assistant", line)
     speak(line)
+    if ledger is not None:
+        ledger.mark_spoken(event.job_id)
     print(f"[reminder] DELIVERED id={job}")
     return True
 
@@ -148,7 +160,8 @@ def drain_system_events(
     add_transcript: Callable[[str, str], Any] | None = None,
     probe: SessionLockProbe | None = None,
     pending: list[ReminderTriggered] | None = None,
-    user_name: str = "Tom",
+    user_name: str = "friend",
+    ledger: DeliveryLedger | None = None,
 ) -> int:
     """Deliver unlocked fires; defer locked ones into pending."""
     delivered = 0
@@ -169,6 +182,7 @@ def drain_system_events(
             probe=probe,
             pending=pending,
             user_name=user_name,
+            ledger=ledger,
         ):
             delivered += 1
     return delivered
@@ -180,9 +194,10 @@ def offer_deferred_recovery(
     speak: Callable[[str], Any],
     add_transcript: Callable[[str, str], Any] | None = None,
     probe: SessionLockProbe | None = None,
-    user_name: str = "Tom",
+    user_name: str = "friend",
     overdue: Sequence[OverdueIntention] | None = None,
     on_spoken: Callable[[str], Any] | None = None,
+    ledger: DeliveryLedger | None = None,
 ) -> int:
     """After unlock: speak a concrete overdue brief (not a vague offer).
 
@@ -214,6 +229,23 @@ def offer_deferred_recovery(
     if not items:
         items = deferred_as_intentions(pending)
 
+    # Drop jobs already spoken (bound duplicate-speak on recovery path).
+    if ledger is not None:
+        still: list[ReminderTriggered] = []
+        for event in pending:
+            if ledger.was_spoken(event.job_id):
+                print(
+                    f"[reminder] SKIP_DUP recovery id={_short(event.job_id)}"
+                )
+                continue
+            still.append(event)
+        pending[:] = still
+        if not pending:
+            return 0
+        items = [i for i in items if i.reminder_id not in ledger.spoken_ids()]
+        if not items:
+            items = deferred_as_intentions(pending)
+
     line = recovery_brief_speech(items, user_name=user_name)
     if not line:
         pending.clear()
@@ -226,6 +258,9 @@ def offer_deferred_recovery(
     if add_transcript is not None:
         add_transcript("assistant", line)
     speak(line)
+    if ledger is not None:
+        for event in pending:
+            ledger.mark_spoken(event.job_id)
     pending.clear()
     print(f"[reminder] RECOVERY SPOKEN count={count}")
     return count

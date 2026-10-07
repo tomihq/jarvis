@@ -7,11 +7,9 @@ import json
 import re
 from typing import Any, Callable
 
+import config
 from config import (
-    TV_CERT,
     TV_CLIENT_NAME,
-    TV_CONFIG,
-    TV_KEY,
     ensure_dirs,
 )
 
@@ -61,28 +59,28 @@ def _require_lib():
 
 def is_configured() -> bool:
     return (
-        TV_CONFIG.exists()
-        and TV_CERT.exists()
-        and TV_KEY.exists()
+        config.TV_CONFIG.exists()
+        and config.TV_CERT.exists()
+        and config.TV_KEY.exists()
         and bool(_load_host())
     )
 
 
 def _load_host() -> str:
-    if not TV_CONFIG.exists():
+    if not config.TV_CONFIG.exists():
         return ""
     try:
-        data = json.loads(TV_CONFIG.read_text(encoding="utf-8"))
+        data = json.loads(config.TV_CONFIG.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return ""
     return str(data.get("host", "")).strip()
 
 
 def _load_name() -> str:
-    if not TV_CONFIG.exists():
+    if not config.TV_CONFIG.exists():
         return ""
     try:
-        data = json.loads(TV_CONFIG.read_text(encoding="utf-8"))
+        data = json.loads(config.TV_CONFIG.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return ""
     return str(data.get("name", "")).strip()
@@ -95,7 +93,7 @@ def _save_config(host: str, name: str = "", mac: str = "") -> None:
         payload["name"] = name
     if mac:
         payload["mac"] = mac
-    TV_CONFIG.write_text(
+    config.TV_CONFIG.write_text(
         json.dumps(payload, indent=2) + "\n",
         encoding="utf-8",
     )
@@ -129,8 +127,8 @@ def _make_remote(host: str):
     AndroidTVRemote, *_ = _require_lib()
     return AndroidTVRemote(
         TV_CLIENT_NAME,
-        str(TV_CERT),
-        str(TV_KEY),
+        str(config.TV_CERT),
+        str(config.TV_KEY),
         host,
     )
 
@@ -182,7 +180,7 @@ def pair(host: str | None = None) -> None:
         remote = _make_remote(host)
         created = await remote.async_generate_cert_if_missing()
         if created:
-            print(f"✓ Generated certs at {TV_CERT} / {TV_KEY}")
+            print(f"✓ Generated certs at {config.TV_CERT} / {config.TV_KEY}")
 
         name, mac = "", ""
         try:
@@ -218,7 +216,7 @@ def pair(host: str | None = None) -> None:
         remote.disconnect()
         _save_config(host, name=str(name), mac=str(mac or ""))
         print(f"✓ Paired with {host}" + (f" ({name})" if name else ""))
-        print(f"  Config: {TV_CONFIG}")
+        print(f"  Config: {config.TV_CONFIG}")
 
     _run(_pair())
 
@@ -502,7 +500,7 @@ def print_status() -> None:
     print(f"✓ Google TV configurado ({_load_host()})")
     if _load_name():
         print(f"  name: {_load_name()}")
-    print(f"  config: {TV_CONFIG}")
+    print(f"  config: {config.TV_CONFIG}")
     try:
         snap = status()
         print(f"  is_on: {snap.get('is_on')}")

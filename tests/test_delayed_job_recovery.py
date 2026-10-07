@@ -5,7 +5,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from scheduling.delayed_job_service import DelayedJobService
+from scheduling.delivery import try_deliver_reminder
+from scheduling.events import ReminderTriggered
 from state.delayed_job_store import DelayedJobStore
+from state.delivery_ledger import DeliveryLedger
 from state.task_store import TaskStore
 
 
@@ -41,6 +44,37 @@ def test_restart_fires_missed_pending_once(tmp_path):
     svc.process_missed()
     assert events == []
     svc.stop()
+
+
+def test_delivery_ledger_skips_duplicate_speak(tmp_path):
+    """At-least-once emit is OK; TTS must not repeat after ledger mark."""
+    ledger = DeliveryLedger(tmp_path / "delivery_ledger.json")
+    event = ReminderTriggered(
+        job_id="job-abc",
+        type="reminder",
+        payload={"message": "take water"},
+        require_unlocked=False,
+        require_user_present=False,
+    )
+    spoken: list[str] = []
+    assert try_deliver_reminder(
+        event,
+        speak=spoken.append,
+        ledger=ledger,
+    )
+    assert len(spoken) == 1
+    assert ledger.was_spoken("job-abc")
+
+    # Re-fire after "crash": emit again, speak must skip.
+    spoken.clear()
+    ledger2 = DeliveryLedger(tmp_path / "delivery_ledger.json")
+    assert try_deliver_reminder(
+        event,
+        speak=spoken.append,
+        ledger=ledger2,
+    )
+    assert spoken == []
+
 
 
 def test_restart_drops_job_for_completed_task(tmp_path):

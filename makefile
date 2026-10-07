@@ -6,9 +6,29 @@ LOGFILE := jarvis.log
 
 SETUP_MARKER := .setup-complete
 
-VOICE_DIR := $(HOME)/.local/share/jarvis-assistant/voice
+# Repo root on PYTHONPATH so `python -c "from config import …"` works from make.
+export PYTHONPATH := $(CURDIR)$(if $(PYTHONPATH),:$(PYTHONPATH),)
+
+# JARVIS_PROFILE selects isolated data under
+# ~/.local/share/jarvis-assistant/profiles/<id>/
+# Default profile id: default
+# Example: JARVIS_PROFILE=alice make start
+# Onboard: python -m jarvis_cli onboard --non-interactive --name …
+JARVIS_PROFILE ?= default
+export JARVIS_PROFILE
+
+# Resolve voice paths from the active profile (honors JARVIS_PROFILE /
+# JARVIS_DATA_ROOT). Falls back to the conventional default layout.
+VOICE_DIR := $(shell JARVIS_PROFILE="$(JARVIS_PROFILE)" $(PYTHON) -c "from config import VOICE_DIR; print(VOICE_DIR)" 2>/dev/null || echo "$(HOME)/.local/share/jarvis-assistant/profiles/$(JARVIS_PROFILE)/voice")
 VOICE_PROFILE := $(VOICE_DIR)/profile.json
 VOICE_EMBEDDINGS := $(VOICE_DIR)/embeddings.npy
+
+CALENDAR_CREDENTIALS := $(shell JARVIS_PROFILE="$(JARVIS_PROFILE)" $(PYTHON) -c "from config import GOOGLE_CREDENTIALS; print(GOOGLE_CREDENTIALS)" 2>/dev/null || echo "$(HOME)/.config/jarvis-assistant/profiles/$(JARVIS_PROFILE)/google-credentials.json")
+CALENDAR_TOKEN := $(shell JARVIS_PROFILE="$(JARVIS_PROFILE)" $(PYTHON) -c "from config import GOOGLE_CALENDAR_TOKEN; print(GOOGLE_CALENDAR_TOKEN)" 2>/dev/null || echo "$(HOME)/.config/jarvis-assistant/profiles/$(JARVIS_PROFILE)/google-calendar-token.json")
+SPOTIFY_CREDENTIALS := $(shell JARVIS_PROFILE="$(JARVIS_PROFILE)" $(PYTHON) -c "from config import SPOTIFY_CREDENTIALS; print(SPOTIFY_CREDENTIALS)" 2>/dev/null || echo "$(HOME)/.config/jarvis-assistant/profiles/$(JARVIS_PROFILE)/spotify-credentials.json")
+SPOTIFY_TOKEN := $(shell JARVIS_PROFILE="$(JARVIS_PROFILE)" $(PYTHON) -c "from config import SPOTIFY_TOKEN_CACHE; print(SPOTIFY_TOKEN_CACHE)" 2>/dev/null || echo "$(HOME)/.config/jarvis-assistant/profiles/$(JARVIS_PROFILE)/.spotify-token-cache")
+TV_CONFIG := $(shell JARVIS_PROFILE="$(JARVIS_PROFILE)" $(PYTHON) -c "from config import TV_CONFIG; print(TV_CONFIG)" 2>/dev/null || echo "$(HOME)/.config/jarvis-assistant/profiles/$(JARVIS_PROFILE)/tv.json")
+TV_CERT := $(shell JARVIS_PROFILE="$(JARVIS_PROFILE)" $(PYTHON) -c "from config import TV_CERT; print(TV_CERT)" 2>/dev/null || echo "$(HOME)/.config/jarvis-assistant/profiles/$(JARVIS_PROFILE)/tv-cert.pem")
 
 NVIDIA_LIBS := $(shell $(PYTHON) -c "import os, nvidia.cublas.lib, nvidia.cudnn.lib; print(os.path.dirname(nvidia.cublas.lib.__file__) + ':' + os.path.dirname(nvidia.cudnn.lib.__file__))" 2>/dev/null)
 
@@ -16,7 +36,7 @@ export LD_LIBRARY_PATH := $(NVIDIA_LIBS):$(LD_LIBRARY_PATH)
 
 UI_URL := http://127.0.0.1:8765
 
-.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start stop restart status logs run ui clean
+.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start stop restart status logs run ui clean test smoke-phase-0 smoke-phase-1 smoke-phase-2 smoke-phase-3 smoke-phase-4
 
 
 # ─────────────────────────────────────────────
@@ -106,14 +126,6 @@ voice-reset: check-setup
 # ─────────────────────────────────────────────
 # Google Calendar
 # ─────────────────────────────────────────────
-
-CALENDAR_CREDENTIALS := $(HOME)/.config/jarvis-assistant/google-credentials.json
-CALENDAR_TOKEN := $(HOME)/.config/jarvis-assistant/google-calendar-token.json
-SPOTIFY_CREDENTIALS := $(HOME)/.config/jarvis-assistant/spotify-credentials.json
-SPOTIFY_TOKEN := $(HOME)/.config/jarvis-assistant/.spotify-token-cache
-TV_CONFIG := $(HOME)/.config/jarvis-assistant/tv.json
-TV_CERT := $(HOME)/.config/jarvis-assistant/tv-cert.pem
-
 
 calendar-auth: check-setup
 	@echo "📅 Conectando Google Calendar..."
@@ -245,6 +257,53 @@ status: check-setup
 logs: check-setup
 	@touch $(LOGFILE)
 	@tail -f $(LOGFILE)
+
+
+# ─────────────────────────────────────────────
+# Tests / smoke
+# ─────────────────────────────────────────────
+
+test: check-setup
+	$(PYTHON) -m pytest tests/ -q --tb=short
+
+# Phase 0: two isolated profiles under a temp data root (does not touch
+# your real ~/.local/share/jarvis-assistant).
+smoke-phase-0: check-setup
+	@set -e; \
+	tmpdir=$$(mktemp -d); \
+	export JARVIS_DATA_ROOT="$$tmpdir/data"; \
+	export JARVIS_CONFIG_ROOT="$$tmpdir/config"; \
+	echo "smoke-phase-0 using $$tmpdir"; \
+	JARVIS_PROFILE=alice $(PYTHON) -m jarvis_cli onboard --non-interactive \
+		--name Alice --city "Buenos Aires" --timezone America/Argentina/Buenos_Aires; \
+	JARVIS_PROFILE=bob $(PYTHON) -m jarvis_cli onboard --non-interactive \
+		--name Bob --city Madrid --timezone Europe/Madrid; \
+	alice_cfg=$$(JARVIS_PROFILE=alice $(PYTHON) -m jarvis_cli print-config); \
+	bob_cfg=$$(JARVIS_PROFILE=bob $(PYTHON) -m jarvis_cli print-config); \
+	echo "$$alice_cfg" | grep -q '"user_name": "Alice"'; \
+	echo "$$bob_cfg" | grep -q '"user_name": "Bob"'; \
+	alice_dir=$$(echo "$$alice_cfg" | $(PYTHON) -c "import sys,json; print(json.load(sys.stdin)['paths']['DATA_DIR'])"); \
+	bob_dir=$$(echo "$$bob_cfg" | $(PYTHON) -c "import sys,json; print(json.load(sys.stdin)['paths']['DATA_DIR'])"); \
+	test "$$alice_dir" != "$$bob_dir"; \
+	echo "$$alice_dir" | grep -q '/profiles/alice'; \
+	echo "$$bob_dir" | grep -q '/profiles/bob'; \
+	echo "✓ smoke-phase-0 OK (Alice/Bob isolated)"
+
+# Phase 1: delivery ledger + orphan confirm (tmp data root, no voice).
+smoke-phase-1: check-setup
+	@$(PYTHON) scripts/smoke_phase_1.py
+
+# Phase 2: USER/MEMORY scopes + session_search FTS (tmp profile, no voice).
+smoke-phase-2: check-setup
+	@$(PYTHON) scripts/smoke_phase_2.py
+
+# Phase 3: web_search citations + knowledge honesty + LLMClient (no skills).
+smoke-phase-3: check-setup
+	@$(PYTHON) scripts/smoke_phase_3.py
+
+# Phase 4: ModelRouter + ask_specialist + plans (tmp profile, no voice).
+smoke-phase-4: check-setup
+	@$(PYTHON) scripts/smoke_phase_4.py
 
 
 # ─────────────────────────────────────────────

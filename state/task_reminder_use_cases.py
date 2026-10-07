@@ -232,13 +232,13 @@ def build_overdue_recovery_brief(
 def format_overdue_recovery_speech(
     items: Sequence[OverdueIntention],
     *,
-    user_name: str = "Tom",
+    user_name: str = "friend",
 ) -> str:
     """Concrete recovery line listing overdue labels — no offer question."""
     items = list(items or [])
     if not items:
         return ""
-    name = (user_name or "Tom").strip() or "Tom"
+    name = (user_name or "friend").strip() or "friend"
     labels = [item.label() for item in items]
     if len(labels) == 1:
         return (

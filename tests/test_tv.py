@@ -49,17 +49,17 @@ def test_aliases_include_stremio():
 
 
 def test_is_configured_false_without_files(tmp_path, monkeypatch):
-    import tools.tv as tv_mod
+    import config
 
-    monkeypatch.setattr(tv_mod, "TV_CONFIG", tmp_path / "tv.json")
-    monkeypatch.setattr(tv_mod, "TV_CERT", tmp_path / "cert.pem")
-    monkeypatch.setattr(tv_mod, "TV_KEY", tmp_path / "key.pem")
+    monkeypatch.setattr(config, "TV_CONFIG", tmp_path / "tv.json")
+    monkeypatch.setattr(config, "TV_CERT", tmp_path / "cert.pem")
+    monkeypatch.setattr(config, "TV_KEY", tmp_path / "key.pem")
     assert is_configured() is False
 
 
 def test_is_configured_true_with_files(tmp_path, monkeypatch):
     import json
-    import tools.tv as tv_mod
+    import config
 
     cfg = tmp_path / "tv.json"
     cert = tmp_path / "cert.pem"
@@ -67,14 +67,15 @@ def test_is_configured_true_with_files(tmp_path, monkeypatch):
     cfg.write_text(json.dumps({"host": "192.168.1.50"}), encoding="utf-8")
     cert.write_text("cert", encoding="utf-8")
     key.write_text("key", encoding="utf-8")
-    monkeypatch.setattr(tv_mod, "TV_CONFIG", cfg)
-    monkeypatch.setattr(tv_mod, "TV_CERT", cert)
-    monkeypatch.setattr(tv_mod, "TV_KEY", key)
+    monkeypatch.setattr(config, "TV_CONFIG", cfg)
+    monkeypatch.setattr(config, "TV_CERT", cert)
+    monkeypatch.setattr(config, "TV_KEY", key)
     assert is_configured() is True
 
 
 def test_launch_app_uses_resolved_target(tmp_path, monkeypatch):
     import json
+    import config
     import tools.tv as tv_mod
 
     cfg = tmp_path / "tv.json"
@@ -83,9 +84,9 @@ def test_launch_app_uses_resolved_target(tmp_path, monkeypatch):
     cfg.write_text(json.dumps({"host": "192.168.1.50"}), encoding="utf-8")
     cert.write_text("cert", encoding="utf-8")
     key.write_text("key", encoding="utf-8")
-    monkeypatch.setattr(tv_mod, "TV_CONFIG", cfg)
-    monkeypatch.setattr(tv_mod, "TV_CERT", cert)
-    monkeypatch.setattr(tv_mod, "TV_KEY", key)
+    monkeypatch.setattr(config, "TV_CONFIG", cfg)
+    monkeypatch.setattr(config, "TV_CERT", cert)
+    monkeypatch.setattr(config, "TV_KEY", key)
 
     captured: dict = {}
 

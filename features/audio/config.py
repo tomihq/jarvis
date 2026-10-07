@@ -1,4 +1,4 @@
-from config import DATA_DIR
+from config import SPEECHBRAIN_DIR
 
 try:
     from speechbrain.inference.speaker import SpeakerRecognition
@@ -15,7 +15,5 @@ def load_speaker_model():
 
     return SpeakerRecognition.from_hparams(
         source="speechbrain/spkrec-ecapa-voxceleb",
-        savedir=str(
-            DATA_DIR / "speechbrain-spkrec"
-        ),
+        savedir=str(SPEECHBRAIN_DIR),
     )

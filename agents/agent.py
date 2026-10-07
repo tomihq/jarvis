@@ -1,7 +1,5 @@
 import time
 
-import ollama
-
 from computer.controller import DesktopController
 from computer.fake_provider import FakeUIProvider
 from computer.ollama_vision import OllamaVisionProvider
@@ -16,8 +14,14 @@ from tools import spotify as spotify_api
 from tools import tv as tv_api
 from tools import memory_tools
 from tools import reminder_tools
+from tools import session_search_tools
 from tools import task_tools
 from config import CTX_LENGTH, MODEL
+from agents.llm_client import (
+    LLMClient,
+    coordinator_model_ref,
+    default_client_for_provider,
+)
 from agents.runtime import TurnContext
 from agents.screen_safety import (
     blocks_side_effect,
@@ -461,6 +465,10 @@ TOOLS = {
     "memory_remember": memory_tools.memory_remember,
     "memory_list": memory_tools.memory_list,
     "memory_recall": memory_tools.memory_recall,
+    "memory_replace": memory_tools.memory_replace,
+    "memory_remove": memory_tools.memory_remove,
+    "session_search": session_search_tools.session_search,
+    "session_browse": session_search_tools.session_browse,
     "tasks_create": task_tools.tasks_create,
     "tasks_create_many": task_tools.tasks_create_many,
     "tasks_list": task_tools.tasks_list,
@@ -607,6 +615,22 @@ TOOL_METADATA = {
         "summary": "Search long-term memory by keyword",
         "example": "What did we decide about private data for Jarvis?",
     },
+    "memory_replace": {
+        "summary": "Correct text inside stored memory entries",
+        "example": "Actually I prefer short answers, not long ones",
+    },
+    "memory_remove": {
+        "summary": "Delete memory entries matching a substring",
+        "example": "Forget what I said about dark mode",
+    },
+    "session_search": {
+        "summary": "Search past conversation turns in this profile",
+        "example": "What did we say about my preferences earlier?",
+    },
+    "session_browse": {
+        "summary": "List recent past conversation turns",
+        "example": "What were the last things we talked about?",
+    },
     "tasks_create": {
         "summary": "Create one open undated task (no deadline)",
         "example": "Just note that I need to study Algebra — no deadline",
@@ -676,6 +700,8 @@ class Agent:
         state: JarvisState,
         *,
         actor: str = "general",
+        llm: LLMClient | None = None,
+        model: str | None = None,
     ):
         self.cfg = cfg
         self.state = state
@@ -685,6 +711,9 @@ class Agent:
         task_tools.set_timezone(
             self.cfg.get("calendar_timezone") or DEFAULT_TIMEZONE
         )
+        ref = coordinator_model_ref(cfg, fallback=MODEL)
+        self._model = model or ref.model
+        self._llm = llm or default_client_for_provider(ref.provider)
 
     def ask(self, text: str) -> str:
         turn = TurnContext(
@@ -720,16 +749,18 @@ class Agent:
                 else active_tools
             )
 
-            chat_kwargs = {
-                "model": MODEL,
-                "messages": messages,
-                "options": {"num_ctx": CTX_LENGTH},
-                "keep_alive": "5m",
-            }
-            if tools_for_model:
-                chat_kwargs["tools"] = tools_for_ollama(tools_for_model)
-
-            response = ollama.chat(**chat_kwargs)
+            tools_payload = (
+                tools_for_ollama(tools_for_model)
+                if tools_for_model
+                else None
+            )
+            response = self._llm.chat(
+                messages,
+                tools=tools_payload,
+                model=self._model,
+                options={"num_ctx": CTX_LENGTH},
+                keep_alive="5m",
+            )
 
             print(
                 f"[agent:timing] inference: "

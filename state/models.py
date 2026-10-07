@@ -7,9 +7,20 @@ from typing import Any, Literal
 
 
 MemoryKind = Literal["preference", "decision", "fact", "project"]
+MemoryScope = Literal["user", "memory"]
 TaskStatus = Literal["open", "done", "cancelled"]
 ResolveStatus = Literal["matched", "ambiguous", "none"]
 DelayedJobStatus = Literal["pending", "triggered", "cancelled"]
+
+
+def migrate_memory_scope(data: dict[str, Any]) -> MemoryScope:
+    """preference → user; everything else → memory (legacy JSON)."""
+    raw = data.get("scope")
+    if raw in ("user", "memory"):
+        return raw  # type: ignore[return-value]
+    if data.get("kind") == "preference":
+        return "user"
+    return "memory"
 
 
 @dataclass
@@ -21,6 +32,7 @@ class MemoryEntry:
     source: str = "unknown"
     created_at: str = ""
     always_inject: bool = False
+    scope: MemoryScope = "memory"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -35,6 +47,7 @@ class MemoryEntry:
             source=str(data.get("source") or "unknown"),
             created_at=str(data.get("created_at") or ""),
             always_inject=bool(data.get("always_inject", False)),
+            scope=migrate_memory_scope(data),
         )
 
 

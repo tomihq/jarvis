@@ -8,6 +8,9 @@ def web_search(query: str) -> dict:
     """
     Search the web for current or unknown information.
 
+    Returns citable results. When answering from search, ground claims in
+    these snippets (mention the source title in speech when useful).
+
     Args:
         query: The search query. It should be concise and specific.
     """
@@ -23,15 +26,30 @@ def web_search(query: str) -> dict:
     )
 
     items = []
+    citations = []
 
-    for result in results:
+    for i, result in enumerate(results, start=1):
+        title = result.get("title", "") or ""
+        url = result.get("href", "") or ""
+        snippet = result.get("body", "") or ""
         items.append({
-            "title": result.get("title", ""),
-            "url": result.get("href", ""),
-            "snippet": result.get("body", ""),
+            "title": title,
+            "url": url,
+            "snippet": snippet,
+        })
+        citations.append({
+            "n": i,
+            "title": title,
+            "url": url,
+            "snippet": snippet,
         })
 
     return {
         "query": query,
         "results": items,
+        "citations": citations,
+        "citation_hint": (
+            "Answer only from these snippets. In speech, you may say "
+            "the source title (e.g. according to <title>). Do not invent facts."
+        ),
     }

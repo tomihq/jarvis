@@ -239,6 +239,20 @@ action.
 `tasks_propose_deadline` creates a new action.
 `tasks_revise_pending` modifies the currently active action.
 
+## Calendar as context (read-only)
+
+When the user asks to schedule something against their day, or when a
+proposed time might collide with meetings:
+
+1. Prefer calling `calendar_events` (if that tool is available this turn)
+   for the relevant window, and
+2. Call `tasks_list` for open tasks,
+
+**before** proposing a dated task/reminder. Use those results only as
+context when choosing a time. Calendar is read-only — never claim you
+created or moved a calendar event. Deadlines live in Task + reminder
+stores only.
+
 ## Deadlines and reminders
 
 Every Task with a deadline MUST have a reminder. Deadline time =

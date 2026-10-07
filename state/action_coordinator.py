@@ -11,12 +11,14 @@ mutating. Other domains can reuse the same coordinator later.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 from uuid import uuid4
 
 # Exclusive interaction: only one action may hold the user's confirmation
 # channel at a time (propose → revise/confirm/discard).
 USER_CONFIRMATION = "user_confirmation"
+
+ConfirmChangeFn = Callable[[dict[str, Any] | None], None]
 
 
 @dataclass
@@ -46,11 +48,15 @@ class ActionCoordinator:
     _actions: dict[str, ManagedAction] = field(default_factory=dict)
     _holders: dict[str, str] = field(default_factory=dict)  # resource → action id
     _wait_queue: list[str] = field(default_factory=list)
+    on_confirmation_change: ConfirmChangeFn | None = field(
+        default=None, repr=False
+    )
 
     def reset(self) -> None:
         self._actions.clear()
         self._holders.clear()
         self._wait_queue.clear()
+        self._notify_confirmation()
 
     def active_for(self, resource: str) -> ManagedAction | None:
         action_id = self._holders.get(resource)
@@ -118,6 +124,7 @@ class ActionCoordinator:
             }
 
         self._activate(action)
+        self._notify_confirmation()
         return {
             "ok": True,
             "queued": False,
@@ -145,6 +152,7 @@ class ActionCoordinator:
             }
         action.payload = dict(payload)
         action.ask = ask
+        self._notify_confirmation()
         return {
             "ok": True,
             "proposed": True,
@@ -177,6 +185,7 @@ class ActionCoordinator:
                 del self._holders[r]
 
         nxt = self._promote_next()
+        self._notify_confirmation()
         return action, nxt, None
 
     def discard_active(
@@ -195,6 +204,7 @@ class ActionCoordinator:
             if self._holders.get(r) == action.id:
                 del self._holders[r]
         nxt = self._promote_next()
+        self._notify_confirmation()
         return action, nxt, None
 
     def _activate(self, action: ManagedAction) -> None:
@@ -218,3 +228,8 @@ class ActionCoordinator:
             self._activate(action)
             return action
         return None
+
+    def _notify_confirmation(self) -> None:
+        if self.on_confirmation_change is None:
+            return
+        self.on_confirmation_change(self.pending_confirmation())

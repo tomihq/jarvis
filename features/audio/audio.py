@@ -3,14 +3,8 @@ import json
 import numpy as np
 from speechbrain.dataio.audio_io import sf
 
-from config import (
-    ENROLL_PHRASES,
-    SAMPLE_RATE,
-    VOICE_EMBEDDINGS,
-    VOICE_PROFILE,
-    VOICE_SAMPLES_DIR,
-    ensure_dirs,
-)
+import config
+from config import ENROLL_PHRASES, SAMPLE_RATE, ensure_dirs
 from features.audio.recording import normalize_audio, record_command_until_silence
 from utils import calculate_profile_stats, print_enrollment_progress
 
@@ -95,7 +89,7 @@ def enroll_voice_profile(
 
         audio = normalize_audio(audio)
 
-        wav_path = VOICE_SAMPLES_DIR / f"{index + 1:03}.wav"
+        wav_path = config.VOICE_SAMPLES_DIR / f"{index + 1:03}.wav"
 
         sf.write(
             wav_path,
@@ -133,7 +127,7 @@ def build_voice_profile(embeddings):
     stats = calculate_profile_stats(embeddings)
 
     np.save(
-        VOICE_EMBEDDINGS,
+        config.VOICE_EMBEDDINGS,
         matrix,
     )
 
@@ -151,7 +145,7 @@ def build_voice_profile(embeddings):
         "threshold": max(0.50, stats["min"] - 0.12),
     }
 
-    VOICE_PROFILE.write_text(
+    config.VOICE_PROFILE.write_text(
         json.dumps(
             profile,
             indent=2,

@@ -1,10 +1,9 @@
+import config
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from config import (
     DEFAULT_TIMEZONE,
-    GOOGLE_CALENDAR_TOKEN,
-    GOOGLE_CREDENTIALS,
     GOOGLE_CALENDAR_SCOPES,
     ensure_dirs,
 )
@@ -12,7 +11,7 @@ from config import (
 NOT_CONFIGURED_MSG = (
     "Google Calendar isn't connected yet. "
     "Download OAuth credentials to "
-    f"{GOOGLE_CREDENTIALS} and run: make calendar-auth"
+    f"{config.GOOGLE_CREDENTIALS} and run: make calendar-auth"
 )
 
 # Testing-mode Google OAuth apps revoke refresh tokens after ~7 days.
@@ -41,23 +40,23 @@ def _require_google_libs():
 
 def is_configured() -> bool:
     return (
-        GOOGLE_CREDENTIALS.exists()
-        and GOOGLE_CALENDAR_TOKEN.exists()
+        config.GOOGLE_CREDENTIALS.exists()
+        and config.GOOGLE_CALENDAR_TOKEN.exists()
     )
 
 
 def _run_oauth_flow(InstalledAppFlow):
     """Open a browser for Google consent and return fresh credentials."""
-    if not GOOGLE_CREDENTIALS.exists():
+    if not config.GOOGLE_CREDENTIALS.exists():
         raise FileNotFoundError(
             "Missing Google OAuth credentials.\n"
-            f"Save your client file as: {GOOGLE_CREDENTIALS}\n"
+            f"Save your client file as: {config.GOOGLE_CREDENTIALS}\n"
             "Create one at: "
             "https://console.cloud.google.com/apis/credentials"
         )
 
     flow = InstalledAppFlow.from_client_secrets_file(
-        str(GOOGLE_CREDENTIALS),
+        str(config.GOOGLE_CREDENTIALS),
         GOOGLE_CALENDAR_SCOPES,
     )
 
@@ -74,7 +73,7 @@ def _run_oauth_flow(InstalledAppFlow):
 
 def _save_credentials(creds) -> None:
     ensure_dirs()
-    GOOGLE_CALENDAR_TOKEN.write_text(creds.to_json())
+    config.GOOGLE_CALENDAR_TOKEN.write_text(creds.to_json())
 
 
 def authenticate() -> None:
@@ -88,19 +87,19 @@ def authenticate() -> None:
         _build,
     ) = _require_google_libs()
 
-    if not GOOGLE_CREDENTIALS.exists():
+    if not config.GOOGLE_CREDENTIALS.exists():
         raise FileNotFoundError(
             "Missing Google OAuth credentials.\n"
-            f"Save your client file as: {GOOGLE_CREDENTIALS}\n"
+            f"Save your client file as: {config.GOOGLE_CREDENTIALS}\n"
             "Create one at: "
             "https://console.cloud.google.com/apis/credentials"
         )
 
     creds = None
 
-    if GOOGLE_CALENDAR_TOKEN.exists():
+    if config.GOOGLE_CALENDAR_TOKEN.exists():
         creds = Credentials.from_authorized_user_file(
-            str(GOOGLE_CALENDAR_TOKEN),
+            str(config.GOOGLE_CALENDAR_TOKEN),
             GOOGLE_CALENDAR_SCOPES,
         )
 
@@ -118,7 +117,7 @@ def authenticate() -> None:
         _save_credentials(creds)
 
     print("✓ Google Calendar connected")
-    print(f"  Token saved to: {GOOGLE_CALENDAR_TOKEN}")
+    print(f"  Token saved to: {config.GOOGLE_CALENDAR_TOKEN}")
 
 
 def _get_service():
@@ -130,13 +129,13 @@ def _get_service():
         build,
     ) = _require_google_libs()
 
-    if not GOOGLE_CREDENTIALS.exists():
+    if not config.GOOGLE_CREDENTIALS.exists():
         raise RuntimeError(NOT_CONFIGURED_MSG)
 
     creds = None
-    if GOOGLE_CALENDAR_TOKEN.exists():
+    if config.GOOGLE_CALENDAR_TOKEN.exists():
         creds = Credentials.from_authorized_user_file(
-            str(GOOGLE_CALENDAR_TOKEN),
+            str(config.GOOGLE_CALENDAR_TOKEN),
             GOOGLE_CALENDAR_SCOPES,
         )
 

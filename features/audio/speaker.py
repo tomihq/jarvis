@@ -3,7 +3,7 @@ import json
 import time
 import numpy as np
 
-from config import VOICE_EMBEDDINGS, VOICE_PROFILE
+import config
 from features.audio.audio import extract_embedding
 
 
@@ -15,13 +15,13 @@ def speaker_accept_threshold(cfg, profile: dict) -> float:
 
 
 def verify_speaker_profile(verifier, wav_path: str, threshold: float):
-    if not VOICE_EMBEDDINGS.exists():
+    if not config.VOICE_EMBEDDINGS.exists():
         raise RuntimeError(
             "Voice profile doesn't exist."
         )
 
     embeddings = np.load(
-        VOICE_EMBEDDINGS
+        config.VOICE_EMBEDDINGS
     )
 
     try:
@@ -79,7 +79,7 @@ def verify_current_speaker(
         return True
 
     profile = json.loads(
-        VOICE_PROFILE.read_text()
+        config.VOICE_PROFILE.read_text()
     )
 
     threshold = speaker_accept_threshold(

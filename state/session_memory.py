@@ -1,15 +1,21 @@
 """In-RAM conversational context for the current auth session."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from state.action_coordinator import ActionCoordinator, USER_CONFIRMATION
+from state.pending_confirm_store import PendingConfirmStore
 
 
 # Keep recent turns for short follow-ups (propose → yes / correction).
 MAX_MESSAGES = 6
 MAX_EVENTS = 8
+
+_CANCEL_NOTICE = "Cancelled the pending proposal."
 
 
 @dataclass
@@ -17,6 +23,32 @@ class SessionMemory:
     messages: list[dict] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
     actions: ActionCoordinator = field(default_factory=ActionCoordinator)
+    _pending_store: PendingConfirmStore | None = field(
+        default=None, repr=False
+    )
+    _session_notice: str | None = field(default=None, repr=False)
+    _history_hook: Any = field(default=None, repr=False)
+
+    def attach_pending_store(
+        self,
+        path: Path | PendingConfirmStore | None,
+    ) -> None:
+        """Wire durable pending_confirm.json (profile tasks dir)."""
+        if path is None:
+            self._pending_store = None
+            return
+        if isinstance(path, PendingConfirmStore):
+            self._pending_store = path
+        else:
+            self._pending_store = PendingConfirmStore(path)
+        self.actions.on_confirmation_change = self._sync_pending_store
+        # Discard orphan file from a prior crash without restoring as active.
+        if self._pending_store.exists() and not self.has_pending_confirmation():
+            self._pending_store.clear()
+
+    def attach_history_hook(self, hook) -> None:
+        """Optional callback(role, text) for durable session search."""
+        self._history_hook = hook
 
     # ─────────────────────────────────────────
     # Conversation
@@ -28,6 +60,8 @@ class SessionMemory:
             "content": text,
         })
         self._trim_messages()
+        if self._history_hook is not None:
+            self._history_hook("user", text)
 
     def remember_assistant(self, text: str) -> None:
         self.messages.append({
@@ -35,10 +69,15 @@ class SessionMemory:
             "content": text,
         })
         self._trim_messages()
+        if self._history_hook is not None:
+            self._history_hook("assistant", text)
 
     # ─────────────────────────────────────────
     # Pending confirmation (via exclusive resource)
     # ─────────────────────────────────────────
+
+    def has_pending_confirmation(self) -> bool:
+        return self.actions.has_pending_confirmation()
 
     @property
     def pending_confirmation(self) -> dict[str, Any] | None:
@@ -66,6 +105,26 @@ class SessionMemory:
         """Resolve/discard without promote — prefer coordinator resolve."""
         if self.actions.has_pending_confirmation():
             self.actions.resolve_active(USER_CONFIRMATION)
+
+    def _sync_pending_store(
+        self,
+        payload: dict[str, Any] | None,
+    ) -> None:
+        if self._pending_store is None:
+            return
+        self._pending_store.save(payload)
+
+    # ─────────────────────────────────────────
+    # One-shot session notices (goodbye / idle)
+    # ─────────────────────────────────────────
+
+    def pop_session_notice(self) -> str | None:
+        notice = self._session_notice
+        self._session_notice = None
+        return notice
+
+    def peek_session_notice(self) -> str | None:
+        return self._session_notice
 
     # ─────────────────────────────────────────
     # Events
@@ -152,9 +211,14 @@ class SessionMemory:
     # ─────────────────────────────────────────
 
     def reset(self) -> None:
+        had_pending = self.actions.has_pending_confirmation()
         self.messages.clear()
         self.events.clear()
         self.actions.reset()
+        if self._pending_store is not None:
+            self._pending_store.clear()
+        if had_pending:
+            self._session_notice = _CANCEL_NOTICE
 
     def _trim_messages(self) -> None:
         if len(self.messages) > MAX_MESSAGES:

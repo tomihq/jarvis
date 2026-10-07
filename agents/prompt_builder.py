@@ -145,10 +145,10 @@ class ToolPromptPack:
 
 
 def _spotify_enabled() -> bool:
+    import config as cfg
     from tools import spotify as spotify_api
-    from config import SPOTIFY_TOKEN_CACHE
 
-    return spotify_api.is_configured() and SPOTIFY_TOKEN_CACHE.exists()
+    return spotify_api.is_configured() and cfg.SPOTIFY_TOKEN_CACHE.exists()
 
 
 def _tv_enabled() -> bool:
@@ -252,6 +252,10 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
             "memory_remember",
             "memory_list",
             "memory_recall",
+            "memory_replace",
+            "memory_remove",
+            "session_search",
+            "session_browse",
         ),
         prompt_file="tools/memory.txt",
         enabled=lambda: True,
@@ -384,6 +388,20 @@ def enabled_tool_names(pack_ids: set[str] | None = None) -> set[str]:
     return names
 
 
+def _personality_text() -> str:
+    """Prefer the active profile's personality.md; else bundled seed."""
+    try:
+        from config import PERSONALITY_PATH
+
+        if PERSONALITY_PATH.exists():
+            text = PERSONALITY_PATH.read_text(encoding="utf-8").strip()
+            if text:
+                return text
+    except Exception:
+        pass
+    return _read_prompt("personality.txt")
+
+
 def build_system_prompt(pack_ids: set[str] | None = None) -> str:
     """Core + personality + prompt files for the selected packs."""
     packs = (
@@ -393,7 +411,7 @@ def build_system_prompt(pack_ids: set[str] | None = None) -> str:
     )
     parts = [
         _read_prompt("system.txt"),
-        _read_prompt("personality.txt"),
+        _personality_text(),
     ]
     for pack in packs:
         if pack.prompt_file:

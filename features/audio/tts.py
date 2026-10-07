@@ -7,8 +7,8 @@ import urllib.request
 import wave
 from pathlib import Path
 
+import config
 from config import (
-    CONFIG_PATH,
     DEFAULT_TTS_VOICE,
     PIPER_BASE_URL,
     PIPER_VOICES,
@@ -23,9 +23,9 @@ _loaded_voice_id = None
 
 
 def _configured_voice_id() -> str:
-    if CONFIG_PATH.exists():
+    if config.CONFIG_PATH.exists():
         try:
-            cfg = json.loads(CONFIG_PATH.read_text())
+            cfg = json.loads(config.CONFIG_PATH.read_text())
             voice_id = cfg.get("tts_voice", DEFAULT_TTS_VOICE)
             if voice_id in PIPER_VOICES:
                 return voice_id

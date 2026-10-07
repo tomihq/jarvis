@@ -10,12 +10,11 @@ import threading
 import time
 from typing import Any
 
+import config
 from config import (
-    SPOTIFY_CREDENTIALS,
     SPOTIFY_POLL_INTERVAL_SEC,
     SPOTIFY_REDIRECT_URI,
     SPOTIFY_SCOPES,
-    SPOTIFY_TOKEN_CACHE,
     ensure_dirs,
 )
 from features.ui.events import bus
@@ -23,7 +22,7 @@ from features.ui.events import bus
 NOT_CONFIGURED_MSG = (
     "Spotify isn't connected yet.\n"
     "  1. Create an app at https://developer.spotify.com/dashboard\n"
-    f"  2. Save credentials to {SPOTIFY_CREDENTIALS}\n"
+    f"  2. Save credentials to {config.SPOTIFY_CREDENTIALS}\n"
     "  3. Redirect URI must be http://127.0.0.1:8080/callback\n"
     "  4. Run: make spotify-auth"
 )
@@ -73,11 +72,11 @@ def _prompt_and_save_credentials() -> None:
         "client_secret": client_secret,
         "redirect_uri": SPOTIFY_REDIRECT_URI,
     }
-    SPOTIFY_CREDENTIALS.write_text(
+    config.SPOTIFY_CREDENTIALS.write_text(
         json.dumps(payload, indent=2) + "\n",
         encoding="utf-8",
     )
-    print(f"✓ Saved {SPOTIFY_CREDENTIALS}")
+    print(f"✓ Saved {config.SPOTIFY_CREDENTIALS}")
 
 
 def _load_client_secrets() -> tuple[str, str, str]:
@@ -88,8 +87,8 @@ def _load_client_secrets() -> tuple[str, str, str]:
         or SPOTIFY_REDIRECT_URI
     )
 
-    if SPOTIFY_CREDENTIALS.exists():
-        data = json.loads(SPOTIFY_CREDENTIALS.read_text(encoding="utf-8"))
+    if config.SPOTIFY_CREDENTIALS.exists():
+        data = json.loads(config.SPOTIFY_CREDENTIALS.read_text(encoding="utf-8"))
         client_id = client_id or str(data.get("client_id", "")).strip()
         client_secret = (
             client_secret or str(data.get("client_secret", "")).strip()
@@ -107,10 +106,10 @@ def is_configured() -> bool:
         "SPOTIFY_CLIENT_SECRET"
     ):
         return True
-    if not SPOTIFY_CREDENTIALS.exists():
+    if not config.SPOTIFY_CREDENTIALS.exists():
         return False
     try:
-        data = json.loads(SPOTIFY_CREDENTIALS.read_text(encoding="utf-8"))
+        data = json.loads(config.SPOTIFY_CREDENTIALS.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return False
     return bool(data.get("client_id") and data.get("client_secret"))
@@ -139,7 +138,7 @@ def authenticate() -> None:
         client_secret=client_secret,
         redirect_uri=redirect,
         scope=SPOTIFY_SCOPES,
-        cache_path=str(SPOTIFY_TOKEN_CACHE),
+        cache_path=str(config.SPOTIFY_TOKEN_CACHE),
         open_browser=True,
     )
 
@@ -153,7 +152,7 @@ def authenticate() -> None:
     user = spotipy.Spotify(auth_manager=auth).current_user()
     display = (user or {}).get("display_name") or (user or {}).get("id") or "ok"
     print(f"✓ Spotify connected as {display}")
-    print(f"  Token cache: {SPOTIFY_TOKEN_CACHE}")
+    print(f"  Token cache: {config.SPOTIFY_TOKEN_CACHE}")
 
 
 def _client():
@@ -164,7 +163,7 @@ def _client():
         client_secret=client_secret,
         redirect_uri=redirect,
         scope=SPOTIFY_SCOPES,
-        cache_path=str(SPOTIFY_TOKEN_CACHE),
+        cache_path=str(config.SPOTIFY_TOKEN_CACHE),
         open_browser=False,
     )
     if not auth.get_cached_token():
@@ -628,7 +627,7 @@ class PlaybackPoller:
             try:
                 if not is_configured():
                     continue
-                if not SPOTIFY_TOKEN_CACHE.exists():
+                if not config.SPOTIFY_TOKEN_CACHE.exists():
                     continue
                 cur = get_now_playing()
                 if cur.get("error"):

@@ -32,7 +32,9 @@ def test_reminder_speech_prefixes_name():
         type="reminder",
         payload={"message": "Time to go for a run"},
     )
-    assert reminder_speech(event) == "Hey Tom, Time to go for a run"
+    assert reminder_speech(event, user_name="Tom") == (
+        "Hey Tom, Time to go for a run"
+    )
 
 
 def test_drain_speaks_when_unlocked():
@@ -50,6 +52,7 @@ def test_drain_speaks_when_unlocked():
         queue,
         speak=spoken.append,
         probe=_UnlockedProbe(),
+        user_name="Tom",
     )
     assert n == 1
     assert spoken == ["Hey Tom, Time to go to the bathroom"]

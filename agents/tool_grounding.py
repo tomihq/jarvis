@@ -34,6 +34,33 @@ _PROSE_TOOL_FALLBACK = (
     "Say it again and I'll do it."
 )
 
+# Confident open-world claims without search evidence → one retry nudge.
+_EVIDENCE_TOOLS = frozenset(
+    {
+        "web_search",
+        "calendar_events",
+        "memory_recall",
+        "session_search",
+    }
+)
+_CONFIDENT_FACT = re.compile(
+    r"\b("
+    r"according to|"
+    r"released in \d{4}|"
+    r"the official (docs?|documentation) (say|says|state)|"
+    r"won \d+ oscar|"
+    r"starring [A-Z][a-z]+ [A-Z][a-z]+"
+    r")\b",
+    re.IGNORECASE,
+)
+_KNOWLEDGE_NUDGE = (
+    "[Jarvis runtime] You stated a confident factual claim without "
+    "web_search (or other evidence tools) this turn. "
+    "Either call web_search now and answer from the result, or reply "
+    "briefly that you are not sure and offer to look it up. "
+    "Do not invent dates, names, or facts."
+)
+
 
 @dataclass(frozen=True)
 class ActionGroundingRule:
@@ -120,11 +147,37 @@ class ToolGrounding:
                 return name
         return None
 
+    def _review_knowledge(
+        self,
+        answer: str,
+        tools_used: set[str],
+    ) -> GroundingVerdict | None:
+        """Soft guard: confident facts need web_search (etc.) once."""
+        if "web_search" not in self._tool_names:
+            return None
+        if tools_used & _EVIDENCE_TOOLS:
+            return None
+        if not _CONFIDENT_FACT.search(answer or ""):
+            return None
+        if "knowledge" in self._retried:
+            return None
+        self._retried.add("knowledge")
+        return GroundingVerdict(
+            answer=answer,
+            retry=True,
+            nudge=_KNOWLEDGE_NUDGE,
+            log="ungrounded confident fact — nudging web_search",
+        )
+
     def review(self, answer: str, tools_used: set[str]) -> GroundingVerdict:
         # Vision/explain turns never authorize actions — do not nudge or
         # rewrite toward any action tools.
         if "computer_inspect" in tools_used:
             return GroundingVerdict(answer=answer)
+
+        knowledge = self._review_knowledge(answer, tools_used)
+        if knowledge is not None:
+            return knowledge
 
         # Pending confirmation + short affirmative → must call confirm tool.
         if (

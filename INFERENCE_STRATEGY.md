@@ -61,9 +61,13 @@ Accuracy comes from **system design**, not parameter count:
    (e.g. list tasks) without inventing a second source of truth.
 7. **Context builder (per turn)** — only core packs (memory, tasks, weather,
    web) plus domain packs whose triggers match the utterance (or recent
-   session tools). Avoids stuffing every tool schema into an 8k context.
+   session tools). Open-world facts go through `web_search`, not a skill library.
+8. **LLMClient** — the coordinator calls an abstracted client (Ollama today).
+   Profile `models.coordinator` selects provider/model; specialists (other
+   models/agents) are a later phase and never own the mic.
 
-With that, a small local model (`qwen3:4b-instruct`) is enough for the slow path. The goal is not to beat a cloud frontier model; it is to **decide well with little compute**.
+With that, a small local model is enough for the slow path. The goal is not to
+beat a cloud frontier model; it is to **decide well with little compute**.
 
 ## Energy scale (order of magnitude)
 

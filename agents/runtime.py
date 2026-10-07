@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from agents.prompt_builder import ContextBuilder, TurnContextBundle
-from config import DEFAULT_TIMEZONE
+from config import DEFAULT_TIMEZONE, DEFAULT_USER_NAME
 from state.jarvis_state import JarvisState
 from tools.datetime_convert import get_current_datetime_payload
 
@@ -42,6 +42,7 @@ class TurnContext:
 
             prompt = build_system_prompt()
 
+        name = (self.cfg.get("user_name") or DEFAULT_USER_NAME or "").strip()
         parts = [
             prompt,
             f"Current datetime (local): {clock['local']}",
@@ -49,8 +50,13 @@ class TurnContext:
             f"Timezone: {clock['timezone']}",
             f"Home city: {self.cfg.get('home_city', 'Buenos Aires')}",
             f"Home country: {self.cfg.get('home_country', 'Argentina')}",
-            self.session.events_context(),
         ]
+        if name:
+            parts.append(
+                f"The user's name is {name}. "
+                "Address them by that name when appropriate."
+            )
+        parts.append(self.session.events_context())
 
         pending = self.session.pending_confirmation
         if pending:
@@ -66,6 +72,10 @@ class TurnContext:
         ltm_slice = self.state.long_term.always_inject_context()
         if ltm_slice:
             parts.append(ltm_slice)
+
+        learn = self.state.long_term.learn_with_me_blurb()
+        if learn:
+            parts.append(learn)
 
         return "\n\n".join(parts)
 

@@ -1,5 +1,47 @@
 # Known Limitations
 
+## JSON stores are not cross-file transactional
+
+TaskStore, DelayedJobStore, delivery ledger, pending confirm, plans, and
+long-term memory each write their own JSON (or SQLite) file. There is no
+multi-file transaction: a crash between “create task” and “create job”
+can leave a compensated or orphaned row until reconcile. Logical atomicity
+for Task+Reminder pairs is best-effort compensation in use cases, not a DB
+transaction.
+
+## Reminder delivery is at-least-once (ledger bounds duplicate speak)
+
+DelayedJobService may emit a `ReminderTriggered` event more than once
+across a crash/restart window. TTS delivery consults
+`tasks/delivery_ledger.json`: if that job id was already spoken, speak is
+skipped. Emit can duplicate; the user should not hear the same reminder
+twice.
+
+## Calendar is read-only
+
+`calendar_events` lists Google Calendar events. Jarvis never creates,
+updates, or deletes calendar events. Scheduling still uses Task +
+DelayedJob only. Prompts ask the model to *read* calendar + open tasks
+before proposing when helpful — still no write.
+
+## Pending confirmation is session-scoped (orphan edge cases)
+
+An active propose lives in RAM and is mirrored to
+`tasks/pending_confirm.json`. Confirm/discard clears the file. Goodbye or
+idle timeout calls `reset_session()`: if a propose was still open, the
+file is cleared and Jarvis may speak a one-shot
+“Cancelled the pending proposal.” notice — no ghost Task is created.
+A hard kill mid-propose leaves the JSON until the next session attach,
+which discards the orphan file without restoring it as active.
+
+## Long-term memory trusts the model’s tool call
+
+Spoken lines like “I’ll keep that in mind” are not proof of persistence.
+Only a successful `memory_remember` / `memory_replace` updates
+`long_term.json`. The host does not yet block fake remember-claims the way
+it blocks fake Spotify/task claims. Junk (“thanks”, “CTRL+C”) can be saved
+if the model calls the tool — there is no content allowlist.
+
 ## Partial Whisper is synchronous during the soft silence gap
 
 During adaptive endpointing, when soft silence is reached Jarvis briefly stops reading the microphone while it runs Whisper on the accumulated buffer and evaluates `seems_complete()`.

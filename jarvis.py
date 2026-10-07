@@ -8,6 +8,24 @@ import tempfile
 import time
 from pathlib import Path
 
+
+def _early_profile_from_argv(argv: list[str] | None = None) -> None:
+    """Set JARVIS_PROFILE from --profile before path-dependent imports."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--profile" and i + 1 < len(args):
+            os.environ["JARVIS_PROFILE"] = args[i + 1]
+            return
+        if a.startswith("--profile="):
+            os.environ["JARVIS_PROFILE"] = a.split("=", 1)[1]
+            return
+        i += 1
+
+
+_early_profile_from_argv()
+
 import numpy as np
 import sounddevice as sd
 import soundfile as sf
@@ -26,10 +44,6 @@ from features.audio.recording import (
 )
 from config import (
     CONFIG_PATH,
-    DEFAULT_HOME_CITY,
-    DEFAULT_HOME_COUNTRY,
-    DEFAULT_TIMEZONE,
-    DEFAULT_TTS_VOICE,
     DEFAULT_USER_NAME,
     GREETING_PHRASES,
     RESPONSES,
@@ -38,6 +52,8 @@ from config import (
     VOICE_EMBEDDINGS,
     VOICE_PROFILE,
     WAKE_BLOCK_SAMPLES,
+    apply_profile,
+    default_config as _default_config,
     ensure_dirs,
     DATA_DIR,
 )
@@ -76,24 +92,7 @@ def greeting_message(cfg) -> str:
 
 
 def default_config():
-    return {
-        "wake_threshold": 0.50,
-        "command_seconds": 20.0,
-        "cooldown_seconds": 1.0,
-        "language": "en",
-        "whisper_model": "medium.en", #medium recommended
-        "endpointing_enabled": True,
-        "soft_silence_seconds": 0.9,
-        "hard_silence_seconds": 2.2,
-        "speaker_verification": True,
-        "speaker_threshold": 0.45,
-        "user_name": DEFAULT_USER_NAME,
-        "tts_enabled": True,
-        "tts_voice": DEFAULT_TTS_VOICE,
-        "home_city": DEFAULT_HOME_CITY,
-        "home_country": DEFAULT_HOME_COUNTRY,
-        "calendar_timezone": DEFAULT_TIMEZONE,
-    }
+    return _default_config()
 
 
 def load_config():
@@ -104,6 +103,12 @@ def load_config():
         return cfg
     cfg = default_config()
     cfg.update(json.loads(CONFIG_PATH.read_text()))
+    if not (cfg.get("user_name") or "").strip():
+        cfg["user_name"] = DEFAULT_USER_NAME
+    if "models" not in cfg:
+        from config import default_models_config
+
+        cfg["models"] = default_models_config()
     return cfg
 
 
@@ -491,7 +496,7 @@ def process_one_command(
                 f"{(time.perf_counter() - start) * 1000:.1f}ms"
             )
 
-        print(f"[Tom] '{text}'")
+        print(f"[{user_name(cfg)}] '{text}'")
         text = (text or "").strip()
         if not text:
             bus.set_state("listening")
@@ -512,6 +517,7 @@ def process_one_command(
                 goodbye,
                 enabled=tts_enabled(cfg, dry_run),
             )
+            # reset_session runs in the outer loop; notice spoken there.
 
             return "goodbye", greeted
 
@@ -688,7 +694,7 @@ def run(args):
     spotify_poller = PlaybackPoller()
     spotify_poller.start()
 
-    from config import DEFAULT_DELAYED_JOBS_PATH
+    from config import DEFAULT_DELAYED_JOBS_PATH, TASKS_DIR
     from scheduling.delayed_job_service import DelayedJobService
     from scheduling.delivery import (
         drain_system_events,
@@ -697,7 +703,8 @@ def run(args):
     from scheduling.execution_policy import SessionLockProbe
     from scheduling.system_queue import SystemEventQueue
     from state.delayed_job_store import DelayedJobStore
-    from state.jarvis_state import DEFAULT_TASKS_PATH
+    from state.delivery_ledger import DeliveryLedger
+    from state.jarvis_state import default_tasks_path
     from state.task_reminder_use_cases import get_overdue_intentions
     from state.task_store import TaskStore
 
@@ -708,9 +715,10 @@ def run(args):
     last_recovery_brief: list[str] = []
     lock_probe = SessionLockProbe()
     delayed_jobs = DelayedJobStore(DEFAULT_DELAYED_JOBS_PATH)
+    delivery_ledger = DeliveryLedger(TASKS_DIR / "delivery_ledger.json")
     # Process-lifetime TaskStore for reconcile / pre-trigger reads.
     # Per-session JarvisState uses the same path (shared JSON).
-    process_tasks = TaskStore(DEFAULT_TASKS_PATH)
+    process_tasks = TaskStore(default_tasks_path())
     delayed_service = DelayedJobService(
         delayed_jobs,
         on_trigger=system_queue.put,
@@ -754,6 +762,7 @@ def run(args):
             probe=lock_probe,
             pending=pending_reminders,
             user_name=user_name,
+            ledger=delivery_ledger,
         )
         # Unlock recovery: concrete overdue brief + stash for next session.
         process_tasks.reload()
@@ -767,6 +776,7 @@ def run(args):
             user_name=user_name,
             overdue=overdue,
             on_spoken=_store_recovery_brief,
+            ledger=delivery_ledger,
         )
         return n
 
@@ -798,7 +808,10 @@ def run(args):
             # New session
             # ─────────────────────────────────────
 
-            state = JarvisState.create(delayed_jobs=delayed_jobs)
+            state = JarvisState.create(
+                delayed_jobs=delayed_jobs,
+                delivery_ledger=delivery_ledger,
+            )
             state.bind_tools(
                 delayed_job_service=delayed_service,
                 timezone=cfg.get("calendar_timezone") or DEFAULT_TIMEZONE,
@@ -830,6 +843,7 @@ def run(args):
                     probe=lock_probe,
                     pending=pending_reminders,
                     user_name=user_name,
+                    ledger=delivery_ledger,
                 )
                 process_tasks.reload()
                 delayed_jobs.reload()
@@ -844,6 +858,7 @@ def run(args):
                     user_name=user_name,
                     overdue=overdue,
                     on_spoken=on_spoken,
+                    ledger=delivery_ledger,
                 )
                 return n
 
@@ -913,6 +928,16 @@ def run(args):
                     print("[jarvis] Sleeping...")
 
                     state.reset_session()
+                    notice = state.pop_session_notice()
+                    if notice:
+                        bus.add_transcript("assistant", notice)
+                        speak(
+                            notice,
+                            enabled=tts_enabled(
+                                cfg,
+                                args.dry_run,
+                            ),
+                        )
                     session.invalidate()
                     bus.set_session(False)
 
@@ -940,6 +965,11 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description="Jarvis: wake word + local command assistant for Ubuntu")
+    parser.add_argument(
+        "--profile",
+        default=None,
+        help="Profile id (also JARVIS_PROFILE; default: default)",
+    )
     parser.add_argument("--once", action="store_true", help="procesar una activación y salir")
     parser.add_argument("--loop", action="store_true", help="escuchar continuamente (default)")
     parser.add_argument("--dry-run", action="store_true", help="reconocer sin ejecutar acciones")
@@ -966,6 +996,7 @@ def main():
         help="emparejar Google TV (PIN en la tele; HOST opcional)",
     )
     args = parser.parse_args()
+    apply_profile(args.profile)
 
     if args.calendar_auth:
         from tools.calendar import authenticate

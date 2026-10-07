@@ -51,6 +51,29 @@ Enroll your voice (required before first use):
 make voice
 ```
 
+### Profiles (`JARVIS_PROFILE`)
+
+Jarvis keeps each owner’s data under
+`~/.local/share/jarvis-assistant/profiles/<id>/` (voice, memory, tasks,
+`config.json`, `personality.md`). OAuth credentials live under
+`~/.config/jarvis-assistant/profiles/<id>/`. Shared caches (Piper voices,
+SpeechBrain) stay at the assistant data root, not per profile.
+
+```bash
+# First-run for a named profile (non-interactive)
+JARVIS_PROFILE=alice python -m jarvis_cli onboard --non-interactive \
+  --name Alice --city "Buenos Aires" --timezone America/Argentina/Buenos_Aires
+
+JARVIS_PROFILE=alice make voice   # enroll Alice
+JARVIS_PROFILE=alice make start   # or: python jarvis.py --profile alice --loop
+
+python -m jarvis_cli print-config --profile alice
+```
+
+Default profile id is `default`. Existing flat installs under
+`~/.local/share/jarvis-assistant/voice` are migrated into `profiles/default`
+on first use. See [docs/SMOKE.md](docs/SMOKE.md) (`make smoke-phase-0`).
+
 ## Quick Start
 
 ```bash
@@ -128,8 +151,9 @@ Playback control via Spotify Web API (**Premium** required). Voice can: now play
 3. Save credentials:
 
 ```bash
-mkdir -p ~/.config/jarvis-assistant
-cat > ~/.config/jarvis-assistant/spotify-credentials.json <<'EOF'
+# Path is profile-scoped (default profile shown). Override with JARVIS_PROFILE.
+mkdir -p ~/.config/jarvis-assistant/profiles/default
+cat > ~/.config/jarvis-assistant/profiles/default/spotify-credentials.json <<'EOF'
 {
   "client_id": "YOUR_CLIENT_ID",
   "client_secret": "YOUR_CLIENT_SECRET",

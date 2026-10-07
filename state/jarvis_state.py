@@ -5,17 +5,25 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from config import DEFAULT_DELAYED_JOBS_PATH, MEMORY_DIR, TASKS_DIR
+import config as _config
 from state.delayed_job_store import DelayedJobStore
+from state.delivery_ledger import DeliveryLedger
 from state.long_term_memory import LongTermMemory
 from state.plan_store import PlanStore
 from state.session_memory import SessionMemory
 from state.task_store import TaskStore
 
 
-DEFAULT_LTM_PATH = MEMORY_DIR / "long_term.json"
-DEFAULT_TASKS_PATH = TASKS_DIR / "tasks.json"
-DEFAULT_PLANS_PATH = TASKS_DIR / "plans.json"
+def default_tasks_path() -> Path:
+    return _config.TASKS_DIR / "tasks.json"
+
+
+def default_delivery_ledger_path() -> Path:
+    return _config.TASKS_DIR / "delivery_ledger.json"
+
+
+def default_pending_confirm_path() -> Path:
+    return _config.TASKS_DIR / "pending_confirm.json"
 
 
 @dataclass
@@ -25,6 +33,7 @@ class JarvisState:
     tasks: TaskStore
     plans: PlanStore
     delayed_jobs: DelayedJobStore
+    delivery_ledger: DeliveryLedger | None = None
 
     @classmethod
     def create(
@@ -36,19 +45,54 @@ class JarvisState:
         delayed_jobs_path: Path | None = None,
         session: SessionMemory | None = None,
         delayed_jobs: DelayedJobStore | None = None,
+        delivery_ledger: DeliveryLedger | None = None,
+        pending_confirm_path: Path | None = None,
+        sessions_db_path: Path | None = None,
+        bind_session_history: bool = True,
     ) -> JarvisState:
+        # Resolve under the active profile at call time (apply_profile may have run).
         jobs = delayed_jobs or DelayedJobStore(
-            delayed_jobs_path or DEFAULT_DELAYED_JOBS_PATH
+            delayed_jobs_path or _config.DEFAULT_DELAYED_JOBS_PATH
         )
+        ledger = delivery_ledger
+        if ledger is None:
+            ledger = DeliveryLedger(default_delivery_ledger_path())
+        mem = session or SessionMemory()
+        mem.attach_pending_store(
+            pending_confirm_path or default_pending_confirm_path()
+        )
+
+        if bind_session_history:
+            cls._try_attach_session_history(mem, sessions_db_path)
+
         state = cls(
-            session=session or SessionMemory(),
-            long_term=LongTermMemory(ltm_path or DEFAULT_LTM_PATH),
-            tasks=TaskStore(tasks_path or DEFAULT_TASKS_PATH),
-            plans=PlanStore(plans_path or DEFAULT_PLANS_PATH),
+            session=mem,
+            long_term=LongTermMemory(
+                ltm_path or (_config.MEMORY_DIR / "long_term.json")
+            ),
+            tasks=TaskStore(tasks_path or default_tasks_path()),
+            plans=PlanStore(plans_path or (_config.TASKS_DIR / "plans.json")),
             delayed_jobs=jobs,
+            delivery_ledger=ledger,
         )
         state.bind_tools()
         return state
+
+    @staticmethod
+    def _try_attach_session_history(
+        mem: SessionMemory,
+        sessions_db_path: Path | None,
+    ) -> None:
+        try:
+            from state.session_history import SessionHistoryStore
+
+            db = sessions_db_path or (_config.SESSIONS_DIR / "history.db")
+            hist = SessionHistoryStore(db)
+            mem.attach_history_hook(hist.append)
+            # Stash for tools.bind
+            mem._history_store = hist  # type: ignore[attr-defined]
+        except Exception:
+            pass
 
     def bind_tools(
         self,
@@ -71,6 +115,34 @@ class JarvisState:
             self.tasks,
             service=delayed_job_service,
         )
+        try:
+            from tools import plan_tools
+
+            plan_tools.bind(self.plans)
+        except Exception:
+            pass
+        try:
+            from tools import session_search_tools
+
+            store = getattr(self.session, "_history_store", None)
+            if store is not None:
+                session_search_tools.bind(store)
+        except Exception:
+            pass
 
     def reset_session(self) -> None:
         self.session.reset()
+
+    def pop_session_notice(self) -> str | None:
+        return self.session.pop_session_notice()
+
+
+# jarvis.py: TaskStore(DEFAULT_TASKS_PATH) — Path-like that tracks profile.
+class _TasksPathProxy(Path):
+    """Deprecated path proxy; prefer default_tasks_path()."""
+
+
+# Keep a real Path alias updated is hard; export a function-backed Path each access.
+# Tests/jarvis import this name — resolve at use via __class_getitem__ won't work.
+# Use a simple Path at module load that jarvis recreates via config after apply_profile.
+DEFAULT_TASKS_PATH = _config.TASKS_DIR / "tasks.json"
