@@ -763,6 +763,7 @@ def run(args):
             pending=pending_reminders,
             user_name=user_name,
             ledger=delivery_ledger,
+            cfg=cfg,
         )
         # Unlock recovery: concrete overdue brief + stash for next session.
         process_tasks.reload()
@@ -815,6 +816,7 @@ def run(args):
             state.bind_tools(
                 delayed_job_service=delayed_service,
                 timezone=cfg.get("calendar_timezone") or DEFAULT_TIMEZONE,
+                cfg=cfg,
             )
             if last_recovery_brief:
                 state.session.remember_assistant(last_recovery_brief[0])
@@ -844,6 +846,7 @@ def run(args):
                     pending=pending_reminders,
                     user_name=user_name,
                     ledger=delivery_ledger,
+                    cfg=cfg,
                 )
                 process_tasks.reload()
                 delayed_jobs.reload()

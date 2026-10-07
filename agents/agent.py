@@ -13,8 +13,10 @@ from tools import scene as scene_api
 from tools import spotify as spotify_api
 from tools import tv as tv_api
 from tools import memory_tools
+from tools import plan_tools
 from tools import reminder_tools
 from tools import session_search_tools
+from tools import specialist_tools
 from tools import task_tools
 from config import CTX_LENGTH, MODEL
 from agents.llm_client import (
@@ -469,6 +471,11 @@ TOOLS = {
     "memory_remove": memory_tools.memory_remove,
     "session_search": session_search_tools.session_search,
     "session_browse": session_search_tools.session_browse,
+    "ask_specialist": specialist_tools.ask_specialist,
+    "run_job": specialist_tools.run_job,
+    "plan_create": plan_tools.plan_create,
+    "plan_list": plan_tools.plan_list,
+    "plan_add_task": plan_tools.plan_add_task,
     "tasks_create": task_tools.tasks_create,
     "tasks_create_many": task_tools.tasks_create_many,
     "tasks_list": task_tools.tasks_list,
@@ -630,6 +637,26 @@ TOOL_METADATA = {
     "session_browse": {
         "summary": "List recent past conversation turns",
         "example": "What were the last things we talked about?",
+    },
+    "ask_specialist": {
+        "summary": "Ask a sandboxed specialist (code/research/write) now",
+        "example": "Have the coding agent explain this error",
+    },
+    "run_job": {
+        "summary": "Queue a specialist job and report back later",
+        "example": "Research that topic and tell me when you are done",
+    },
+    "plan_create": {
+        "summary": "Create a plan to group related tasks",
+        "example": "Start a plan for the birthday gifts",
+    },
+    "plan_list": {
+        "summary": "List plans",
+        "example": "What plans do I have?",
+    },
+    "plan_add_task": {
+        "summary": "Attach a task id to a plan",
+        "example": "Add that task to the birthday plan",
     },
     "tasks_create": {
         "summary": "Create one open undated task (no deadline)",

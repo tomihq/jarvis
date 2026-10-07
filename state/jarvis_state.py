@@ -99,6 +99,7 @@ class JarvisState:
         delayed_job_service=None,
         *,
         timezone: str | None = None,
+        cfg: dict | None = None,
     ) -> None:
         """Wire tool modules to these store instances."""
         from config import DEFAULT_TIMEZONE
@@ -127,6 +128,20 @@ class JarvisState:
             store = getattr(self.session, "_history_store", None)
             if store is not None:
                 session_search_tools.bind(store)
+        except Exception:
+            pass
+        try:
+            from agents.agent import TOOLS
+            from agents.model_router import ModelRouter
+            from tools import specialist_tools
+
+            specialist_tools.bind(
+                cfg or {},
+                tools=TOOLS,
+                delayed_jobs=self.delayed_jobs,
+                service=delayed_job_service,
+                router=ModelRouter(cfg or {}),
+            )
         except Exception:
             pass
 

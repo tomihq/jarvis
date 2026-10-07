@@ -78,18 +78,20 @@ Deberías ver: `core packs: search, no skills OK` → `web_search citations` →
 
 ## Fase 4 — Coordinador + otro modelo por rol
 
-**Qué probás:** Opus (o fake) solo en `code`.
+**Qué probás:** specialist sandbox + model binding (fake/Anthropic fallback).
 
 ```bash
 make smoke-phase-4
 ```
 
-**AL TOQUE:**  
-1. En perfil: `specialists.code.provider=fake` (tests) o anthropic + key.  
-2. “Pedile al coding agent que revise este approach de errores en Go” → `ask_specialist(code)` usa ese provider.  
-3. “Qué hora es / mute” → **no** llama a Opus.  
-4. Sin API key → mensaje claro o fallback Ollama, no crash.  
-5. “Investigá X y avisame” → job async; te avisa después (no congela el mic).
+Deberías ver: `coordinator packs OK` → `sandbox allowlist OK` → `anthropic no-key fallback` → `ask_specialist code→fake` → `run_job queued` → `plan_create` → `✓ smoke-phase-4 OK`.
+
+**AL TOQUE (voz, opcional):**  
+1. En `config.json` del perfil: `"specialists": {"code": {"provider": "fake"|"ollama"|"anthropic", "model": "…"}}`.  
+2. Pedile algo de code al “coding agent” → `ask_specialist`.  
+3. Mute / reminder → no usa el modelo del specialist.  
+4. Sin API key de Anthropic → fallback a Ollama (log/note).  
+5. “Investigá X y avisame” → `run_job` async.
 
 ---
 

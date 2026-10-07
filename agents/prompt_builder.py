@@ -20,6 +20,8 @@ CORE_PACK_IDS: frozenset[str] = frozenset(
         "tasks",
         "weather",
         "web_search",
+        "specialists",
+        "plans",
     }
 )
 
@@ -233,6 +235,25 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
         id="web_search",
         tools=("web_search",),
         prompt_file=None,
+        enabled=lambda: True,
+    ),
+    ToolPromptPack(
+        id="specialists",
+        tools=(
+            "ask_specialist",
+            "run_job",
+        ),
+        prompt_file="tools/specialists.txt",
+        enabled=lambda: True,
+    ),
+    ToolPromptPack(
+        id="plans",
+        tools=(
+            "plan_create",
+            "plan_list",
+            "plan_add_task",
+        ),
+        prompt_file="tools/plans.txt",
         enabled=lambda: True,
     ),
     ToolPromptPack(

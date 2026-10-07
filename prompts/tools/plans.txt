@@ -1,0 +1,9 @@
+AVAILABLE PLAN TOOLS
+
+- plan_create
+- plan_list
+- plan_add_task
+
+Plans group related tasks / specialist jobs. They do not replace
+tasks or reminders. Use sparingly for multi-step work the user wants
+tracked as one project.

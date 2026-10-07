@@ -101,6 +101,30 @@ def recovery_offer_speech(
     return recovery_brief_speech(items, user_name=user_name)
 
 
+def _specialist_speech(
+    event: ReminderTriggered,
+    *,
+    user_name: str,
+    cfg: dict | None,
+) -> str:
+    """Run specialist_job payload and build a spoken line."""
+    from tools.specialist_tools import execute_specialist_job_payload
+
+    result = execute_specialist_job_payload(
+        dict(event.payload or {}),
+        cfg=cfg,
+    )
+    name = (user_name or "friend").strip() or "friend"
+    role = str((event.payload or {}).get("role") or "specialist")
+    if result.get("ok"):
+        summary = str(result.get("summary") or "").strip()
+        if not summary:
+            summary = "the specialist finished, but had nothing to say."
+        return f"Hey {name}, your {role} agent says: {summary}"
+    err = str(result.get("error") or "unknown error")
+    return f"Hey {name}, I couldn't finish the {role} job: {err}"
+
+
 def try_deliver_reminder(
     event: ReminderTriggered,
     *,
@@ -110,8 +134,9 @@ def try_deliver_reminder(
     pending: list[ReminderTriggered] | None = None,
     user_name: str = "friend",
     ledger: DeliveryLedger | None = None,
+    cfg: dict | None = None,
 ) -> bool:
-    """Deliver one reminder if policy allows (unlocked at fire time).
+    """Deliver one reminder/specialist job if policy allows.
 
     Returns True if delivered (or skipped as already spoken — still counts
     as handled for the queue).
@@ -119,6 +144,7 @@ def try_deliver_reminder(
     """
     job = _short(event.job_id)
     msg = str(event.payload.get("message") or "")[:64]
+    is_specialist = (event.type or "") == "specialist_job"
 
     if ledger is not None and ledger.was_spoken(event.job_id):
         print(
@@ -140,10 +166,14 @@ def try_deliver_reminder(
             pending.append(event)
         return False
 
-    line = reminder_speech(event, user_name=user_name)
-    print(
-        f"[reminder] DISPATCH id={job} → TTS  spoken={line!r}"
-    )
+    if is_specialist:
+        line = _specialist_speech(event, user_name=user_name, cfg=cfg)
+        print(f"[specialist] DISPATCH id={job} → TTS  spoken={line!r}")
+    else:
+        line = reminder_speech(event, user_name=user_name)
+        print(
+            f"[reminder] DISPATCH id={job} → TTS  spoken={line!r}"
+        )
     if add_transcript is not None:
         add_transcript("assistant", line)
     speak(line)
@@ -162,6 +192,7 @@ def drain_system_events(
     pending: list[ReminderTriggered] | None = None,
     user_name: str = "friend",
     ledger: DeliveryLedger | None = None,
+    cfg: dict | None = None,
 ) -> int:
     """Deliver unlocked fires; defer locked ones into pending."""
     delivered = 0
@@ -183,6 +214,7 @@ def drain_system_events(
             pending=pending,
             user_name=user_name,
             ledger=ledger,
+            cfg=cfg,
         ):
             delivered += 1
     return delivered
@@ -217,17 +249,25 @@ def offer_deferred_recovery(
     ):
         return 0
 
+    # Specialist jobs are not part of the overdue reminder brief; keep them
+    # in ``pending`` for a later try_deliver_reminder pass.
+    reminder_pending = [
+        e for e in pending if (e.type or "reminder") != "specialist_job"
+    ]
+    if not reminder_pending:
+        return 0
+
     # Prefer durable overdue; merge deferred for standalone-only fires.
     items = list(overdue or [])
     seen = {item.reminder_id for item in items}
-    for item in deferred_as_intentions(pending):
+    for item in deferred_as_intentions(reminder_pending):
         if item.reminder_id in seen:
             continue
         items.append(item)
         seen.add(item.reminder_id)
 
     if not items:
-        items = deferred_as_intentions(pending)
+        items = deferred_as_intentions(reminder_pending)
 
     # Drop jobs already spoken (bound duplicate-speak on recovery path).
     if ledger is not None:
@@ -240,18 +280,26 @@ def offer_deferred_recovery(
                 continue
             still.append(event)
         pending[:] = still
-        if not pending:
+        reminder_pending = [
+            e
+            for e in pending
+            if (e.type or "reminder") != "specialist_job"
+        ]
+        if not reminder_pending:
             return 0
         items = [i for i in items if i.reminder_id not in ledger.spoken_ids()]
         if not items:
-            items = deferred_as_intentions(pending)
+            items = deferred_as_intentions(reminder_pending)
 
     line = recovery_brief_speech(items, user_name=user_name)
     if not line:
-        pending.clear()
+        # Clear only reminder events; leave specialist_job entries.
+        pending[:] = [
+            e for e in pending if (e.type or "") == "specialist_job"
+        ]
         return 0
 
-    count = len(pending)
+    count = len(reminder_pending)
     if on_spoken is not None:
         on_spoken(line)
     print(f"[reminder] RECOVERY BRIEF → TTS  spoken={line!r}")
@@ -259,8 +307,10 @@ def offer_deferred_recovery(
         add_transcript("assistant", line)
     speak(line)
     if ledger is not None:
-        for event in pending:
+        for event in reminder_pending:
             ledger.mark_spoken(event.job_id)
-    pending.clear()
+    pending[:] = [
+        e for e in pending if (e.type or "") == "specialist_job"
+    ]
     print(f"[reminder] RECOVERY SPOKEN count={count}")
     return count

@@ -43,6 +43,13 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     assert "memory_remember" in memory.tools
     assert memory.prompt_file == "tools/memory.txt"
 
+    specialists = next(p for p in TOOL_PROMPT_PACKS if p.id == "specialists")
+    assert "ask_specialist" in specialists.tools
+    assert "run_job" in specialists.tools
+
+    plans = next(p for p in TOOL_PROMPT_PACKS if p.id == "plans")
+    assert "plan_create" in plans.tools
+
     tasks = next(p for p in TOOL_PROMPT_PACKS if p.id == "tasks")
     assert "tasks_complete" in tasks.tools
     assert "tasks_propose_deadline" in tasks.tools

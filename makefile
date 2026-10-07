@@ -301,7 +301,7 @@ smoke-phase-2: check-setup
 smoke-phase-3: check-setup
 	@$(PYTHON) scripts/smoke_phase_3.py
 
-# Phase 4: ModelRouter + ask_specialist + plans (tmp profile, no voice).
+# Phase 4: ModelRouter + ask_specialist/run_job + plans (tmp profile, no voice).
 smoke-phase-4: check-setup
 	@$(PYTHON) scripts/smoke_phase_4.py
 
