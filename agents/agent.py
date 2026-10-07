@@ -838,8 +838,10 @@ class Agent:
             source_user_text=(pending or {}).get("source_user_text") or "",
         )
 
-        # Host provenance for memory write policy (not model-supplied).
-        memory_tools.set_turn_user_text(text)
+        # Host provenance for write policies (not model-supplied).
+        from tools.turn_context import clear_turn_user_text, set_turn_user_text
+
+        set_turn_user_text(text)
         try:
             return self._ask_loop(
                 turn=turn,
@@ -850,7 +852,7 @@ class Agent:
                 on_clear_stream=on_clear_stream,
             )
         finally:
-            memory_tools.clear_turn_user_text()
+            clear_turn_user_text()
 
     def _ask_loop(
         self,

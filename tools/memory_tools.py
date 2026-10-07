@@ -11,10 +11,14 @@ from state.memory_write_policy import (
     authorize_memory_write,
 )
 from state.models import MemoryKind, MemoryScope
+from tools.turn_context import (
+    clear_turn_user_text,
+    set_turn_user_text,
+    turn_user_text,
+)
 
 _ltm: LongTermMemory | None = None
 _default_source: str = "general"
-_turn_user_text: str = ""
 
 _KINDS: tuple[MemoryKind, ...] = (
     "preference",
@@ -128,20 +132,6 @@ def bind(long_term: LongTermMemory, source: str = "general") -> None:
     _default_source = source
 
 
-def set_turn_user_text(text: str | None) -> None:
-    """Host provenance for this agent turn (not model-supplied)."""
-    global _turn_user_text
-    _turn_user_text = (text or "").strip()
-
-
-def clear_turn_user_text() -> None:
-    set_turn_user_text("")
-
-
-def turn_user_text() -> str:
-    return _turn_user_text
-
-
 def _store() -> LongTermMemory:
     if _ltm is None:
         raise RuntimeError("Long-term memory is not bound")
@@ -212,7 +202,7 @@ def memory_remember(
             kind=kind_res,
             scope=scope_res,
             always_inject=bool(always_inject),
-            user_text=_turn_user_text,
+            user_text=turn_user_text(),
         )
     )
     if not decision.ok:

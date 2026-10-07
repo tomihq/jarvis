@@ -11,6 +11,12 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
+from state.due_utterance_policy import (
+    CODE_TIME_UNKNOWN,
+    authorize_dated_propose,
+    is_missing_clock_error,
+    time_ask_for,
+)
 from state.models import ResolveResult, Task, TaskStatus
 from state.session_memory import SessionMemory
 from state.task_store import TaskStore
@@ -19,6 +25,7 @@ from tools.datetime_convert import (
     get_current_datetime_payload,
     resolve_due_fields,
 )
+from tools.turn_context import turn_user_text
 
 DueType = Literal["absolute", "relative"]
 RelativeUnit = Literal[
@@ -244,6 +251,14 @@ def _build_pending(
         now=now,
     )
     if err is not None:
+        if is_missing_clock_error(err.get("error") if isinstance(err, dict) else None):
+            ask = time_ask_for(turn_user_text())
+            return None, {
+                "ok": False,
+                "error": err.get("error") if isinstance(err, dict) else str(err),
+                "code": CODE_TIME_UNKNOWN,
+                "ask": ask,
+            }
         return None, err
     assert due is not None and due_utc is not None and local_label is not None
     pending: dict[str, Any] = {
@@ -395,6 +410,14 @@ def tasks_propose_deadline(
         tags: Optional comma-separated tags. OMIT if unused — do not
             send an empty string placeholder.
     """
+    time_gate = authorize_dated_propose(turn_user_text())
+    if not time_gate.ok:
+        return {
+            "ok": False,
+            "error": time_gate.error,
+            "code": time_gate.code,
+            "ask": time_gate.ask,
+        }
     if not (title or "").strip():
         return {"ok": False, "error": "title is required"}
     tag_list = [
@@ -452,6 +475,14 @@ def reminders_propose(
             as a placeholder.
         task_id: Optional existing task to link. OMIT if unused.
     """
+    time_gate = authorize_dated_propose(turn_user_text())
+    if not time_gate.ok:
+        return {
+            "ok": False,
+            "error": time_gate.error,
+            "code": time_gate.code,
+            "ask": time_gate.ask,
+        }
     if not (message or "").strip():
         return {"ok": False, "error": "message is required"}
     pending, err = _build_pending(

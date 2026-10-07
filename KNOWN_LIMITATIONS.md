@@ -46,6 +46,16 @@ one-shot speech objects are rejected. Vague asks with no payload still
 force a clarify question; `not_authorized` / `not_durable` do not — the
 model must respond/act normally. This is not full NLU; edge cases remain.
 
+## Reminder inventory is store-backed; clock-less day-parts ask
+
+List and cancel speech is rewritten from `reminders_list` /
+`reminders_cancel` results (`cancelled_jobs` + `remaining`). The model
+must not invent leftovers (“Buy gifts”). “Later today” / “tomorrow”
+without a clock is `time_unknown`: the host asks when and does not
+accept an invented `local_datetime`. This is still heuristic, not full
+temporal NLU. A visual reminder widget synced to the same store is not
+shipped yet — spoken SSOT is the current trust surface.
+
 ## Partial Whisper is synchronous during the soft silence gap
 
 During adaptive endpointing, when soft silence is reached Jarvis briefly stops reading the microphone while it runs Whisper on the accumulated buffer and evaluates `seems_complete()`.

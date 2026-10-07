@@ -88,8 +88,10 @@ compute the ISO for relative times.
    `relative_unit`. Do NOT call `get_current_datetime` to invent an
    absolute ISO for these — the host resolves against now.
 
-3. If time is missing ("Remind me September 30") → ask what time.
-   Do not propose or create yet.
+3. If time is missing or only a day-part ("Remind me September 30",
+   "later today", "tomorrow", "this afternoon") → ask what time.
+   Do not propose, invent a clock, or create yet. The host rejects
+   those proposes and will ask for you.
 
 4. If the expression is genuinely ambiguous ("09/10") → ask which
    interpretation. Do not silently pick one.

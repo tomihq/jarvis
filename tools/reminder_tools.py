@@ -10,9 +10,11 @@ from typing import Literal
 
 from scheduling.delayed_job_service import DelayedJobService
 from state.delayed_job_store import DelayedJobStore
+from state.due_utterance_policy import except_keep_from_utterance
 from state import task_reminder_use_cases as use_cases
 from state.task_store import TaskStore
 from tools.task_tools import resolve_due
+from tools.turn_context import turn_user_text
 
 DueType = Literal["absolute", "relative"]
 RelativeUnit = Literal[
@@ -133,28 +135,56 @@ def reminders_propose(
     )
 
 
+def _job_title(job) -> str:
+    tasks = _task_store()
+    tasks.reload()
+    if job.task_id:
+        task = tasks.get(job.task_id)
+        if task is not None and (task.title or "").strip():
+            return task.title.strip()
+    payload = job.payload if isinstance(job.payload, dict) else {}
+    return str(payload.get("message") or "").strip()
+
+
+def _job_haystack(job) -> str:
+    payload = job.payload if isinstance(job.payload, dict) else {}
+    parts = [
+        _job_title(job),
+        str(payload.get("message") or ""),
+    ]
+    return " ".join(parts).casefold()
+
+
+def _job_out(job) -> dict:
+    row = job.to_dict()
+    row["title"] = _job_title(job)
+    return row
+
+
+def _remaining_jobs() -> list[dict]:
+    return [_job_out(j) for j in _job_store().list_pending()]
+
+
+def _cancel_jobs(jobs: list) -> list:
+    store = _job_store()
+    service = _service
+    cancelled = []
+    for job in jobs:
+        if service is not None:
+            service.cancel(job.id)
+        else:
+            store.cancel(job.id)
+        cancelled.append(store.get(job.id) or job)
+    return cancelled
+
+
 def reminders_list() -> dict:
     """List pending delayed jobs with display title for speech.
 
     Prefer the linked Task title when present; fall back to the spoken
     payload message for standalone nudges.
     """
-    pending = _job_store().list_pending()
-    tasks = _task_store()
-    tasks.reload()
-    jobs_out: list[dict] = []
-    for job in pending:
-        row = job.to_dict()
-        title = ""
-        if job.task_id:
-            task = tasks.get(job.task_id)
-            if task is not None and (task.title or "").strip():
-                title = task.title.strip()
-        if not title:
-            payload = job.payload if isinstance(job.payload, dict) else {}
-            title = str(payload.get("message") or "").strip()
-        row["title"] = title
-        jobs_out.append(row)
+    jobs_out = _remaining_jobs()
     return {
         "ok": True,
         "count": len(jobs_out),
@@ -166,94 +196,125 @@ def reminders_cancel(
     job_id: str | None = None,
     message_contains: str | None = None,
     all_pending: bool = False,
+    except_contains: str | None = None,
 ) -> dict:
     """
-    Cancel pending reminder(s).
+    Cancel pending reminder(s). Speak only from cancelled_jobs + remaining.
 
-    Use when the user asks to delete / cancel / clear reminders.
     Prefer job_id from reminders_list. For "cancel all reminders",
-    pass all_pending=True.
+    pass all_pending=True. For "remove all except X", pass except_contains
+    or rely on the host parsing "except X" from the user utterance.
 
     Args:
         job_id: Exact delayed-job id when known.
-        message_contains: Substring of the reminder message to match.
-        all_pending: If true, cancel every pending reminder.
+        message_contains: Substring of title or message to match.
+        all_pending: If true, cancel every pending reminder (minus except).
+        except_contains: Keep jobs whose title/message contain this text.
     """
     store = _job_store()
-    service = _service
-
-    if all_pending:
-        pending = list(store.list_pending())
-        cancelled = []
-        for job in pending:
-            if service is not None:
-                service.cancel(job.id)
-            else:
-                store.cancel(job.id)
-            cancelled.append(store.get(job.id) or job)
+    keep_needle = (except_contains or "").strip() or except_keep_from_utterance(
+        turn_user_text()
+    )
+    if keep_needle:
+        keep_cf = keep_needle.casefold()
+        keepers = [
+            j for j in store.list_pending() if keep_cf in _job_haystack(j)
+        ]
+        if not keepers:
+            return {
+                "ok": False,
+                "error": (
+                    f"except {keep_needle!r} matched no pending reminder "
+                    "— nothing was cancelled"
+                ),
+                "code": "except_not_found",
+                "cancelled_jobs": [],
+                "remaining": _remaining_jobs(),
+            }
+        targets = [
+            j for j in store.list_pending() if keep_cf not in _job_haystack(j)
+        ]
+        cancelled = _cancel_jobs(targets)
+        remaining = _remaining_jobs()
         print(
-            f"[reminder] CANCEL all — {len(cancelled)} job(s)"
+            f"[reminder] CANCEL except {keep_needle!r} — "
+            f"{len(cancelled)} removed, {len(remaining)} kept"
         )
         return {
             "ok": True,
             "count": len(cancelled),
-            "cancelled_jobs": [
-                j.to_dict() for j in cancelled if j is not None
-            ],
+            "cancelled_jobs": [_job_out(j) for j in cancelled if j is not None],
+            "remaining": remaining,
+        }
+
+    if all_pending:
+        pending = list(store.list_pending())
+        cancelled = _cancel_jobs(pending)
+        print(f"[reminder] CANCEL all — {len(cancelled)} job(s)")
+        remaining = _remaining_jobs()
+        return {
+            "ok": True,
+            "count": len(cancelled),
+            "cancelled_jobs": [_job_out(j) for j in cancelled if j is not None],
+            "remaining": remaining,
         }
 
     if job_id:
         before = store.get(job_id)
         if before is None:
-            return {"ok": False, "error": f"Unknown job id: {job_id}"}
+            return {
+                "ok": False,
+                "error": f"Unknown job id: {job_id}",
+                "remaining": _remaining_jobs(),
+            }
         if before.status != "pending":
             return {
                 "ok": False,
                 "error": f"Job is not pending (status={before.status})",
                 "job": before.to_dict(),
+                "remaining": _remaining_jobs(),
             }
-        if service is not None:
-            job = service.cancel(job_id)
-        else:
-            job = store.cancel(job_id)
+        cancelled = _cancel_jobs([before])
+        remaining = _remaining_jobs()
         return {
             "ok": True,
-            "count": 1 if job else 0,
-            "cancelled_jobs": [job.to_dict()] if job else [],
+            "count": len(cancelled),
+            "cancelled_jobs": [_job_out(j) for j in cancelled if j is not None],
+            "remaining": remaining,
         }
 
     if not message_contains or not str(message_contains).strip():
         return {
             "ok": False,
             "error": "Provide job_id, message_contains, or all_pending=True",
+            "remaining": _remaining_jobs(),
         }
 
     needle = message_contains.casefold().strip()
     matches = [
-        j
-        for j in store.list_pending()
-        if needle in str(j.payload.get("message") or "").casefold()
+        j for j in store.list_pending() if needle in _job_haystack(j)
     ]
     if not matches:
-        return {"ok": False, "error": "No matching pending reminder"}
+        return {
+            "ok": False,
+            "error": "No matching pending reminder",
+            "remaining": _remaining_jobs(),
+        }
     if len(matches) > 1:
         return {
             "ok": False,
             "error": "ambiguous",
-            "candidates": [j.to_dict() for j in matches[:5]],
+            "candidates": [_job_out(j) for j in matches[:5]],
+            "remaining": _remaining_jobs(),
         }
 
-    job = matches[0]
-    if service is not None:
-        cancelled = service.cancel(job.id)
-    else:
-        cancelled = store.cancel(job.id)
+    cancelled = _cancel_jobs(matches)
+    remaining = _remaining_jobs()
     return {
         "ok": True,
-        "count": 1 if cancelled else 0,
-        "cancelled_jobs": (
-            [cancelled.to_dict()] if cancelled else []
-        ),
+        "count": len(cancelled),
+        "cancelled_jobs": [_job_out(j) for j in cancelled if j is not None],
+        "remaining": remaining,
     }
 
 

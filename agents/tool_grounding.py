@@ -813,6 +813,16 @@ def tasks_propose_confirmation(result: dict) -> str | None:
         active_ask = (result.get("active_ask") or "").strip()
         if active_ask:
             return active_ask
+        ask = (result.get("ask") or "").strip()
+        if ask:
+            return ask
+        from state.due_utterance_policy import (
+            TIME_ASK_FALLBACK,
+            is_missing_clock_error,
+        )
+
+        if is_missing_clock_error(str(result.get("error") or "")):
+            return TIME_ASK_FALLBACK
         return f"Couldn't prepare that: {result.get('error', 'error')}"
     ask = (result.get("ask") or "").strip()
     if ask:
@@ -862,6 +872,51 @@ def tasks_reschedule_reminder_confirmation(result: dict) -> str | None:
     if clock:
         return f'Got it — I\'ll remind you about "{title}" at {clock}.'
     return f'Got it — "{title}" reminder moved.'
+
+
+def _reminder_label(job: dict) -> str:
+    payload = job.get("payload") or {}
+    return (
+        plain_title(
+            str(job.get("title") or payload.get("message") or "reminder")
+        )
+        or "reminder"
+    )
+
+
+def reminders_cancel_confirmation(result: dict) -> str | None:
+    """Speak only cancelled + remaining from the store snapshot."""
+    if result.get("ok") is False:
+        remaining = result.get("remaining") or []
+        err = str(result.get("error") or "error")
+        if remaining:
+            kept = ", ".join(f'"{_reminder_label(j)}"' for j in remaining)
+            return f"Couldn't cancel that ({err}). Still pending: {kept}."
+        return f"Couldn't cancel that: {err}"
+    cancelled = result.get("cancelled_jobs") or []
+    remaining = result.get("remaining")
+    if remaining is None:
+        remaining = []
+    removed = [_reminder_label(j) for j in cancelled]
+    kept = [_reminder_label(j) for j in remaining]
+    if not removed and not kept:
+        return "You don't have any pending reminders."
+    parts: list[str] = []
+    if removed:
+        if len(removed) == 1:
+            parts.append(f'I removed "{removed[0]}"')
+        else:
+            body = ", ".join(f'"{t}"' for t in removed)
+            parts.append(f"I removed {body}")
+    if kept:
+        if len(kept) == 1:
+            parts.append(f'"{kept[0]}" is still pending')
+        else:
+            body = ", ".join(f'"{t}"' for t in kept)
+            parts.append(f"still pending: {body}")
+    elif removed:
+        parts.append("You don't have any pending reminders now")
+    return ". ".join(parts) + "."
 
 
 def reminders_list_confirmation(result: dict) -> str | None:
@@ -1044,6 +1099,7 @@ TASKS_RULE = ActionGroundingRule(
         "tasks_confirm_pending": tasks_confirm_pending_confirmation,
         "tasks_discard_pending": tasks_discard_pending_confirmation,
         "reminders_list": reminders_list_confirmation,
+        "reminders_cancel": reminders_cancel_confirmation,
         "tasks_list": tasks_list_confirmation,
         "tasks_complete": tasks_complete_confirmation,
         "tasks_reschedule_reminder": tasks_reschedule_reminder_confirmation,
