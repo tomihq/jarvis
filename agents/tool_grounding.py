@@ -279,8 +279,15 @@ class ToolGrounding:
             )
 
         for rule in self._rules:
+            if not rule.claims(answer):
+                continue
             used = bool(tools_used & rule.tools)
-            if not (rule.claims(answer) and not used):
+            # Memory write claims need a successful remember confirmation,
+            # not merely that a memory tool was attempted (empty content
+            # returns ok=False and must not authorize "I've remembered").
+            if rule.name == "memory":
+                used = "memory" in self._confirmations
+            if used:
                 continue
             if rule.name not in self._retried:
                 self._retried.add(rule.name)
@@ -872,10 +879,68 @@ TASKS_RULE = ActionGroundingRule(
     },
 )
 
+
+def memory_remember_confirmation(result: dict) -> str | None:
+    if not isinstance(result, dict) or result.get("ok") is not True:
+        return None
+    entry = result.get("entry") or {}
+    content = (entry.get("content") or "").strip()
+    if not content:
+        return None
+    snippet = content if len(content) <= 80 else content[:77] + "…"
+    return f"Got it — I'll remember that ({snippet})."
+
+
+MEMORY_RULE = ActionGroundingRule(
+    name="memory",
+    tools=frozenset(
+        {
+            "memory_remember",
+            "memory_replace",
+            "memory_remove",
+            "memory_list",
+            "memory_recall",
+        }
+    ),
+    claim_pattern=re.compile(
+        r"("
+        # Past / completed persistence claims only (not soft "I'll keep
+        # that in mind" acknowledgments).
+        r"\bI(" + _APOS + r"ve| have)\s+(successfully\s+)?"
+        r"(remembered|stored|saved)\b|"
+        r"\b(successfully\s+)?(remembered|stored|saved)\s+(that|it|this|"
+        r"something|your)\b|"
+        r"\b(entry|memory)\s+(is|was)\s+stored\b|"
+        r"\b(stored|saved)\s+in\s+(my\s+)?memory\b|"
+        r"\bwith\s+the\s+ID\b|"
+        r"\b(lo|la)\s+(guard[eé]|record[eé]|acord[eé])\b|"
+        r"\b(ya\s+)?(lo|la)\s+(guard[eé]|record[eé]|acord[eé])\b|"
+        r"\bqued[oó]\s+guardad[oa]\b"
+        r")",
+        re.IGNORECASE,
+    ),
+    nudge=(
+        "[Jarvis runtime] You claimed you remembered or stored something "
+        "without a successful memory tool this turn. If the user did not "
+        "say WHAT to remember, ask that one question — do not invent "
+        "content or a memory id. If they did give concrete content, call "
+        "memory_remember (or replace) now, then confirm from the tool "
+        "result only."
+    ),
+    fallback=(
+        "I need to know exactly what to remember — tell me the detail "
+        "and I'll store it for real."
+    ),
+    confirmers={
+        "memory_remember": memory_remember_confirmation,
+    },
+)
+
 DEFAULT_RULES: list[ActionGroundingRule] = [
     SPOTIFY_RULE,
     TV_RULE,
     TASKS_RULE,
+    MEMORY_RULE,
 ]
 
 

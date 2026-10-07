@@ -44,6 +44,45 @@ class LLMClient(Protocol):
     ) -> Iterator[Any]: ...
 
 
+def coerce_chat_message(
+    message: Any,
+    *,
+    default_role: str = "assistant",
+) -> dict[str, Any]:
+    """Normalize chat messages to plain dicts for the Ollama client.
+
+    Streamed rounds used to append ``SimpleNamespace`` assistant messages
+    without ``role``. The next request then crashed with
+    ``'types.SimpleNamespace' object is not iterable`` — which surfaced
+    to the user as \"I couldn't process that request.\"
+    """
+    if isinstance(message, dict):
+        out = dict(message)
+        if not out.get("role"):
+            out["role"] = default_role
+        if out.get("content") is None:
+            out["content"] = ""
+        return out
+
+    role = getattr(message, "role", None) or default_role
+    content = getattr(message, "content", None)
+    if content is None:
+        content = ""
+    out = {"role": str(role), "content": content}
+    tool_calls = getattr(message, "tool_calls", None)
+    if tool_calls:
+        out["tool_calls"] = tool_calls
+    # Ollama tool results sometimes use tool_name on the message object.
+    tool_name = getattr(message, "tool_name", None)
+    if tool_name and "tool_name" not in out:
+        out["tool_name"] = tool_name
+    return out
+
+
+def messages_for_llm(messages: list[Any]) -> list[dict[str, Any]]:
+    return [coerce_chat_message(m) for m in messages]
+
+
 def _chat_kwargs(
     *,
     messages: list[Any],
@@ -54,7 +93,7 @@ def _chat_kwargs(
 ) -> dict[str, Any]:
     kwargs: dict[str, Any] = {
         "model": model,
-        "messages": messages,
+        "messages": messages_for_llm(messages),
     }
     if options is not None:
         kwargs["options"] = options
@@ -169,7 +208,11 @@ class FakeLLMClient:
         content = getattr(message, "content", None) or ""
         tool_calls = getattr(message, "tool_calls", None)
         pieces = self.stream_pieces
-        if pieces is None:
+        # stream_pieces is only a hint for the matching content; later
+        # rounds (post-tool) must use that response's own content.
+        if pieces is None or (
+            content and "".join(pieces) != content
+        ):
             pieces = [content] if content else [""]
         for piece in pieces:
             yield SimpleNamespace(

@@ -47,6 +47,20 @@ def _norm_scope(scope: str | None) -> MemoryScope | None | dict:
     return scope_norm  # type: ignore[return-value]
 
 
+def _norm_content(content: str | None) -> str | dict:
+    """Require non-empty user-supplied substance; empty writes are rejected."""
+    text = (content or "").strip()
+    if not text:
+        return {
+            "ok": False,
+            "error": (
+                "content is required — ask the user what to remember "
+                "before calling memory_remember"
+            ),
+        }
+    return text
+
+
 def memory_remember(
     content: str,
     kind: str = "fact",
@@ -58,17 +72,22 @@ def memory_remember(
     Persist a lasting preference, decision, fact, or project note.
 
     Use only when the user asks to remember something durable, or clearly
-    states a lasting preference / project decision. Do NOT dump ordinary
-    chat into long-term memory.
+    states a lasting preference / project decision. If they did not say
+    WHAT to remember, ask first — do not invent content. Do NOT dump
+    ordinary chat into long-term memory.
 
     Args:
-        content: What to remember.
+        content: Concrete thing to remember (required, non-empty).
         kind: One of preference, decision, fact, project.
         tags: Optional comma-separated tags (e.g. "jarvis,security").
         always_inject: If true, include this in every agent system prompt.
         scope: user (about the person / how to behave) or memory (projects,
             facts, decisions). Defaults: preference→user, else→memory.
     """
+    content_res = _norm_content(content)
+    if isinstance(content_res, dict):
+        return content_res
+
     kind_res = _norm_kind(kind)
     if isinstance(kind_res, dict):
         return kind_res
@@ -86,7 +105,7 @@ def memory_remember(
     ]
 
     entry = _store().remember(
-        content,
+        content_res,
         kind=kind_res,
         tags=tag_list,
         source=_default_source,

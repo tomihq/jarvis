@@ -1,7 +1,7 @@
 // jarvis-chat — terminal client for the Jarvis daemon (same core as voice).
 //
 //	make start          # Python daemon (agent, mic, tools)
-//	make chat-go        # this TUI → ws://127.0.0.1:8765/ws
+//	make chat           # this TUI → ws://127.0.0.1:8765/ws
 //
 // Voice and this client share InputChannel: one turn at a time, same Agent.
 package main
@@ -20,25 +20,6 @@ import (
 
 const defaultWS = "ws://127.0.0.1:8765/ws"
 
-var (
-	styleTitle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(lipgloss.Color("51")).
-			MarginBottom(1)
-	styleUser = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("255")).
-			Bold(true)
-	styleJarvis = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("45")).
-			Bold(true)
-	styleMeta = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("240"))
-	styleErr = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("203"))
-	styleOK = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("78"))
-)
-
 type line struct {
 	role string // user | assistant | system
 	text string
@@ -50,29 +31,32 @@ type model struct {
 	input         textinput.Model
 	viewport      viewport.Model
 	lines         []line
-	streams       map[int]int // stream id → line index
+	streams       map[int]int
 	mode          string
-	hostBusy      bool // from daemon InputChannel
-	awaitingReply bool // sent text, waiting for assistant
+	hostBusy      bool
+	awaitingReply bool
 	state         string
 	status        string
-	activity      string // last "what I'm doing" from brain
+	activity      string
 	width         int
 	height        int
 	ready         bool
 	err           string
 	sessionOn     bool
+	pulse   int
+	compact bool
 }
 
 type wsEventMsg Event
 type wsDeadMsg struct{ err error }
+type connectedMsg struct{ client *wsClient }
 
 func initialModel(wsURL string) model {
 	ti := textinput.New()
-	ti.Placeholder = "talk to jarvis…"
-	ti.Focus()
 	ti.CharLimit = 2000
 	ti.Width = 60
+	styleTextInput(&ti)
+	ti.Focus()
 
 	return model{
 		wsURL:   wsURL,
@@ -85,7 +69,7 @@ func initialModel(wsURL string) model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(m.connectCmd(), textinput.Blink)
+	return tea.Batch(m.connectCmd(), textinput.Blink, pulseCmd())
 }
 
 func (m model) connectCmd() tea.Cmd {
@@ -95,13 +79,10 @@ func (m model) connectCmd() tea.Cmd {
 		if err != nil {
 			return wsDeadMsg{err: err}
 		}
-		// Prefer BOTH so mic + this TUI share the same core safely.
 		_ = c.setMode("both")
 		return connectedMsg{client: c}
 	}
 }
-
-type connectedMsg struct{ client *wsClient }
 
 func waitWS(m model) tea.Cmd {
 	return func() tea.Msg {
@@ -120,6 +101,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 
 	switch msg := msg.(type) {
+	case pulseMsg:
+		m.pulse++
+		cmds = append(cmds, pulseCmd())
+
 	case tea.KeyMsg:
 		switch msg.Type {
 		case tea.KeyCtrlC, tea.KeyEsc:
@@ -151,7 +136,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.err = ""
 				m.awaitingReply = true
-				m.activity = "sent — waiting for brain…"
+				m.activity = "Signal sent — standing by…"
 				m.lines = append(m.lines, line{role: "user", text: text})
 				m.input.SetValue("")
 				m.rewriteViewport()
@@ -161,26 +146,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		header := 4
-		footer := 3
-		vh := msg.Height - header - footer
-		if vh < 3 {
-			vh = 3
-		}
-		m.viewport = viewport.New(msg.Width-2, vh)
-		m.input.Width = msg.Width - 4
+		m.compact = msg.Height < 28 || msg.Width < 56
+		m.layoutViewport()
 		m.ready = true
 		m.rewriteViewport()
 
 	case connectedMsg:
 		m.client = msg.client
-		m.status = "connected · same core as voice"
+		m.status = "connected"
 		m.state = "ready"
+		m.activity = "Link established. I'm here."
 		cmds = append(cmds, waitWS(m))
 
 	case wsDeadMsg:
 		m.err = msg.err.Error()
-		m.status = "disconnected — is make start running?"
+		m.status = "disconnected — run make start"
 		m.state = "dead"
 		m.hostBusy = false
 		m.awaitingReply = false
@@ -205,6 +185,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
+func (m *model) layoutViewport() {
+	w := max(20, m.width)
+	h := max(12, m.height)
+	_, feedH := layoutHeights(h, w, m.compact)
+	// Panel border eats 2 rows; viewport is inner body.
+	innerH := feedH - 2
+	if innerH < 3 {
+		innerH = 3
+	}
+	innerW := w - 4
+	if innerW < 12 {
+		innerW = 12
+	}
+	m.viewport = viewport.New(innerW, innerH)
+	m.input.Width = max(8, w-8)
+}
+
 func (m *model) applyEvent(ev Event) {
 	switch strField(ev, "type") {
 	case "input", "input_ack":
@@ -224,7 +221,7 @@ func (m *model) applyEvent(ev Event) {
 				m.activity = "Listening…"
 			}
 		case "speaking":
-			m.activity = "Speaking / streaming…"
+			m.activity = "Speaking…"
 		case "idle":
 			if !m.awaitingReply {
 				m.activity = ""
@@ -242,6 +239,9 @@ func (m *model) applyEvent(ev Event) {
 
 	case "session":
 		m.sessionOn = boolField(ev, "active")
+		if m.sessionOn && m.activity == "" {
+			m.activity = "Session live. Go ahead."
+		}
 		m.refreshStatus()
 
 	case "history":
@@ -268,7 +268,6 @@ func (m *model) applyEvent(ev Event) {
 		if text == "" {
 			return
 		}
-		// Skip duplicate optimistic user line.
 		if role == "user" && len(m.lines) > 0 {
 			last := m.lines[len(m.lines)-1]
 			if last.role == "user" && last.text == text {
@@ -278,7 +277,7 @@ func (m *model) applyEvent(ev Event) {
 		m.lines = append(m.lines, line{role: role, text: text})
 		if role == "assistant" {
 			m.awaitingReply = false
-			m.activity = ""
+			m.activity = "Ready for more."
 		}
 		m.rewriteViewport()
 
@@ -287,7 +286,7 @@ func (m *model) applyEvent(ev Event) {
 		m.lines = append(m.lines, line{role: "assistant", text: ""})
 		m.streams[id] = len(m.lines) - 1
 		m.awaitingReply = true
-		m.activity = "Streaming reply…"
+		m.activity = "Streaming…"
 		m.rewriteViewport()
 
 	case "transcript_delta":
@@ -312,7 +311,7 @@ func (m *model) applyEvent(ev Event) {
 			m.lines = append(m.lines, line{role: "assistant", text: text})
 		}
 		m.awaitingReply = false
-		m.activity = ""
+		m.activity = "Ready for more."
 		m.rewriteViewport()
 
 	case "transcript_abandon":
@@ -321,7 +320,6 @@ func (m *model) applyEvent(ev Event) {
 		if ok && idx >= 0 && idx < len(m.lines) {
 			m.lines = append(m.lines[:idx], m.lines[idx+1:]...)
 			delete(m.streams, id)
-			// Reindex streams after removal.
 			for sid, li := range m.streams {
 				if li > idx {
 					m.streams[sid] = li - 1
@@ -336,19 +334,18 @@ func (m *model) applyEvent(ev Event) {
 			m.err = "host: " + err
 			m.awaitingReply = false
 			if err == "busy" {
-				m.activity = "Brain busy on another turn — try again in a moment"
+				m.activity = "Busy on another turn — one breath, then try again"
 			} else if err == "text_disabled" {
-				m.activity = "MODE=voice — run /mode both (or text)"
+				m.activity = "MODE=voice — type /mode both"
 			}
-			// Drop optimistic user line if rejected.
 			if len(m.lines) > 0 && m.lines[len(m.lines)-1].role == "user" {
 				m.lines = m.lines[:len(m.lines)-1]
 				m.rewriteViewport()
 			}
 		} else {
 			m.err = ""
-			if m.activity == "" || m.activity == "sent — waiting for brain…" {
-				m.activity = "queued on daemon — waiting for turn…"
+			if m.activity == "" || strings.HasPrefix(m.activity, "Signal") {
+				m.activity = "Queued — working…"
 			}
 		}
 		m.refreshStatus()
@@ -367,57 +364,65 @@ func (m *model) rewriteViewport() {
 	if !m.ready {
 		return
 	}
-	var b strings.Builder
-	for _, ln := range m.lines {
-		switch ln.role {
-		case "user":
-			b.WriteString(styleUser.Render("YOU"))
-			b.WriteString("\n")
-			b.WriteString(ln.text)
-			b.WriteString("\n\n")
-		case "assistant":
-			b.WriteString(styleJarvis.Render("JARVIS"))
-			b.WriteString("\n")
-			b.WriteString(ln.text)
-			b.WriteString("\n\n")
-		default:
-			b.WriteString(styleMeta.Render(ln.text))
-			b.WriteString("\n\n")
-		}
-	}
-	m.viewport.SetContent(b.String())
+	body := formatTranscript(m.lines, m.viewport.Width)
+	m.viewport.SetContent(body)
 	m.viewport.GotoBottom()
 }
 
 func (m model) View() string {
+	w := max(20, m.width)
+	h := max(12, m.height)
 	if !m.ready {
-		return "\n  connecting…\n"
+		return lipgloss.JoinVertical(lipgloss.Center,
+			styleBrand.Width(w).Align(lipgloss.Center).Render("J.A.R.V.I.S"),
+			styleSub.Width(w).Align(lipgloss.Center).Render("establishing uplink…"),
+		)
 	}
-	title := styleTitle.Render("JARVIS // CHAT")
-	meta := styleMeta.Render(
-		fmt.Sprintf("%s · state=%s · %s", m.status, m.state, m.wsURL),
-	)
-	doing := ""
-	if m.activity != "" {
-		doing = "\n" + styleOK.Render("JARVIS · "+m.activity)
-	}
-	hint := styleMeta.Render("enter send · /mode voice|text|both · esc quit · needs: make start")
-	errLine := ""
-	if m.err != "" {
-		errLine = "\n" + styleErr.Render(m.err)
-	}
-	// textinput already draws its own cursor; no extra "> " prefix.
-	prompt := m.input.View()
-	return fmt.Sprintf(
-		"%s\n%s%s\n\n%s\n\n%s%s\n%s\n",
-		title,
-		meta,
-		doing,
-		m.viewport.View(),
+
+	brand := renderBrand(w, m.compact)
+	status := renderStatusBar(w, m)
+	rule := styleLabel.Render(strings.Repeat("─", max(8, w)))
+	activity := renderActivity(m)
+
+	_, feedH := layoutHeights(h, w, m.compact)
+	feedInner := m.viewport.View()
+	feed := renderFeedPanel(w, feedH, feedInner, len(m.lines) == 0)
+
+	prompt := renderPrompt(w, m.input.View())
+	footer := renderFooter(w)
+
+	chrome := lipgloss.JoinVertical(lipgloss.Left,
+		brand,
+		"",
+		status,
+		rule,
+		activity,
+		"",
+		feed,
+		"",
 		prompt,
-		errLine,
-		hint,
+		footer,
 	)
+
+	// If we still overflow (tiny IDE pane), drop gaps / shrink feed feel
+	// by trusting lipgloss — but always keep brand on top.
+	if lipgloss.Height(chrome) > h {
+		chrome = lipgloss.JoinVertical(lipgloss.Left,
+			renderBrand(w, true),
+			status,
+			activity,
+			renderFeedPanel(w, max(3, h-8), feedInner, len(m.lines) == 0),
+			prompt,
+		)
+	}
+	return chrome
+}
+
+func max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func main() {
@@ -427,6 +432,7 @@ func main() {
 	p := tea.NewProgram(
 		initialModel(*wsURL),
 		tea.WithAltScreen(),
+		tea.WithMouseCellMotion(),
 	)
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)

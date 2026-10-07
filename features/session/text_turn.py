@@ -40,10 +40,19 @@ def normalize(text: str) -> str:
 
 
 def is_greeting(text: str) -> bool:
-    norm = normalize(text)
+    """True only for short wake/hello lines — not chat like 'how are you bro?'."""
+    norm = normalize(text).strip(" !.?")
     if not norm:
         return False
-    return any(phrase in norm for phrase in GREETING_PHRASES)
+    for phrase in GREETING_PHRASES:
+        if norm == phrase or norm == f"{phrase} jarvis":
+            return True
+        if norm.startswith(phrase + " "):
+            rest = norm[len(phrase) :].strip()
+            # Allow only an optional name tag, not a real question.
+            if rest in {"jarvis", "there"}:
+                return True
+    return False
 
 
 def is_goodbye(text: str) -> bool:

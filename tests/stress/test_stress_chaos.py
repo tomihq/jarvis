@@ -243,11 +243,14 @@ def test_stress_grounding_battery():
 
 
 def test_stress_interleaved_memory_junk_filter_contract(state):
-    """Host allows any remember — model discipline is weak; assert store truth.
+    """Host rejects empty remember; non-empty junk still persists.
 
-    Documents: if the model calls memory_remember on 'thanks', it persists.
+    Documents: empty/whitespace content fails; if the model calls
+    memory_remember on 'thanks', it still persists (no allowlist).
     Trust = tool log / JSON, not spoken words.
     """
+    empty = memory_tools.memory_remember("", kind="fact", scope="memory")
+    assert empty["ok"] is False
     memory_tools.memory_remember("thanks", kind="fact", scope="memory")
     memory_tools.memory_remember(
         "I prefer short answers",
@@ -257,7 +260,7 @@ def test_stress_interleaved_memory_junk_filter_contract(state):
     )
     entries = memory_tools.memory_list()["entries"]
     contents = {e["content"] for e in entries}
-    assert "thanks" in contents  # host does NOT filter — known trust gap
+    assert "thanks" in contents  # host does NOT filter junk — known gap
     assert "I prefer short answers" in contents
     ctx = state.long_term.always_inject_context()
     assert "short answers" in ctx

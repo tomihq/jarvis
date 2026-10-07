@@ -125,7 +125,7 @@ def test_personality_seed_without_tom(profile_roots):
     assert "Jarvis" in text
 
     bundled = (
-        Path(__file__).resolve().parent.parent
+        Path(__file__).resolve().parents[2]
         / "prompts"
         / "personality.txt"
     ).read_text(encoding="utf-8")

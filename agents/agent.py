@@ -24,6 +24,7 @@ from tools import task_tools
 from config import CTX_LENGTH, MODEL
 from agents.llm_client import (
     LLMClient,
+    coerce_chat_message,
     coordinator_model_ref,
     default_client_for_provider,
 )
@@ -723,6 +724,26 @@ TOOL_METADATA = {
     },
 }
 
+def _tool_call_name(call: Any) -> str:
+    if isinstance(call, dict):
+        fn = call.get("function") or {}
+        if isinstance(fn, dict):
+            return str(fn.get("name") or "")
+        return str(getattr(fn, "name", "") or "")
+    fn = getattr(call, "function", None)
+    return str(getattr(fn, "name", "") or "")
+
+
+def _tool_call_args(call: Any) -> Any:
+    if isinstance(call, dict):
+        fn = call.get("function") or {}
+        if isinstance(fn, dict):
+            return fn.get("arguments") or {}
+        return getattr(fn, "arguments", {}) or {}
+    fn = getattr(call, "function", None)
+    return getattr(fn, "arguments", {}) or {}
+
+
 class Agent:
     def __init__(
         self,
@@ -772,23 +793,20 @@ class Agent:
             piece = getattr(message, "content", None) or ""
             if piece:
                 content_parts.append(piece)
-                on_delta(piece)
+                if on_delta is not None:
+                    on_delta(piece)
             calls = getattr(message, "tool_calls", None)
             if calls:
                 tool_calls = calls
 
-        # Tool round: discard optimistic text so the UI does not flash junk.
-        if tool_calls:
-            return SimpleNamespace(
-                message=SimpleNamespace(
-                    content="".join(content_parts),
-                    tool_calls=tool_calls,
-                )
-            )
+        # Always a role-bearing dict so the next round can serialize.
         return SimpleNamespace(
-            message=SimpleNamespace(
-                content="".join(content_parts),
-                tool_calls=None,
+            message=coerce_chat_message(
+                {
+                    "role": "assistant",
+                    "content": "".join(content_parts),
+                    **({"tool_calls": tool_calls} if tool_calls else {}),
+                }
             )
         )
 
@@ -848,11 +866,17 @@ class Agent:
                 f"{time.perf_counter() - start:.2f}s"
             )
 
-            messages.append(response.message)
+            assistant_msg = coerce_chat_message(
+                getattr(response, "message", response),
+                default_role="assistant",
+            )
+            messages.append(assistant_msg)
+
+            tool_calls = assistant_msg.get("tool_calls") or None
 
             # El modelo decidió que terminó
-            if not response.message.tool_calls:
-                answer = (response.message.content or "").strip()
+            if not tool_calls:
+                answer = (assistant_msg.get("content") or "").strip()
                 verdict = grounding.review(answer, tools_used)
                 if verdict.log:
                     print(f"[agent] {verdict.log}")
@@ -886,11 +910,11 @@ class Agent:
 
             # Ejecutamos TODAS las tools que pidió esta iteración
             batch_names = {
-                call.function.name for call in response.message.tool_calls
+                _tool_call_name(call) for call in tool_calls
             }
-            for call in response.message.tool_calls:
-                name = call.function.name
-                arguments = call.function.arguments
+            for call in tool_calls:
+                name = _tool_call_name(call)
+                arguments = _tool_call_args(call)
 
                 tool = active_tools.get(name)
 

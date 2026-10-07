@@ -101,6 +101,9 @@ Then, for example:
 | `make logs` | Tail `jarvis.log` |
 | `make run` | Foreground (dev / debug) |
 | `make install` | Reinstall deps after `requirements.txt` changes |
+| `make test` / `make test-changed` | Pytest for domains touched by the current git diff |
+| `make test-<domain>` | One domain (`memory`, `tasks`, `computer`, `agents`, …) |
+| `make test-all` | Full pytest suite (including stress) |
 | `make clean && make setup` | Recreate the venv |
 
 Everyday loop:

@@ -38,9 +38,10 @@ which discards the orphan file without restoring it as active.
 
 Spoken lines like “I’ll keep that in mind” are not proof of persistence.
 Only a successful `memory_remember` / `memory_replace` updates
-`long_term.json`. The host does not yet block fake remember-claims the way
-it blocks fake Spotify/task claims. Junk (“thanks”, “CTRL+C”) can be saved
-if the model calls the tool — there is no content allowlist.
+`long_term.json`. Empty/whitespace `content` is rejected by the host, and
+ungrounded “I remembered…” claims are grounded like Spotify/tasks — but
+junk (“thanks”, “CTRL+C”) can still be saved if the model calls the tool
+with non-empty filler; there is no content allowlist.
 
 ## Partial Whisper is synchronous during the soft silence gap
 

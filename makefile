@@ -36,7 +36,7 @@ export LD_LIBRARY_PATH := $(NVIDIA_LIBS):$(LD_LIBRARY_PATH)
 
 UI_URL := http://127.0.0.1:8765
 
-.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start stop restart status logs run ui chat chat-go chat-go-build clean test smoke-phase-0 smoke-phase-1 smoke-phase-2 smoke-phase-3 smoke-phase-4
+.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start stop restart status logs run ui chat chat-go chat-go-build clean test test-changed test-all test-memory test-tasks test-computer test-agents test-session test-integrations test-system test-audio test-profiles test-stress smoke-phase-0 smoke-phase-1 smoke-phase-2 smoke-phase-3 smoke-phase-4
 
 
 # ─────────────────────────────────────────────
@@ -273,8 +273,17 @@ logs: check-setup
 # Tests / smoke
 # ─────────────────────────────────────────────
 
-test: check-setup
-	$(PYTHON) -m pytest tests/ -q --tb=short
+# Daily: only domains touched by the current git diff (see scripts/test_domains.py).
+test test-changed: check-setup
+	$(PYTHON) scripts/test_domains.py run
+
+# Full suite including stress (pre-merge / cross-cutting changes).
+test-all: check-setup
+	$(PYTHON) scripts/test_domains.py all
+
+test-memory test-tasks test-computer test-agents test-session \
+test-integrations test-system test-audio test-profiles test-stress: check-setup
+	$(PYTHON) scripts/test_domains.py run $(subst test-,,$@)
 
 # Phase 0: two isolated profiles under a temp data root (does not touch
 # your real ~/.local/share/jarvis-assistant).

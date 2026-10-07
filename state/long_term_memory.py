@@ -194,8 +194,9 @@ class LongTermMemory:
             "USER memory is still light. When the user states lasting "
             "preferences or corrections about how you should behave, "
             "offer to remember them with memory_remember(scope=user). "
-            "Personality tone lives in personality.md — do not confuse "
-            "that file with USER memory entries."
+            "If what to remember is unclear, ask first — never invent "
+            "content. Personality tone lives in personality.md — do not "
+            "confuse that file with USER memory entries."
         )
 
     def get(self, entry_id: str) -> MemoryEntry | None:

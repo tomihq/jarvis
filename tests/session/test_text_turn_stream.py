@@ -31,6 +31,10 @@ def _state(tmp_path):
 def test_goodbye_and_greeting_helpers():
     assert is_goodbye("bye jarvis")
     assert is_greeting("hey jarvis")
+    assert is_greeting("hello")
+    # Conversational follow-ups must hit the agent, not the greeting shortcut.
+    assert not is_greeting("how are you bro?")
+    assert not is_greeting("I'm fine, what about you bro?")
 
 
 def test_bus_transcript_stream_lifecycle():
@@ -77,6 +81,60 @@ def test_agent_ask_streams_deltas(tmp_path):
     assert answer == "Hi there"
     assert deltas == ["Hi ", "there"]
     assert fake.calls[-1]["stream"] is True
+
+
+def test_stream_survives_tool_round_then_final(tmp_path):
+    """Regression: SimpleNamespace assistant msgs broke the post-tool round."""
+    from agents.llm_client import coerce_chat_message
+
+    cfg = {
+        "user_name": "Tom",
+        "calendar_timezone": "America/Argentina/Buenos_Aires",
+        "home_city": "Buenos Aires",
+        "models": {"coordinator": {"provider": "fake", "model": "t"}},
+    }
+    tool_call = SimpleNamespace(
+        function=SimpleNamespace(
+            name="memory_remember",
+            arguments={
+                "content": "user is fine",
+                "kind": "preference",
+                "scope": "user",
+            },
+        )
+    )
+    fake = FakeLLMClient(
+        responses=[
+            _msg("", tool_calls=[tool_call]),
+            _msg("Got it — I'll remember that."),
+        ],
+        stream_pieces=[""],
+    )
+    # Stub the tool so Agent can execute it.
+    from agents import agent as agent_mod
+
+    remembered: list[dict] = []
+
+    def _remember(**kwargs):
+        remembered.append(kwargs)
+        return {"ok": True, "entry": kwargs}
+
+    agent = Agent(cfg, _state(tmp_path), llm=fake, model="t")
+    agent_mod.TOOLS = {**agent_mod.TOOLS, "memory_remember": _remember}
+    deltas: list[str] = []
+    answer = agent.ask(
+        "remember that I'm fine",
+        on_delta=deltas.append,
+        on_clear_stream=lambda: None,
+    )
+    assert "remember" in answer.lower() or "Got it" in answer
+    assert remembered
+    # Second LLM call must receive plain dicts (not bare SimpleNamespace).
+    second_msgs = fake.calls[1]["messages"]
+    assert all(isinstance(m, dict) for m in second_msgs)
+    assert any(
+        coerce_chat_message(m).get("role") == "assistant" for m in second_msgs
+    )
 
 
 def test_handle_user_text_no_speak_streams_to_bus(tmp_path, monkeypatch):
