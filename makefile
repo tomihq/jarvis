@@ -36,35 +36,32 @@ export LD_LIBRARY_PATH := $(NVIDIA_LIBS):$(LD_LIBRARY_PATH)
 
 UI_URL := http://127.0.0.1:8765
 
-.PHONY: setup system-deps install check-setup voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start stop restart status logs run ui chat chat-go chat-go-build clean test test-changed test-all test-memory test-tasks test-computer test-agents test-session test-integrations test-system test-audio test-profiles test-stress smoke-phase-0 smoke-phase-1 smoke-phase-2 smoke-phase-3 smoke-phase-4
+.PHONY: setup jarvis-build config system-deps install install-voice check-setup check-voice-if-enabled voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start stop restart status logs run ui chat chat-go chat-go-build clean test test-changed test-all test-memory test-tasks test-computer test-agents test-session test-integrations test-system test-audio test-profiles test-stress smoke-phase-0 smoke-phase-1 smoke-phase-2 smoke-phase-3 smoke-phase-4
 
 
 # ─────────────────────────────────────────────
 # Setup
 # ─────────────────────────────────────────────
 
+# Product CLI (Bubble Tea) — setup wizard + jarvis config.
+jarvis-build:
+	@mkdir -p bin
+	cd clients/jarvis-setup && GOTOOLCHAIN=local go build -o ../../bin/jarvis .
 
+setup: jarvis-build
+	@./bin/jarvis setup
+
+config: jarvis-build check-setup
+	@./bin/jarvis config
+
+# PortAudio — Voice only (also invoked by VoiceSetup).
 system-deps:
-	@echo "🐧 Instalando dependencias del sistema..."
+	@echo "🐧 Installing PortAudio (voice)..."
 	@sudo apt-get update
 	@sudo apt-get install -y \
 		libportaudio2 \
 		portaudio19-dev
-	@echo "✓ Dependencias del sistema instaladas"
-
-
-setup: system-deps
-	@echo "🐍 Creando entorno virtual..."
-	@python3 -m venv .venv
-	@echo "📦 Instalando dependencias de Python..."
-	@$(PIP) install --upgrade pip
-	@$(PIP) install -r requirements.txt
-	@touch $(SETUP_MARKER)
-	@echo ""
-	@echo "✓ Entorno listo"
-	@echo ""
-	@echo "🎙️  Ahora Jarvis necesita conocerte."
-	@echo "   Ejecutá: make voice"
+	@echo "✓ PortAudio installed"
 
 check-setup:
 	@if [ ! -f "$(SETUP_MARKER)" ] || [ ! -x "$(PYTHON)" ]; then \
@@ -80,18 +77,25 @@ check-setup:
 
 
 install: check-setup
-	@echo "📦 Instalando dependencias..."
-	@$(PIP) install -r requirements.txt
-	@echo "✓ Dependencias instaladas"
+	@echo "📦 Installing base dependencies..."
+	@$(PIP) install -r requirements/base.txt
+	@echo "✓ Base dependencies installed"
+	@echo "  Voice stack: jarvis config voice  (or: make install-voice)"
+
+install-voice: check-setup
+	@echo "📦 Installing voice dependencies..."
+	@$(MAKE) system-deps
+	@$(PIP) install -r requirements/voice.txt
+	@touch .voice-deps-complete
+	@echo "✓ Voice dependencies installed"
 
 
 # ─────────────────────────────────────────────
 # Voice identity
 # ─────────────────────────────────────────────
 
-voice: check-setup
-	@echo "🎙️  Iniciando configuración de voz..."
-	@$(PYTHON) $(APP) --enroll
+voice: check-setup jarvis-build
+	@./bin/jarvis config voice
 
 
 check-voice: check-setup
@@ -101,8 +105,15 @@ check-voice: check-setup
 		echo "   Primero configurá tu voz ejecutando:"; \
 		echo ""; \
 		echo "       make voice"; \
+		echo "       # or: jarvis config voice"; \
 		echo ""; \
 		exit 1; \
+	fi
+
+# Require voice enrollment only when voice capability is enabled.
+check-voice-if-enabled: check-setup
+	@if $(PYTHON) -c "from jarvis_cli.setup.capabilities import voice_enabled; raise SystemExit(0 if voice_enabled() else 1)"; then \
+		$(MAKE) check-voice; \
 	fi
 
 
@@ -185,7 +196,7 @@ tv-status: check-setup
 # Jarvis
 # ─────────────────────────────────────────────
 
-start: check-setup check-voice
+start: check-setup check-voice-if-enabled
 	@if [ -f $(PIDFILE) ] && kill -0 $$(cat $(PIDFILE)) 2>/dev/null; then \
 		echo "🤖 Jarvis ya está corriendo (PID $$(cat $(PIDFILE)))"; \
 	else \
@@ -204,7 +215,7 @@ start: check-setup check-voice
 	fi
 
 
-run: check-setup check-voice
+run: check-setup check-voice-if-enabled
 	$(PYTHON) -u $(APP) --loop
 
 
@@ -333,5 +344,6 @@ clean:
 	@echo "🧹 Eliminando entorno virtual..."
 	@rm -rf .venv
 	@rm -f $(SETUP_MARKER)
+	@rm -f .voice-deps-complete
 	@rm -f $(PIDFILE)
 	@echo "✓ Entorno eliminado"

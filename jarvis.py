@@ -27,21 +27,8 @@ def _early_profile_from_argv(argv: list[str] | None = None) -> None:
 _early_profile_from_argv()
 
 import numpy as np
-import sounddevice as sd
-import soundfile as sf
 
 from commands import COMMANDS, capabilities_speech, print_capabilities
-from features.audio.audio import (
-    enroll_voice_profile,
-    extract_embedding,
-    has_minimum_audio,
-)
-from features.audio.config import load_speaker_model
-from features.audio.recording import (
-    normalize_audio,
-    record_command_adaptive,
-    record_command_until_silence,
-)
 from config import (
     CONFIG_PATH,
     DEFAULT_USER_NAME,
@@ -59,24 +46,39 @@ from config import (
 )
 from agents.agent import Agent, TOOLS
 from agents.intent_router import IntentRouter
-from features.audio.speaker import speaker_accept_threshold, verify_current_speaker, verify_speaker_profile
 from features.audio.tts import speak
 from features.session.auth_session import AuthSession, SESSION_TIMEOUT
 from features.ui.events import bus
 from features.ui.server import UiServer
 from state.jarvis_state import JarvisState
 
-try:
-    import openwakeword
-    from openwakeword.model import Model as WakeWordModel
-except Exception:
-    openwakeword = None
-    WakeWordModel = None
+# Voice stack (sounddevice / openWakeWord / Whisper / SpeechBrain) is loaded
+# lazily so chat-only installs can import and run this module without voice deps.
+WakeWordModel = None
+openwakeword = None
+WhisperModel = None
 
-try:
-    from faster_whisper import WhisperModel
-except Exception:
-    WhisperModel = None
+
+def _ensure_voice_runtime_imports() -> None:
+    """Import optional voice packages on first voice-path use."""
+    global openwakeword, WakeWordModel, WhisperModel
+    if WhisperModel is None:
+        try:
+            from faster_whisper import WhisperModel as _WhisperModel
+
+            WhisperModel = _WhisperModel
+        except Exception:
+            WhisperModel = None
+    if WakeWordModel is None:
+        try:
+            import openwakeword as _oww
+            from openwakeword.model import Model as _WakeWordModel
+
+            openwakeword = _oww
+            WakeWordModel = _WakeWordModel
+        except Exception:
+            openwakeword = None
+            WakeWordModel = None
 
 
 def tts_enabled(cfg, dry_run: bool) -> bool:
@@ -101,14 +103,25 @@ def load_config():
         cfg = default_config()
         CONFIG_PATH.write_text(json.dumps(cfg, indent=2))
         return cfg
+    try:
+        raw = json.loads(CONFIG_PATH.read_text())
+    except (json.JSONDecodeError, OSError):
+        raw = {}
     cfg = default_config()
-    cfg.update(json.loads(CONFIG_PATH.read_text()))
+    cfg.update(raw)
     if not (cfg.get("user_name") or "").strip():
         cfg["user_name"] = DEFAULT_USER_NAME
     if "models" not in cfg:
         from config import default_models_config
 
         cfg["models"] = default_models_config()
+    # Migrate only when the on-disk file lacked a capabilities block
+    # (do not treat default_config() seed as "already migrated").
+    if "capabilities" not in raw:
+        from jarvis_cli.setup.capabilities import migrate_capabilities_if_needed
+
+        migrate_capabilities_if_needed(cfg)
+        CONFIG_PATH.write_text(json.dumps(cfg, indent=2) + "\n")
     return cfg
 
 
@@ -125,6 +138,8 @@ def normalize(text: str) -> str:
 
 
 def record_clip(seconds: float) -> np.ndarray:
+    import sounddevice as sd
+
     print(f"[command] Escuchando {seconds:.1f}s...")
     audio = sd.rec(
         int(seconds * SAMPLE_RATE),
@@ -136,6 +151,8 @@ def record_clip(seconds: float) -> np.ndarray:
     return np.squeeze(audio)
 
 def write_temp_wav(audio: np.ndarray) -> str:
+    import soundfile as sf
+
     f = tempfile.NamedTemporaryFile(prefix="jarvis-", suffix=".wav", delete=False)
     f.close()
     sf.write(f.name, audio, SAMPLE_RATE)
@@ -248,8 +265,11 @@ def transcribe_audio(whisper, audio: np.ndarray, language: str) -> str:
 
 
 def load_wakeword_model():
+    _ensure_voice_runtime_imports()
     if openwakeword is None or WakeWordModel is None:
-        raise SystemExit("openwakeword no está instalado. Ejecutá ./install.sh")
+        raise SystemExit(
+            "openwakeword no está instalado. Run: jarvis config voice"
+        )
 
     print("[model] Cargando openWakeWord + modelo 'hey_jarvis' local...")
 
@@ -318,6 +338,7 @@ def wait_for_jarvis(
 
     Returns ("wake", score), ("text", None), or ("reminder", None).
     """
+    import sounddevice as sd
 
     print(
         "[wake] Esperando "
@@ -412,8 +433,11 @@ def wait_for_jarvis(
 
 
 def load_whisper(cfg):
+    _ensure_voice_runtime_imports()
     if WhisperModel is None:
-        raise SystemExit("faster-whisper no está instalado.")
+        raise SystemExit(
+            "faster-whisper no está instalado. Run: jarvis config voice"
+        )
 
     print(
         f"[model] Cargando Whisper "
@@ -427,11 +451,14 @@ def load_whisper(cfg):
     )
 
 def load_verifier(cfg):
+    from features.audio.config import load_speaker_model
+
     if not VOICE_EMBEDDINGS.exists():
         raise SystemExit(
             "\n🤖 I don't know who you are yet.\n"
             "Configure your voice first:\n\n"
             "    make voice\n"
+            "    # or: jarvis config voice\n"
         )
 
     if not VOICE_PROFILE.exists():
@@ -455,6 +482,14 @@ def process_one_command(
     idle_timeout_seconds: float,
     should_interrupt=None,
 ):
+    from features.audio.audio import has_minimum_audio
+    from features.audio.recording import (
+        normalize_audio,
+        record_command_adaptive,
+        record_command_until_silence,
+    )
+    from features.audio.speaker import verify_current_speaker
+
     bus.set_state("listening")
 
     partial_text = ""
@@ -639,28 +674,43 @@ def run(args):
     delayed_service.start()
     # Startup banner already printed by DelayedJobService.start()
 
-    wake = load_wakeword_model()
-    whisper = load_whisper(cfg)
+    # Capability gate — localized to runtime initialization only.
+    from jarvis_cli.setup.capabilities import voice_enabled
+    from features.session.input_channel import channel
+    from features.session.text_turn import handle_user_text
 
-    verifier = (
-        load_verifier(cfg)
-        if cfg.get("speaker_verification")
-        else None
-    )
+    voice_on = voice_enabled()
+    wake = None
+    whisper = None
+    verifier = None
+    if voice_on:
+        wake = load_wakeword_model()
+        whisper = load_whisper(cfg)
+        verifier = (
+            load_verifier(cfg)
+            if cfg.get("speaker_verification")
+            else None
+        )
+    else:
+        # Existing text path; do not load voice resources.
+        channel.set_mode("text")
 
     # Se carga UNA sola vez.
     router = IntentRouter()
-
-    from features.session.input_channel import channel
-    from features.session.text_turn import handle_user_text
 
     def publish_input() -> None:
         bus.set_input(channel.snapshot())
 
     publish_input()
     print("[jarvis] Ready.")
-    print("[jarvis] Waiting for wake word or HUD text...")
-    print(f"[jarvis] UI: {ui.url}  (make ui) · MODE toggle: VOICE/TEXT/BOTH")
+    if voice_on:
+        print("[jarvis] Waiting for wake word or HUD text...")
+        print(
+            f"[jarvis] UI: {ui.url}  (make ui) · MODE toggle: VOICE/TEXT/BOTH"
+        )
+    else:
+        print("[jarvis] Chat mode — voice resources not loaded.")
+        print(f"[jarvis] UI: {ui.url}  (make ui) · make chat")
 
     def _store_recovery_brief(line: str) -> None:
         last_recovery_brief.clear()
@@ -717,7 +767,8 @@ def run(args):
                     return True
                 return channel.has_text()
 
-            if channel.allows_voice():
+            # wake is loaded only when voice capability is enabled (init gate).
+            if wake is not None and channel.allows_voice():
                 kind, _score = wait_for_jarvis(
                     wake,
                     cfg["wake_threshold"],
@@ -1027,6 +1078,9 @@ def main():
 
         return 0
     if args.enroll:
+        from features.audio.audio import enroll_voice_profile
+        from features.audio.config import load_speaker_model
+
         verifier = load_speaker_model()
         enroll_voice_profile(
             verifier,

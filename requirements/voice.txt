@@ -1,0 +1,18 @@
+# Voice-only stack (install via VoiceSetup / jarvis config voice).
+sounddevice>=0.4.6
+soundfile>=0.12
+
+faster-whisper>=1.0
+
+# CUDA runtime libraries used by faster-whisper / CTranslate2.
+# Required when Whisper runs with device="cuda".
+nvidia-cublas-cu12
+nvidia-cudnn-cu12
+
+openwakeword==0.4.0
+piper-tts>=1.2.0
+
+# Speaker verification.
+speechbrain>=1.0
+
+webrtcvad-wheels>=2.0.14

@@ -61,7 +61,6 @@ def cmd_onboard(args: argparse.Namespace) -> int:
         cfg["models"] = default_models_config()
 
     CONFIG_PATH.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
-    # ensure_dirs already seeds personality.md from bundled prompts/personality.txt
     print(f"Onboarded profile {os.environ.get('JARVIS_PROFILE', 'default')}")
     print(f"  user_name={cfg['user_name']}")
     print(f"  config={CONFIG_PATH}")
@@ -115,10 +114,58 @@ def cmd_print_config(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_capabilities_show(args: argparse.Namespace) -> int:
+    _apply_cli_profile(args.profile)
+    from jarvis_cli.setup.capabilities import capabilities_as_dict
+
+    print(json.dumps(capabilities_as_dict(), indent=2))
+    return 0
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    action = args.setup_action
+    if action == "base":
+        from jarvis_cli.setup.deps import SetupError, install_base_deps
+
+        try:
+            install_base_deps()
+        except SetupError as exc:
+            print(exc.message, file=sys.stderr)
+            return 1
+        return 0
+
+    if action == "chat":
+        _apply_cli_profile(args.profile)
+        from jarvis_cli.setup.chat import ChatSetup
+
+        return ChatSetup().run()
+
+    if action == "voice":
+        _apply_cli_profile(args.profile)
+        from jarvis_cli.setup.voice import VoiceSetup
+
+        install: bool | None = None
+        if args.force_install:
+            install = True
+        if args.enroll_only:
+            install = False
+        enroll = not args.install_only
+        return VoiceSetup().run(install=install, enroll=enroll)
+
+    if action == "has-valid":
+        _apply_cli_profile(args.profile)
+        from jarvis_cli.setup.capabilities import has_valid_initial_config
+
+        return 0 if has_valid_initial_config() else 1
+
+    print(f"unknown setup action: {action}", file=sys.stderr)
+    return 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="jarvis_cli",
-        description="Jarvis profile / onboard helpers (chat TUI is Go: make chat)",
+        description="Jarvis profile / setup helpers (product TUI is Go: bin/jarvis)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -144,6 +191,36 @@ def build_parser() -> argparse.ArgumentParser:
         help="Profile id (default: JARVIS_PROFILE or 'default')",
     )
     pc.set_defaults(func=cmd_print_config)
+
+    caps = sub.add_parser("capabilities", help="Inspect capability state")
+    caps_sub = caps.add_subparsers(dest="caps_action", required=True)
+    caps_show = caps_sub.add_parser("show", help="Print capabilities JSON")
+    caps_show.add_argument("--profile", default=None)
+    caps_show.set_defaults(func=cmd_capabilities_show)
+
+    setup = sub.add_parser("setup", help="Run composable setup phases")
+    setup.add_argument(
+        "setup_action",
+        choices=("base", "chat", "voice", "has-valid"),
+        help="base | chat | voice | has-valid",
+    )
+    setup.add_argument("--profile", default=None)
+    setup.add_argument(
+        "--force-install",
+        action="store_true",
+        help="(voice) reinstall voice deps even if marker exists",
+    )
+    setup.add_argument(
+        "--install-only",
+        action="store_true",
+        help="(voice) install deps without enrollment",
+    )
+    setup.add_argument(
+        "--enroll-only",
+        action="store_true",
+        help="(voice) skip dep install; run enrollment only",
+    )
+    setup.set_defaults(func=cmd_setup)
 
     return parser
 

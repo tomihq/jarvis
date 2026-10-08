@@ -167,6 +167,14 @@ def default_models_config() -> dict:
     }
 
 
+def default_capabilities_config() -> dict:
+    """Symmetric capability schema (Chat may have no optional deps today)."""
+    return {
+        "chat": {"installed": False, "enabled": False},
+        "voice": {"installed": False, "enabled": False},
+    }
+
+
 def default_config() -> dict:
     """Seed config for a new profile (onboard / first write)."""
     return {
@@ -187,6 +195,7 @@ def default_config() -> dict:
         "home_country": DEFAULT_HOME_COUNTRY,
         "calendar_timezone": DEFAULT_TIMEZONE,
         "models": default_models_config(),
+        "capabilities": default_capabilities_config(),
     }
 
 

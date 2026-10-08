@@ -31,24 +31,25 @@ Full architecture: [TECHNICAL.md](TECHNICAL.md). Known gaps: [KNOWN_LIMITATIONS.
 
 ## Installation
 
-Clone the repo and set up the environment:
+Clone the repo and run the setup wizard:
 
 ```bash
 make setup
 ```
 
-This creates `.venv`, upgrades `pip`, and installs `requirements.txt`. You do not need to activate the venv manually — the Makefile always uses `.venv/bin/python`.
+This builds `bin/jarvis` and opens an interactive wizard to choose **Voice + Chat**, **Voice**, or **Chat**. Chat-only installs a light base environment (no PortAudio / Whisper / wake-word stack). Voice can be added later with:
+
+```bash
+./bin/jarvis config voice
+# or: make voice
+```
+
+You do not need to activate the venv manually — the Makefile always uses `.venv/bin/python`.
 
 Pull the chat model (once):
 
 ```bash
 ollama pull qwen3:4b-instruct
-```
-
-Enroll your voice (required before first use):
-
-```bash
-make voice
 ```
 
 ### Profiles (`JARVIS_PROFILE`)
@@ -100,17 +101,20 @@ Then, for example:
 | `make status` | PID / running state |
 | `make logs` | Tail `jarvis.log` |
 | `make run` | Foreground (dev / debug) |
-| `make install` | Reinstall deps after `requirements.txt` changes |
+| `make install` | Reinstall base deps |
+| `make install-voice` | Install voice Python + PortAudio deps |
+| `make config` | Open capability configuration (`bin/jarvis config`) |
 | `make test` / `make test-changed` | Pytest for domains touched by the current git diff |
 | `make test-<domain>` | One domain (`memory`, `tasks`, `computer`, `agents`, …) |
 | `make test-all` | Full pytest suite (including stress) |
-| `make clean && make setup` | Recreate the venv |
+| `make clean && make setup` | Recreate the venv via wizard |
 
 Everyday loop:
 
 ```bash
-make setup   # once
+make setup   # once (wizard)
 make start
+make chat    # terminal client (daemon must be up)
 make stop | make restart | make status | make logs
 ```
 

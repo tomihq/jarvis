@@ -3,4 +3,4 @@ __pycache__
 *.pid
 bin/
 
-.cursor
+!.cursor/skills/*
