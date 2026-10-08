@@ -17,6 +17,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/tomihq/jarvis/clients/design"
 	"github.com/tomihq/jarvis/clients/jarvis-chat/addons"
 )
 
@@ -450,14 +451,14 @@ func (m model) View() string {
 	h := max(12, m.height)
 	if !m.ready {
 		return lipgloss.JoinVertical(lipgloss.Center,
-			styleBrand.Width(w).Align(lipgloss.Center).Render("J.A.R.V.I.S"),
-			styleSub.Width(w).Align(lipgloss.Center).Render("establishing uplink…"),
+			design.Brand.Width(w).Align(lipgloss.Center).Render("J.A.R.V.I.S"),
+			design.Sub.Width(w).Align(lipgloss.Center).Render("establishing uplink…"),
 		)
 	}
 
 	brand := renderBrand(w, m.compact)
 	status := renderStatusBar(w, m)
-	rule := styleLabel.Render(strings.Repeat("─", max(8, w)))
+	rule := design.RenderRule(max(8, w))
 	activity := renderActivity(m)
 
 	_, feedH := layoutHeights(h, w, m.compact)

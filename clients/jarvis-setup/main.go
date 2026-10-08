@@ -8,7 +8,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
+	"github.com/tomihq/jarvis/clients/design"
 	"github.com/tomihq/jarvis/clients/jarvis-setup/runner"
 	"github.com/tomihq/jarvis/clients/jarvis-setup/ui"
 )
@@ -20,7 +22,7 @@ func main() {
 	}
 	root, err := runner.RepoRoot()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "jarvis: %v\n", err)
+		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 		os.Exit(1)
 	}
 
@@ -33,32 +35,31 @@ func main() {
 		printUsage()
 		os.Exit(0)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", os.Args[1])
+		fmt.Fprintln(os.Stderr, design.ErrLine("unknown command: "+os.Args[1]))
+		fmt.Fprintln(os.Stderr)
 		printUsage()
 		os.Exit(2)
 	}
 }
 
 func printUsage() {
-	fmt.Print(`Jarvis
-
-Usage:
-  jarvis setup              First-run capability wizard
-  jarvis config             Configure capabilities
-  jarvis config voice       Install / configure Voice
-  jarvis config chat        Chat capability status
-`)
+	fmt.Println(design.RenderBrand(56, false, "SETUP // CONFIG"))
+	fmt.Println()
+	fmt.Println(design.Label.Render("USAGE"))
+	fmt.Println(design.DimKeyValue("jarvis setup", "First-run capability wizard"))
+	fmt.Println(design.DimKeyValue("jarvis config", "Configure capabilities"))
+	fmt.Println(design.DimKeyValue("jarvis config voice", "Install / configure Voice"))
+	fmt.Println(design.DimKeyValue("jarvis config chat", "Chat capability status"))
+	fmt.Println()
 }
 
 func cmdSetup(root string) int {
-	// Base env must exist before has-valid can read profile config via venv.
-	// If already valid, skip wizard.
 	if markerReady(root) && runner.HasValidInitialConfig(root) {
-		fmt.Println("✓ Jarvis is already set up for this profile.")
+		design.PrintOk("Jarvis is already set up for this profile.")
 		fmt.Println()
-		fmt.Println("  Configure capabilities:  jarvis config")
-		fmt.Println("  Start:                   make start")
-		fmt.Println("  Chat:                    make chat")
+		fmt.Println(design.DimKeyValue("Configure", "jarvis config"))
+		fmt.Println(design.DimKeyValue("Start", "make start"))
+		fmt.Println(design.DimKeyValue("Chat", "make chat"))
 		return 0
 	}
 
@@ -85,17 +86,17 @@ func cmdSetup(root string) int {
 		},
 	)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "jarvis: %v\n", err)
+		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 		return 1
 	}
 	if res.Quit {
-		fmt.Println("Setup cancelled.")
+		design.PrintInfo("Setup cancelled.")
 		return 1
 	}
 
 	fmt.Println()
 	if err := runner.RunSetupPhase(root, "base"); err != nil {
-		fmt.Fprintf(os.Stderr, "✗ %v\n", err)
+		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 		return 1
 	}
 	fmt.Println()
@@ -107,7 +108,7 @@ func cmdSetup(root string) int {
 		}
 		fmt.Println()
 		if err := runner.RunSetupPhase(root, "chat"); err != nil {
-			fmt.Fprintf(os.Stderr, "✗ %v\n", err)
+			fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 			return 1
 		}
 	case "voice":
@@ -116,22 +117,22 @@ func cmdSetup(root string) int {
 		}
 	case "chat":
 		if err := runner.RunSetupPhase(root, "chat"); err != nil {
-			fmt.Fprintf(os.Stderr, "✗ %v\n", err)
+			fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 			return 1
 		}
 	}
 
 	fmt.Println()
-	fmt.Println("✓ Setup complete")
+	design.PrintOk("Setup complete")
 	fmt.Println()
-	fmt.Println("  Start Jarvis:  make start")
-	fmt.Println("  Open chat:     make chat")
-	fmt.Println("  Configure:     jarvis config")
+	fmt.Println(design.DimKeyValue("Start Jarvis", "make start"))
+	fmt.Println(design.DimKeyValue("Open chat", "make chat"))
+	fmt.Println(design.DimKeyValue("Configure", "jarvis config"))
 	return 0
 }
 
 func markerReady(root string) bool {
-	_, err := os.Stat(root + string(os.PathSeparator) + ".setup-complete")
+	_, err := os.Stat(filepath.Join(root, ".setup-complete"))
 	return err == nil
 }
 
@@ -142,13 +143,13 @@ func runVoiceWithRetry(root string) int {
 			return 0
 		}
 		fmt.Println()
-		fmt.Println("Chat")
-		fmt.Println("✓ Still available")
+		fmt.Println(design.SectionTitle("Chat"))
+		design.PrintOk("Still available")
 		fmt.Println()
-		fmt.Println("Voice")
-		fmt.Println("✗ Installation or configuration failed")
+		fmt.Println(design.SectionTitle("Voice"))
+		design.PrintErr("Installation or configuration failed")
 		fmt.Println()
-		fmt.Println("Your existing Chat configuration was not modified.")
+		design.PrintInfo("Your existing Chat configuration was not modified.")
 		fmt.Println()
 		ok, quit, cerr := ui.ConfirmYesNo(
 			"Voice setup failed",
@@ -157,7 +158,7 @@ func runVoiceWithRetry(root string) int {
 			"Cancel",
 		)
 		if cerr != nil {
-			fmt.Fprintf(os.Stderr, "jarvis: %v\n", cerr)
+			fmt.Fprintln(os.Stderr, design.ErrLine(cerr.Error()))
 			return 1
 		}
 		if quit || !ok {
@@ -169,9 +170,9 @@ func runVoiceWithRetry(root string) int {
 
 func cmdConfig(root string, args []string) int {
 	if !markerReady(root) {
-		fmt.Println("Jarvis is not installed yet.")
+		design.PrintInfo("Jarvis is not installed yet.")
 		fmt.Println()
-		fmt.Println("  Run: make setup")
+		fmt.Println(design.DimKeyValue("Run", "make setup"))
 		return 1
 	}
 
@@ -184,7 +185,7 @@ func cmdConfig(root string, args []string) int {
 	case "chat":
 		return configChat(root)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown config target: %s\n", args[0])
+		fmt.Fprintln(os.Stderr, design.ErrLine("unknown config target: "+args[0]))
 		return 2
 	}
 }
@@ -192,7 +193,7 @@ func cmdConfig(root string, args []string) int {
 func configHub(root string) int {
 	caps, err := runner.ShowCapabilities(root)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "jarvis: %v\n", err)
+		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 		return 1
 	}
 	chat := caps["chat"]
@@ -202,8 +203,8 @@ func configHub(root string) int {
 		"Jarvis Configuration",
 		fmt.Sprintf(
 			"Communication\n\n  %s\n  %s\n\nWhat would you like to configure?",
-			ui.FormatCapLine("Chat", chat.Enabled),
-			ui.FormatCapLine("Voice", voice.Enabled),
+			design.FormatCapLine("Chat", chat.Enabled),
+			design.FormatCapLine("Voice", voice.Enabled),
 		),
 		[]ui.Choice{
 			{ID: "voice", Label: "Voice"},
@@ -212,7 +213,7 @@ func configHub(root string) int {
 		},
 	)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "jarvis: %v\n", err)
+		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 		return 1
 	}
 	if res.Quit || res.Choice.ID == "back" {
@@ -231,13 +232,15 @@ func configChat(root string) int {
 	caps, _ := runner.ShowCapabilities(root)
 	chat := caps["chat"]
 	fmt.Println()
-	fmt.Println("Chat Configuration")
+	fmt.Println(design.RenderBrand(56, true, "SETUP // CHAT"))
 	fmt.Println()
-	fmt.Printf("  Status:   %s\n", ui.FormatCapLine("Chat", chat.Enabled))
-	fmt.Printf("  Installed: %v\n", chat.Installed)
+	fmt.Println(design.SectionTitle("Chat Configuration"))
+	fmt.Println()
+	fmt.Println("  " + design.RenderCapLine("Chat", chat.Enabled))
+	fmt.Println(design.DimKeyValue("Installed", fmt.Sprintf("%v", chat.Installed)))
 	fmt.Println()
 	if err := runner.RunSetupPhase(root, "chat"); err != nil {
-		fmt.Fprintf(os.Stderr, "✗ %v\n", err)
+		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 		return 1
 	}
 	return 0
@@ -246,7 +249,7 @@ func configChat(root string) int {
 func configVoice(root string) int {
 	caps, err := runner.ShowCapabilities(root)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "jarvis: %v\n", err)
+		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 		return 1
 	}
 	voice := caps["voice"]
@@ -270,7 +273,7 @@ This will download additional dependencies.`
 			"Cancel",
 		)
 		if cerr != nil {
-			fmt.Fprintf(os.Stderr, "jarvis: %v\n", cerr)
+			fmt.Fprintln(os.Stderr, design.ErrLine(cerr.Error()))
 			return 1
 		}
 		if quit || !ok {
@@ -280,7 +283,6 @@ This will download additional dependencies.`
 		return runVoiceWithRetry(root)
 	}
 
-	// installed — configure / reconfigure (enable via enroll)
 	label := "Configure Voice"
 	if voice.Enabled {
 		label = "Reconfigure Voice"
@@ -289,13 +291,13 @@ This will download additional dependencies.`
 		"Voice Configuration",
 		fmt.Sprintf(
 			"%s\n\nThis will run voice enrollment.",
-			ui.FormatCapLine("Voice", voice.Enabled),
+			design.FormatCapLine("Voice", voice.Enabled),
 		),
 		label,
 		"Cancel",
 	)
 	if cerr != nil {
-		fmt.Fprintf(os.Stderr, "jarvis: %v\n", cerr)
+		fmt.Fprintln(os.Stderr, design.ErrLine(cerr.Error()))
 		return 1
 	}
 	if quit || !ok {

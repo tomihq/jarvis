@@ -8,95 +8,19 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-)
 
-// HUD palette (features/ui/static/style.css) — foreground only.
-// Avoid painting full-screen backgrounds: many IDE terminals make that
-// look like an empty black box.
-const (
-	colCyan       = "#4FD2FF"
-	colCyanBright = "#9AEEFF"
-	colBlue       = "#3D8BFF"
-	colInk        = "#D6EFFF"
-	colMuted      = "#7AA3C4"
-	colErr        = "#FF7A93"
-)
-
-var (
-	styleBrand = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(lipgloss.Color(colCyanBright))
-
-	styleSub = lipgloss.NewStyle().
-			Foreground(lipgloss.Color(colMuted))
-
-	styleLabel = lipgloss.NewStyle().
-			Foreground(lipgloss.Color(colCyan)).
-			Bold(true)
-
-	styleMeta = lipgloss.NewStyle().
-			Foreground(lipgloss.Color(colMuted))
-
-	styleUserRole = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(lipgloss.Color("#FFFFFF"))
-
-	styleJarvisRole = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(lipgloss.Color(colCyanBright))
-
-	styleUserBody = lipgloss.NewStyle().
-			Foreground(lipgloss.Color(colInk))
-
-	styleJarvisBody = lipgloss.NewStyle().
-			Foreground(lipgloss.Color(colCyan))
-
-	styleSys = lipgloss.NewStyle().
-			Foreground(lipgloss.Color(colMuted)).
-			Italic(true)
-
-	styleActivity = lipgloss.NewStyle().
-			Foreground(lipgloss.Color(colCyanBright)).
-			Bold(true)
-
-	styleErr = lipgloss.NewStyle().
-			Foreground(lipgloss.Color(colErr)).
-			Bold(true)
-
-	styleHint = lipgloss.NewStyle().
-			Foreground(lipgloss.Color(colMuted))
-
-	stylePillOn = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#021018")).
-			Background(lipgloss.Color(colCyan)).
-			Bold(true).
-			Padding(0, 1)
-
-	stylePillOff = lipgloss.NewStyle().
-			Foreground(lipgloss.Color(colCyan)).
-			Bold(true).
-			Padding(0, 1)
-
-	stylePanel = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.Color(colCyan)).
-			Padding(0, 1)
-
-	stylePromptBox = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.Color(colBlue)).
-			Padding(0, 1)
+	"github.com/tomihq/jarvis/clients/design"
 )
 
 func styleTextInput(ti *textinput.Model) {
-	ti.Prompt = styleBrand.Render("▸ ")
-	ti.PromptStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(colCyanBright))
-	ti.TextStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(colInk))
+	ti.Prompt = design.Brand.Render("▸ ")
+	ti.PromptStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(design.CyanBright))
+	ti.TextStyle = lipgloss.NewStyle().Foreground(lipgloss.Color(design.Ink))
 	ti.Placeholder = "Speak your mind…  (or / for commands)"
 	ti.PlaceholderStyle = lipgloss.NewStyle().
-		Foreground(lipgloss.Color(colMuted)).
+		Foreground(lipgloss.Color(design.Muted)).
 		Italic(true)
-	ti.Cursor.Style = lipgloss.NewStyle().Foreground(lipgloss.Color(colCyanBright))
+	ti.Cursor.Style = lipgloss.NewStyle().Foreground(lipgloss.Color(design.CyanBright))
 }
 
 // layoutHeights returns how many rows the chrome needs and the feed body.
@@ -118,30 +42,13 @@ func layoutHeights(termH, termW int, compact bool) (chrome int, feed int) {
 }
 
 func renderBrand(width int, compact bool) string {
-	if width < 1 {
-		width = 40
-	}
-	if !compact && width >= 48 {
-		// Wide: stacked brand block (still short — no giant ASCII).
-		top := styleBrand.Width(width).Align(lipgloss.Center).Render("═══  J.A.R.V.I.S  ═══")
-		sub := styleSub.Width(width).Align(lipgloss.Center).Render(
-			"Just A Rather Very Intelligent System",
-		)
-		tag := styleLabel.Width(width).Align(lipgloss.Center).Render(
-			"DIALOGUE // TERMINAL",
-		)
-		return top + "\n" + sub + "\n" + tag
-	}
-	// Compact / narrow: one loud line that always fits.
-	line := styleBrand.Bold(true).Render("J.A.R.V.I.S")
-	rest := styleSub.Render("  ·  dialogue terminal")
-	return lipgloss.NewStyle().Width(width).Render(line + rest)
+	return design.RenderBrand(width, compact, "DIALOGUE // TERMINAL")
 }
 
 func renderStatusBar(width int, m model) string {
-	sess := stylePillOff.Render("STANDBY")
+	sess := design.PillOff.Render("STANDBY")
 	if m.sessionOn {
-		sess = stylePillOn.Render(" LIVE ")
+		sess = design.PillOn.Render(" LIVE ")
 	}
 	mode := strings.ToUpper(m.mode)
 	if mode == "" || mode == "?" {
@@ -154,19 +61,19 @@ func renderStatusBar(width int, m model) string {
 	left := lipgloss.JoinHorizontal(lipgloss.Center,
 		sess,
 		"  ",
-		styleLabel.Render("MODE"),
+		design.Label.Render("MODE"),
 		" ",
-		styleMeta.Render(mode),
+		design.Meta.Render(mode),
 		"  ",
-		styleLabel.Render("STATE"),
+		design.Label.Render("STATE"),
 		" ",
-		styleMeta.Render(state),
+		design.Meta.Render(state),
 	)
 	link := "UPLINK"
 	if m.client == nil || m.state == "dead" {
 		link = "NO LINK"
 	}
-	right := styleMeta.Render(link)
+	right := design.Meta.Render(link)
 	gap := width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
 		return lipgloss.NewStyle().Width(width).MaxWidth(width).Render(left)
@@ -176,23 +83,15 @@ func renderStatusBar(width int, m model) string {
 
 func renderActivity(m model) string {
 	if m.err != "" {
-		return styleErr.Render("⚠  " + m.err)
+		return design.Error.Render("⚠  " + m.err)
 	}
 	if m.activity != "" {
-		return styleActivity.Render(fmt.Sprintf("%s  %s", spinnerFrame(m.pulse), m.activity))
+		return design.Activity.Render(fmt.Sprintf("%s  %s", design.SpinnerFrame(m.pulse), m.activity))
 	}
 	if !m.sessionOn {
-		return styleSub.Render("○  Type anything — I'll wake up for you")
+		return design.Sub.Render("○  Type anything — I'll wake up for you")
 	}
-	return styleSub.Render("○  Online. Your move.")
-}
-
-func spinnerFrame(n int) string {
-	frames := []string{"◐", "◓", "◑", "◒"}
-	if n < 0 {
-		n = 0
-	}
-	return frames[n%len(frames)]
+	return design.Sub.Render("○  Online. Your move.")
 }
 
 func renderFeedPanel(width, height int, body string, empty bool) string {
@@ -211,15 +110,15 @@ func renderFeedPanel(width, height int, body string, empty bool) string {
 		inner = emptyFeed(innerW, height-2)
 	}
 	// Height includes border rows.
-	return stylePanel.Width(width).Height(height).Render(inner)
+	return design.Panel.Width(width).Height(height).Render(inner)
 }
 
 func emptyFeed(width, height int) string {
 	msg := []string{
-		styleLabel.Width(width).Align(lipgloss.Center).Render("awaiting signal"),
+		design.Label.Width(width).Align(lipgloss.Center).Render("awaiting signal"),
 		"",
-		styleBrand.Width(width).Align(lipgloss.Center).Render("Ask me anything."),
-		styleSub.Width(width).Align(lipgloss.Center).Render("Reminders · music · plans · whatever's next."),
+		design.Brand.Width(width).Align(lipgloss.Center).Render("Ask me anything."),
+		design.Sub.Width(width).Align(lipgloss.Center).Render("Reminders · music · plans · whatever's next."),
 	}
 	// Pad so the panel doesn't look like a collapsed slit.
 	pad := height - len(msg) - 1
@@ -246,21 +145,21 @@ func formatTranscript(lines []line, width int) string {
 		}
 		switch ln.role {
 		case "user":
-			b.WriteString(styleUserRole.Render("YOU"))
+			b.WriteString(design.UserRole.Render("YOU"))
 			b.WriteString("\n")
-			b.WriteString(styleUserBody.Width(width).Render(ln.text))
+			b.WriteString(design.UserBody.Width(width).Render(ln.text))
 			b.WriteString("\n")
 		case "assistant":
-			b.WriteString(styleJarvisRole.Render("JARVIS"))
+			b.WriteString(design.JarvisRole.Render("JARVIS"))
 			b.WriteString("\n")
 			body := ln.text
 			if body == "" {
 				body = "…"
 			}
-			b.WriteString(styleJarvisBody.Width(width).Render(body))
+			b.WriteString(design.JarvisBody.Width(width).Render(body))
 			b.WriteString("\n")
 		default:
-			b.WriteString(styleSys.Width(width).Render(ln.text))
+			b.WriteString(design.Sys.Width(width).Render(ln.text))
 			b.WriteString("\n")
 		}
 	}
@@ -268,13 +167,12 @@ func formatTranscript(lines []line, width int) string {
 }
 
 func renderPrompt(width int, inputView string) string {
-	head := styleLabel.Render("TRANSMIT")
-	return stylePromptBox.Width(width).Render(head + "\n" + inputView)
+	head := design.Label.Render("TRANSMIT")
+	return design.PromptBox.Width(width).Render(head + "\n" + inputView)
 }
 
 func renderFooter(width int) string {
-	h := "enter send · / commands · tab complete · esc quit"
-	return styleHint.Width(width).Align(lipgloss.Center).Render(h)
+	return design.RenderFooterHint(width, "enter send · / commands · tab complete · esc quit")
 }
 
 type pulseMsg time.Time

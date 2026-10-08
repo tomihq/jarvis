@@ -1,28 +1,12 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-)
 
-const (
-	colCyanBright = "#9AEEFF"
-	colCyan       = "#4FD2FF"
-	colMuted      = "#7AA3C4"
-	colInk        = "#D6EFFF"
-	colAccent     = "#3D8BFF"
-)
-
-var (
-	styleTitle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(colCyanBright))
-	styleBody  = lipgloss.NewStyle().Foreground(lipgloss.Color(colInk))
-	styleMuted = lipgloss.NewStyle().Foreground(lipgloss.Color(colMuted))
-	styleSel   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(colCyan))
-	styleHint  = lipgloss.NewStyle().Foreground(lipgloss.Color(colMuted))
-	styleTag   = lipgloss.NewStyle().Foreground(lipgloss.Color(colAccent))
+	"github.com/tomihq/jarvis/clients/design"
 )
 
 // Choice is one selectable row.
@@ -40,22 +24,31 @@ type SelectResult struct {
 }
 
 type selectModel struct {
-	title   string
+	title    string
 	subtitle string
-	choices []Choice
-	cursor  int
-	done    bool
-	quit    bool
+	tag      string
+	choices  []Choice
+	cursor   int
+	width    int
+	done     bool
+	quit     bool
 }
 
-// RunSelect shows an interactive ↑/↓ list and returns the selection.
+// RunSelect shows an interactive ↑/↓ list styled like jarvis-chat.
 func RunSelect(title, subtitle string, choices []Choice) (SelectResult, error) {
+	return RunSelectTagged(title, subtitle, "SETUP // CONFIG", choices)
+}
+
+// RunSelectTagged is RunSelect with a custom brand tag line.
+func RunSelectTagged(title, subtitle, tag string, choices []Choice) (SelectResult, error) {
 	m := selectModel{
 		title:    title,
 		subtitle: subtitle,
+		tag:      tag,
 		choices:  choices,
+		width:    56,
 	}
-	p := tea.NewProgram(m)
+	p := tea.NewProgram(m, tea.WithAltScreen())
 	final, err := p.Run()
 	if err != nil {
 		return SelectResult{Quit: true}, err
@@ -71,6 +64,14 @@ func (m selectModel) Init() tea.Cmd { return nil }
 
 func (m selectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		if m.width > 72 {
+			m.width = 72
+		}
+		if m.width < 40 {
+			m.width = 40
+		}
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "ctrl+c", "esc", "q":
@@ -93,42 +94,61 @@ func (m selectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m selectModel) View() string {
+	w := m.width
+	if w < 40 {
+		w = 40
+	}
+
 	var b strings.Builder
+	compact := w < 48
+	b.WriteString(design.RenderBrand(w, compact, m.tag))
 	b.WriteString("\n")
-	b.WriteString(styleTitle.Render(m.title))
+	b.WriteString(design.RenderRule(w))
+	b.WriteString("\n\n")
+
+	b.WriteString(design.Label.Render(strings.ToUpper(m.title)))
 	b.WriteString("\n")
 	if m.subtitle != "" {
-		b.WriteString(styleMuted.Render(m.subtitle))
-		b.WriteString("\n")
-	}
-	b.WriteString("\n")
-	for i, c := range m.choices {
-		cursor := "  "
-		label := styleBody.Render(c.Label)
-		if i == m.cursor {
-			cursor = styleSel.Render("❯ ")
-			label = styleSel.Render(c.Label)
-		}
-		line := cursor + label
-		if c.Tag != "" {
-			line += "  " + styleTag.Render(c.Tag)
-		}
-		b.WriteString(line)
-		b.WriteString("\n")
-		if c.Description != "" && i == m.cursor {
-			b.WriteString("    " + styleMuted.Render(c.Description))
+		// Multi-line subtitles (status blocks) stay readable.
+		for _, line := range strings.Split(m.subtitle, "\n") {
+			b.WriteString(design.Sub.Width(w).Render(line))
 			b.WriteString("\n")
 		}
 	}
 	b.WriteString("\n")
-	b.WriteString(styleHint.Render("↑/↓ Navigate   Enter Select   Esc Quit"))
+
+	var list strings.Builder
+	for i, c := range m.choices {
+		selected := i == m.cursor
+		list.WriteString(design.CursorPrefix(selected))
+		list.WriteString(design.TaggedLabel(c.Label, c.Tag, selected))
+		list.WriteString("\n")
+		if c.Description != "" && selected {
+			list.WriteString("    ")
+			list.WriteString(design.Sub.Render(c.Description))
+			list.WriteString("\n")
+		}
+		if i < len(m.choices)-1 {
+			list.WriteString("\n")
+		}
+	}
+
+	innerW := w - 4
+	if innerW < 20 {
+		innerW = 20
+	}
+	b.WriteString(design.Panel.Width(w).Render(list.String()))
+	b.WriteString("\n\n")
+	b.WriteString(design.RenderFooterHint(w, "↑/↓ navigate  ·  enter select  ·  esc quit"))
 	b.WriteString("\n")
-	return b.String()
+
+	frame := lipgloss.NewStyle().Width(w).Render(b.String())
+	return frame
 }
 
 // ConfirmYesNo is a two-option select (primary / cancel).
 func ConfirmYesNo(title, subtitle, yesLabel, noLabel string) (bool, bool, error) {
-	res, err := RunSelect(title, subtitle, []Choice{
+	res, err := RunSelectTagged(title, subtitle, "SETUP // CONFIG", []Choice{
 		{ID: "yes", Label: yesLabel},
 		{ID: "no", Label: noLabel},
 	})
@@ -143,13 +163,25 @@ func ConfirmYesNo(title, subtitle, yesLabel, noLabel string) (bool, bool, error)
 
 // Mark returns ✓ or ○ for enabled state display.
 func Mark(on bool) string {
-	if on {
-		return "✓"
-	}
-	return "○"
+	return design.Mark(on)
 }
 
-// FormatCapLine formats "✓ Chat" style status.
+// FormatCapLine formats a styled "✓ Chat" status line.
 func FormatCapLine(name string, enabled bool) string {
-	return fmt.Sprintf("%s %s", Mark(enabled), name)
+	return design.FormatCapLine(name, enabled)
+}
+
+// PrintOk / PrintErr / PrintInfo for non-TUI stdout.
+func PrintOk(text string)   { design.PrintOk(text) }
+func PrintErr(text string)  { design.PrintErr(text) }
+func PrintInfo(text string) { design.PrintInfo(text) }
+
+// KeyValue formats a dim help row.
+func KeyValue(key, value string) string {
+	return design.DimKeyValue(key, value)
+}
+
+// Section formats a cyan section label.
+func Section(text string) string {
+	return design.SectionTitle(text)
 }

@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"github.com/tomihq/jarvis/clients/design"
 )
 
 const menuMaxVisible = 6
@@ -129,23 +129,10 @@ func RenderMenu(m Menu, width int) string {
 		width = 24
 	}
 
-	selStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#021018")).
-		Background(lipgloss.Color("#4FD2FF")).
-		Bold(true)
-
-	nameStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#9AEEFF")).
-		Bold(true)
-
-	sumStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#7AA3C4"))
-
-	box := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("#3D8BFF")).
-		Padding(0, 1).
-		Width(width)
+	selStyle := design.PillOn
+	nameStyle := design.Brand
+	sumStyle := design.Meta
+	box := design.PromptBox.Width(width)
 
 	start := 0
 	if m.Index >= menuMaxVisible {
