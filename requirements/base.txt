@@ -1,20 +1,2 @@
-numpy>=1.26,<3
-
-google-api-python-client>=2.100.0
-google-auth-httplib2>=0.2.0
-google-auth-oauthlib>=1.1.0
-
-ollama
-
-ddgs
-
-sentence-transformers>=3.0
-
-# Local UI (HTTP + WebSocket) — used by chat HUD and jarvis-chat.
-websockets>=14.0
-
-# Spotify playback control for HUD + tools.
-spotipy>=2.24.0
-
-# Google TV / Android TV Remote protocol v2.
-androidtvremote2>=0.1.0
+# Deprecated alias — use requirements/core.txt.
+-r core.txt

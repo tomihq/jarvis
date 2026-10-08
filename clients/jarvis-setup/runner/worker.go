@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"syscall"
+	"time"
 )
 
 // WorkerResult is the outcome of a setup worker run.
@@ -24,7 +25,7 @@ func RunSetupWorker(
 ) WorkerResult {
 	args := append([]string{"-m", "jarvis_cli", "setup", phase, "--events"}, extra...)
 	cmd := pythonCmd(root, args...)
-	cmd.Env = append(cmd.Env, "JARVIS_SETUP_EVENTS=1")
+	cmd.Env = append(cmd.Env, "JARVIS_SETUP_EVENTS=1", "PYTHONUNBUFFERED=1")
 	cmd.Stdin = nil
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
@@ -41,9 +42,16 @@ func RunSetupWorker(
 		return WorkerResult{Err: err}
 	}
 
+	emit := func(ev Event) {
+		if receive == nil {
+			return
+		}
+		receive(ev)
+	}
+
 	doneCh := make(chan struct{})
 	go func() {
-		_ = DecodeEvents(stdout, receive)
+		_ = DecodeEvents(stdout, emit)
 		close(doneCh)
 	}()
 	go func() {
@@ -54,7 +62,7 @@ func RunSetupWorker(
 					ev.Level = "debug"
 				}
 			}
-			receive(ev)
+			emit(ev)
 		})
 	}()
 
@@ -68,11 +76,21 @@ func RunSetupWorker(
 	case <-ctx.Done():
 		_ = killProcessGroup(cmd)
 		runErr = ctx.Err()
-		<-waitErr
+		select {
+		case <-waitErr:
+		case <-time.After(3 * time.Second):
+			_ = killProcessGroup(cmd)
+			<-waitErr
+		}
 	case err := <-waitErr:
 		runErr = err
 	}
-	<-doneCh
+
+	select {
+	case <-doneCh:
+	case <-time.After(2 * time.Second):
+		// Decoder may be stuck; do not block the TUI forever.
+	}
 
 	res := WorkerResult{OK: runErr == nil, Err: runErr}
 	if runErr != nil && ctx.Err() != nil {
@@ -93,7 +111,10 @@ func killProcessGroup(cmd *exec.Cmd) error {
 	}
 	pgid, err := syscall.Getpgid(cmd.Process.Pid)
 	if err == nil {
-		return syscall.Kill(-pgid, syscall.SIGKILL)
+		_ = syscall.Kill(-pgid, syscall.SIGTERM)
+		time.Sleep(150 * time.Millisecond)
+		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		return nil
 	}
 	return cmd.Process.Kill()
 }

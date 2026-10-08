@@ -13,7 +13,10 @@ import (
 	"github.com/tomihq/jarvis/clients/jarvis-setup/runner"
 )
 
-const maxLogLines = 6
+const (
+	stallAfter       = 15 * time.Second
+	cancelForceAfter = 2 * time.Second
+)
 
 type phaseRow struct {
 	ID     string
@@ -24,18 +27,21 @@ type phaseRow struct {
 }
 
 type progressModel struct {
-	title   string
-	tag     string
-	width   int
-	pulse   int
-	phases  []phaseRow
-	status  string
-	logs    []string
-	errMsg  string
-	doneOK  bool
-	finished bool
-	quit    bool
-	cancel  context.CancelFunc
+	title       string
+	tag         string
+	width       int
+	pulse       int
+	phases      []phaseRow
+	status      string
+	errMsg      string
+	doneOK      bool
+	finished    bool
+	quit        bool
+	cancel      context.CancelFunc
+	etaSeconds  *float64
+	lastEventAt time.Time
+	cancelAt    time.Time
+	forceArmed  bool
 }
 
 type workerEventMsg runner.Event
@@ -44,6 +50,7 @@ type workerDoneMsg struct {
 }
 type tickMsg time.Time
 type autoQuitMsg struct{}
+type forceQuitMsg struct{}
 
 // RunSetupPhase owns the terminal while a Python setup worker runs.
 func RunSetupPhase(root, phase, title string, extra ...string) error {
@@ -51,39 +58,38 @@ func RunSetupPhase(root, phase, title string, extra ...string) error {
 	defer cancel()
 
 	m := progressModel{
-		title:  title,
-		tag:    "SETUP // INSTALL",
-		width:  56,
-		cancel: cancel,
-		status: "Starting…",
+		title:       title,
+		tag:         "SETUP // INSTALL",
+		width:       56,
+		cancel:      cancel,
+		status:      "Starting…",
+		lastEventAt: time.Now(),
 	}
 
-	evCh := make(chan runner.Event, 64)
+	evCh := make(chan runner.Event, 128)
 	resCh := make(chan runner.WorkerResult, 1)
 
 	go func() {
 		res := runner.RunSetupWorker(ctx, root, phase, extra, func(ev runner.Event) {
 			select {
 			case evCh <- ev:
-			case <-ctx.Done():
+			default:
+				// Drop rather than deadlock the worker if the UI is slow.
 			}
 		})
 		resCh <- res
 	}()
 
 	p := tea.NewProgram(m, tea.WithAltScreen())
+	// Forwarder waits for the worker result even after cancel so the UI always
+	// receives workerDoneMsg (ctx.Done alone used to leave the TUI stuck).
 	go func() {
 		for {
 			select {
-			case ev, ok := <-evCh:
-				if !ok {
-					return
-				}
+			case ev := <-evCh:
 				p.Send(workerEventMsg(ev))
 			case res := <-resCh:
 				p.Send(workerDoneMsg{res: res})
-				return
-			case <-ctx.Done():
 				return
 			}
 		}
@@ -95,7 +101,7 @@ func RunSetupPhase(root, phase, title string, extra ...string) error {
 		return err
 	}
 	out := final.(progressModel)
-	if out.quit && !out.finished {
+	if out.errMsg == "cancelled" || (out.quit && !out.doneOK) {
 		return fmt.Errorf("cancelled")
 	}
 	if out.errMsg != "" {
@@ -122,22 +128,47 @@ func (m progressModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.width = 40
 		}
 	case tickMsg:
-		if !m.finished {
-			m.pulse++
-			return m, tea.Tick(120*time.Millisecond, func(t time.Time) tea.Msg { return tickMsg(t) })
+		if m.finished {
+			return m, nil
 		}
+		m.pulse++
+		var cmds []tea.Cmd
+		cmds = append(cmds, tea.Tick(120*time.Millisecond, func(t time.Time) tea.Msg { return tickMsg(t) }))
+		if m.quit && m.forceArmed && !m.cancelAt.IsZero() && time.Since(m.cancelAt) >= cancelForceAfter {
+			cmds = append(cmds, func() tea.Msg { return forceQuitMsg{} })
+		}
+		return m, tea.Batch(cmds...)
+	case forceQuitMsg:
+		m.finished = true
+		m.doneOK = false
+		m.errMsg = "cancelled"
+		m.status = "Cancelled (forced)"
+		return m, tea.Quit
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "ctrl+c", "esc", "q":
-			if !m.finished {
-				m.status = "Cancelling…"
+			if m.finished {
+				return m, tea.Quit
+			}
+			if m.quit {
+				// Second interrupt — leave immediately.
+				m.finished = true
+				m.doneOK = false
+				m.errMsg = "cancelled"
+				m.status = "Cancelled (forced)"
 				if m.cancel != nil {
 					m.cancel()
 				}
-				m.quit = true
-			} else {
 				return m, tea.Quit
 			}
+			m.status = "Cancelling…"
+			m.quit = true
+			m.forceArmed = true
+			m.cancelAt = time.Now()
+			if m.cancel != nil {
+				m.cancel()
+			}
+			return m, tea.Tick(cancelForceAfter, func(t time.Time) tea.Msg { return forceQuitMsg{} })
 		case "enter":
 			if m.finished {
 				return m, tea.Quit
@@ -152,7 +183,6 @@ func (m progressModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.status == "" || m.status == "Starting…" || m.status == "Cancelling…" {
 				m.status = "Complete"
 			}
-			// Mark any still-running phases done.
 			for i := range m.phases {
 				if m.phases[i].State == "running" || m.phases[i].State == "pending" {
 					m.phases[i].State = "done"
@@ -172,12 +202,13 @@ func (m progressModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.status = "Failed"
 			}
 		}
-		// Auto-quit on success after a brief moment so the wizard continues.
 		if m.doneOK {
 			return m, tea.Tick(450*time.Millisecond, func(t time.Time) tea.Msg {
 				return autoQuitMsg{}
 			})
 		}
+		// Fail / cancel: leave the alt-screen promptly.
+		return m, tea.Quit
 	case autoQuitMsg:
 		return m, tea.Quit
 	}
@@ -185,6 +216,7 @@ func (m progressModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *progressModel) applyEvent(ev runner.Event) {
+	m.lastEventAt = time.Now()
 	switch ev.Event {
 	case "phase_started":
 		m.upsertPhase(ev.ID, ev.Label, "running", 0, "")
@@ -195,29 +227,25 @@ func (m *progressModel) applyEvent(ev runner.Event) {
 			val = *ev.Value
 		}
 		m.upsertPhase(ev.ID, "", "running", val, ev.Message)
-		if ev.Message != "" {
-			m.status = ev.Message
-		}
+		m.etaSeconds = ev.EtaSeconds
+		m.status = formatStatus(ev.Message, ev.EtaSeconds)
 	case "phase_completed":
 		m.upsertPhase(ev.ID, "", "done", 1, "")
+		m.etaSeconds = nil
 	case "phase_failed":
 		m.upsertPhase(ev.ID, "", "failed", 0, ev.Message)
 		m.errMsg = ev.Message
 		m.status = "Failed"
+		m.etaSeconds = nil
 	case "status":
-		if ev.Message != "" {
-			m.status = ev.Message
+		if ev.Message != "" && !m.quit {
+			m.status = formatStatus(ev.Message, m.etaSeconds)
 		}
 	case "log":
-		if ev.Level == "debug" {
-			return
-		}
-		if ev.Message == "" {
-			return
-		}
-		m.logs = append(m.logs, ev.Message)
-		if len(m.logs) > maxLogLines {
-			m.logs = m.logs[len(m.logs)-maxLogLines:]
+		// Package crumbs are shown as the single current detail line via progress.
+		// Keep only errors in errMsg path; ignore info spam.
+		if ev.Level == "error" && ev.Message != "" {
+			m.errMsg = ev.Message
 		}
 	case "done":
 		if ev.OK != nil {
@@ -230,6 +258,35 @@ func (m *progressModel) applyEvent(ev runner.Event) {
 			m.status = ev.Message
 		}
 	}
+}
+
+func formatStatus(message string, eta *float64) string {
+	base := message
+	if base == "" {
+		base = "Working…"
+	}
+	if eta != nil && *eta >= 1 {
+		return fmt.Sprintf("%s · %s left", base, formatETA(*eta))
+	}
+	return base
+}
+
+func formatETA(seconds float64) string {
+	sec := int(seconds + 0.5)
+	if sec < 60 {
+		return fmt.Sprintf("~%ds", sec)
+	}
+	min := sec / 60
+	rem := sec % 60
+	if min < 60 {
+		if rem == 0 {
+			return fmt.Sprintf("~%dm", min)
+		}
+		return fmt.Sprintf("~%dm %ds", min, rem)
+	}
+	hr := min / 60
+	min = min % 60
+	return fmt.Sprintf("~%dh %dm", hr, min)
 }
 
 func (m *progressModel) upsertPhase(id, label, state string, value float64, detail string) {
@@ -279,8 +336,16 @@ func (m progressModel) View() string {
 		spin = "✗"
 	}
 
+	status := m.status
+	if !m.finished && !m.quit && !m.lastEventAt.IsZero() {
+		idle := time.Since(m.lastEventAt)
+		if idle >= stallAfter {
+			status = fmt.Sprintf("No new output for %s — still running?", formatIdle(idle))
+		}
+	}
+
 	var body strings.Builder
-	body.WriteString(design.Activity.Render(fmt.Sprintf("%s  %s", spin, m.status)))
+	body.WriteString(design.Activity.Render(fmt.Sprintf("%s  %s", spin, status)))
 	body.WriteString("\n\n")
 
 	if len(m.phases) == 0 {
@@ -315,15 +380,7 @@ func (m progressModel) View() string {
 		}
 	}
 
-	if len(m.logs) > 0 {
-		body.WriteString("\n")
-		for _, line := range m.logs {
-			body.WriteString(design.Meta.Render("· " + truncate(line, w-8)))
-			body.WriteString("\n")
-		}
-	}
-
-	if m.errMsg != "" && m.finished {
+	if m.errMsg != "" && m.finished && m.errMsg != "cancelled" {
 		body.WriteString("\n")
 		body.WriteString(design.Error.Render(truncate(m.errMsg, w-6)))
 		body.WriteString("\n")
@@ -331,13 +388,24 @@ func (m progressModel) View() string {
 
 	b.WriteString(design.Panel.Width(w).Render(body.String()))
 	b.WriteString("\n\n")
-	hint := "esc cancel"
+	hint := "esc cancel · Ctrl+C twice force quit"
+	if m.quit && !m.finished {
+		hint = "Ctrl+C again to force quit"
+	}
 	if m.finished {
 		hint = "enter continue"
 	}
 	b.WriteString(design.RenderFooterHint(w, hint))
 	b.WriteString("\n")
 	return lipgloss.NewStyle().Width(w).Render(b.String())
+}
+
+func formatIdle(d time.Duration) string {
+	sec := int(d.Seconds())
+	if sec < 60 {
+		return fmt.Sprintf("%ds", sec)
+	}
+	return fmt.Sprintf("%dm %ds", sec/60, sec%60)
 }
 
 func renderBar(v float64, width int) string {

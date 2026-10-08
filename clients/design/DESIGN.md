@@ -63,12 +63,12 @@ replace github.com/tomihq/jarvis/clients/design => ../design
 Python runs as a child with `--events` / `JARVIS_SETUP_EVENTS=1` and emits **NDJSON** on stdout:
 
 ```json
-{"event":"phase_started","id":"base_deps","label":"Base dependencies"}
-{"event":"progress","id":"base_deps","value":0.25,"message":"Installing packages…"}
+{"event":"phase_started","id":"core_deps","label":"Core dependencies"}
+{"event":"progress","id":"core_deps","value":0.25,"message":"Downloading torch…","eta_seconds":90}
 {"event":"log","level":"info","message":"Downloading …"}
 {"event":"status","message":"Almost done…"}
-{"event":"phase_completed","id":"base_deps"}
-{"event":"phase_failed","id":"base_deps","message":"…"}
+{"event":"phase_completed","id":"core_deps"}
+{"event":"phase_failed","id":"core_deps","message":"…"}
 {"event":"done","ok":true}
 ```
 

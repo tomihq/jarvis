@@ -1,4 +1,4 @@
-# Full install (base + voice). Prefer modular install via `make setup` /
+# Full install (core + voice). Prefer modular install via `make setup` /
 # `jarvis config voice`. CI and `make install` may use this file.
--r requirements/base.txt
+-r requirements/core.txt
 -r requirements/voice.txt

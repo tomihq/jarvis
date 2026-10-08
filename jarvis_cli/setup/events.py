@@ -10,7 +10,7 @@ Protocol (selected fields):
 event   fields
 ======= ============================================================
 phase_started   id, label
-progress        id, value (0..1), message?
+progress        id, value (0..1), message?, eta_seconds?
 log             level (info|warn|error|debug), message
 phase_completed id
 phase_failed    id, message
@@ -61,10 +61,18 @@ def phase_started(phase_id: str, label: str) -> None:
     emit("phase_started", id=phase_id, label=label)
 
 
-def progress(phase_id: str, value: float, message: str | None = None) -> None:
+def progress(
+    phase_id: str,
+    value: float,
+    message: str | None = None,
+    *,
+    eta_seconds: float | None = None,
+) -> None:
     fields: dict[str, Any] = {"id": phase_id, "value": max(0.0, min(1.0, float(value)))}
     if message:
         fields["message"] = message
+    if eta_seconds is not None and eta_seconds >= 0:
+        fields["eta_seconds"] = float(eta_seconds)
     emit("progress", **fields)
 
 

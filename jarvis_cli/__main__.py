@@ -129,18 +129,18 @@ def cmd_setup(args: argparse.Namespace) -> int:
         events.enable_events(True)
 
     action = args.setup_action
-    if action == "base":
-        from jarvis_cli.setup.deps import SetupError, install_base_deps
+    if action in ("core", "base"):
+        from jarvis_cli.setup.deps import SetupError, install_core_deps
 
         try:
-            install_base_deps()
+            install_core_deps()
         except SetupError as exc:
-            events.phase_failed(exc.phase or "base_deps", exc.message)
+            events.phase_failed(exc.phase or "core_deps", exc.message)
             events.done(False, exc.message)
             if not events.events_enabled():
                 print(exc.message, file=sys.stderr)
             return 1
-        events.done(True, "Base environment ready")
+        events.done(True, "Core environment ready")
         return 0
 
     if action == "chat":
@@ -210,8 +210,8 @@ def build_parser() -> argparse.ArgumentParser:
     setup = sub.add_parser("setup", help="Run composable setup phases")
     setup.add_argument(
         "setup_action",
-        choices=("base", "chat", "voice", "has-valid"),
-        help="base | chat | voice | has-valid",
+        choices=("core", "base", "chat", "voice", "has-valid"),
+        help="core (alias: base) | chat | voice | has-valid",
     )
     setup.add_argument("--profile", default=None)
     setup.add_argument(

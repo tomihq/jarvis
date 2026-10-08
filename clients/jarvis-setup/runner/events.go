@@ -9,13 +9,14 @@ import (
 
 // Event is one NDJSON line from the Python setup worker.
 type Event struct {
-	Event   string   `json:"event"`
-	ID      string   `json:"id,omitempty"`
-	Label   string   `json:"label,omitempty"`
-	Value   *float64 `json:"value,omitempty"`
-	Message string   `json:"message,omitempty"`
-	Level   string   `json:"level,omitempty"`
-	OK      *bool    `json:"ok,omitempty"`
+	Event      string   `json:"event"`
+	ID         string   `json:"id,omitempty"`
+	Label      string   `json:"label,omitempty"`
+	Value      *float64 `json:"value,omitempty"`
+	Message    string   `json:"message,omitempty"`
+	Level      string   `json:"level,omitempty"`
+	OK         *bool    `json:"ok,omitempty"`
+	EtaSeconds *float64 `json:"eta_seconds,omitempty"`
 }
 
 // DecodeEvents reads NDJSON events from r until EOF.

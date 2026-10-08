@@ -94,27 +94,29 @@ func cmdSetup(root string) int {
 		return 1
 	}
 
-	if err := ui.RunSetupPhase(root, "base", "Installing Jarvis"); err != nil {
-		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
+	phases := runner.SetupPhases(res.Choice.ID)
+	if len(phases) == 0 {
+		fmt.Fprintln(os.Stderr, design.ErrLine("unknown setup choice: "+res.Choice.ID))
 		return 1
 	}
-
-	switch res.Choice.ID {
-	case "voice+chat":
-		if code := runVoiceWithRetry(root); code != 0 {
-			return code
-		}
-		if err := ui.RunSetupPhase(root, "chat", "Configuring Chat"); err != nil {
-			fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
-			return 1
-		}
-	case "voice":
-		if code := runVoiceWithRetry(root); code != 0 {
-			return code
-		}
-	case "chat":
-		if err := ui.RunSetupPhase(root, "chat", "Configuring Chat"); err != nil {
-			fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
+	for _, phase := range phases {
+		switch phase {
+		case "core":
+			if err := ui.RunSetupPhase(root, "core", "Installing core"); err != nil {
+				fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
+				return 1
+			}
+		case "voice":
+			if code := runVoiceWithRetry(root); code != 0 {
+				return code
+			}
+		case "chat":
+			if err := ui.RunSetupPhase(root, "chat", "Configuring Chat"); err != nil {
+				fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
+				return 1
+			}
+		default:
+			fmt.Fprintln(os.Stderr, design.ErrLine("unknown setup phase: "+phase))
 			return 1
 		}
 	}
