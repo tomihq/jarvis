@@ -123,6 +123,11 @@ def cmd_capabilities_show(args: argparse.Namespace) -> int:
 
 
 def cmd_setup(args: argparse.Namespace) -> int:
+    from jarvis_cli.setup import events
+
+    if args.events:
+        events.enable_events(True)
+
     action = args.setup_action
     if action == "base":
         from jarvis_cli.setup.deps import SetupError, install_base_deps
@@ -130,8 +135,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
         try:
             install_base_deps()
         except SetupError as exc:
-            print(exc.message, file=sys.stderr)
+            events.phase_failed(exc.phase or "base_deps", exc.message)
+            events.done(False, exc.message)
+            if not events.events_enabled():
+                print(exc.message, file=sys.stderr)
             return 1
+        events.done(True, "Base environment ready")
         return 0
 
     if action == "chat":
@@ -219,6 +228,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--enroll-only",
         action="store_true",
         help="(voice) skip dep install; run enrollment only",
+    )
+    setup.add_argument(
+        "--events",
+        action="store_true",
+        help="Emit NDJSON events on stdout for bin/jarvis (no human UI)",
     )
     setup.set_defaults(func=cmd_setup)
 

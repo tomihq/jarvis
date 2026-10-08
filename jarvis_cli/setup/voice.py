@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from pathlib import Path
 
+from jarvis_cli.setup import events
 from jarvis_cli.setup.capabilities import (
     load_capabilities,
     update_capability,
@@ -25,12 +25,6 @@ class VoiceSetup:
     """Composable Voice setup used by wizard and `jarvis config voice`."""
 
     def run(self, *, install: bool | None = None, enroll: bool = True) -> int:
-        """
-        Run Voice setup phases.
-
-        - install: None = auto if not installed; True force; False skip
-        - enroll: run enrollment when True
-        """
         need_install = voice_deps_installed() is False or not voice_installed()
         if install is True:
             need_install = True
@@ -41,36 +35,39 @@ class VoiceSetup:
             try:
                 install_voice_deps()
             except SetupError as exc:
-                print(f"✗ Voice installation failed: {exc.message}", flush=True)
-                print("", flush=True)
-                print("Your existing Chat configuration was not modified.", flush=True)
+                events.phase_failed(exc.phase or "voice_deps", exc.message)
+                events.human(f"✗ Voice installation failed: {exc.message}")
+                events.human("")
+                events.human("Your existing Chat configuration was not modified.")
+                events.done(False, exc.message)
                 return 1
-            # Commit installed only after successful deps. Keep enabled=false
-            # until enrollment succeeds.
             update_capability("voice", installed=True, enabled=False)
-            print("✓ Voice components installed", flush=True)
+            events.log("Voice components installed", level="info")
+            events.human("✓ Voice components installed")
         elif not voice_installed():
-            # Marker/probe say packages exist but capability flag not set yet.
             update_capability("voice", installed=True, enabled=False)
 
         if not enroll:
+            events.done(True, "Voice components installed")
             return 0
 
         try:
             self._enroll()
         except SetupError as exc:
-            print(f"✗ Voice configuration failed: {exc.message}", flush=True)
-            print("", flush=True)
-            print("Your existing Chat configuration was not modified.", flush=True)
-            # Leave installed=true, enabled=false if deps were already committed.
+            events.phase_failed("enroll", exc.message)
+            events.human(f"✗ Voice configuration failed: {exc.message}")
+            events.human("")
+            events.human("Your existing Chat configuration was not modified.")
             caps = load_capabilities()
             if caps["voice"].installed and caps["voice"].enabled:
                 update_capability("voice", enabled=False)
+            events.done(False, exc.message)
             return 1
 
         update_capability("voice", installed=True, enabled=True)
-        print("", flush=True)
-        print("✓ Voice enabled", flush=True)
+        events.human("")
+        events.human("✓ Voice enabled")
+        events.done(True, "Voice enabled")
         return 0
 
     def _enroll(self) -> None:
@@ -79,20 +76,43 @@ class VoiceSetup:
         if not py.is_file():
             raise SetupError("venv python missing", phase="enroll")
         app = root / "jarvis.py"
-        print("[setup] Starting voice enrollment…", flush=True)
+        events.phase_started("enroll", "Voice enrollment")
+        events.progress("enroll", 0.05, "Starting enrollment…")
+        events.status("Speak when prompted — listen for each phrase")
+        events.human("[setup] Starting voice enrollment…")
+
         env = os.environ.copy()
         env["PYTHONPATH"] = str(root) + (
             os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
         )
+        # Enrollment needs the mic, not the terminal. Capture its prints as events.
         try:
-            subprocess.run(
+            proc = subprocess.Popen(
                 [str(py), str(app), "--enroll"],
-                check=True,
                 cwd=str(root),
                 env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
             )
-        except (subprocess.CalledProcessError, OSError) as exc:
+        except OSError as exc:
             raise SetupError(f"enrollment failed: {exc}", phase="enroll") from exc
+
+        assert proc.stdout is not None
+        n = 0
+        for raw in proc.stdout:
+            line = raw.rstrip()
+            if not line:
+                continue
+            n += 1
+            events.log(line, level="info")
+            events.status(line[:100])
+            events.progress("enroll", min(0.9, 0.1 + n * 0.05))
+
+        code = proc.wait()
+        if code != 0:
+            raise SetupError(f"enrollment failed (exit {code})", phase="enroll")
 
         from config import VOICE_EMBEDDINGS, VOICE_PROFILE
 
@@ -101,6 +121,8 @@ class VoiceSetup:
                 "enrollment finished without voice profile artifacts",
                 phase="enroll",
             )
+        events.progress("enroll", 1.0)
+        events.phase_completed("enroll")
 
 
 def main(argv: list[str] | None = None) -> int:

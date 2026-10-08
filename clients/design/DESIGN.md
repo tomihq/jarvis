@@ -55,3 +55,25 @@ replace github.com/tomihq/jarvis/clients/design => ../design
 2. Put interactive content in `Panel` when it is a list or card.
 3. End with `RenderFooterHint` using the chat cadence: `↑/↓ navigate  ·  enter select  ·  esc quit`.
 4. Prefer `design.*` styles over new `lipgloss.NewStyle()` colors.
+
+## Setup worker protocol (Go owns the terminal)
+
+`bin/jarvis` never hands the terminal to Python during install/config.
+
+Python runs as a child with `--events` / `JARVIS_SETUP_EVENTS=1` and emits **NDJSON** on stdout:
+
+```json
+{"event":"phase_started","id":"base_deps","label":"Base dependencies"}
+{"event":"progress","id":"base_deps","value":0.25,"message":"Installing packages…"}
+{"event":"log","level":"info","message":"Downloading …"}
+{"event":"status","message":"Almost done…"}
+{"event":"phase_completed","id":"base_deps"}
+{"event":"phase_failed","id":"base_deps","message":"…"}
+{"event":"done","ok":true}
+```
+
+Rules:
+
+- Go renders progress UI (Bubble Tea); Python has no interactive UI in this mode.
+- Child stdin is not the TTY; pip/apt stdout is captured and filtered into `log`/`status` events.
+- Esc in the progress UI cancels the process group.

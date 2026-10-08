@@ -94,20 +94,17 @@ func cmdSetup(root string) int {
 		return 1
 	}
 
-	fmt.Println()
-	if err := runner.RunSetupPhase(root, "base"); err != nil {
+	if err := ui.RunSetupPhase(root, "base", "Installing Jarvis"); err != nil {
 		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 		return 1
 	}
-	fmt.Println()
 
 	switch res.Choice.ID {
 	case "voice+chat":
 		if code := runVoiceWithRetry(root); code != 0 {
 			return code
 		}
-		fmt.Println()
-		if err := runner.RunSetupPhase(root, "chat"); err != nil {
+		if err := ui.RunSetupPhase(root, "chat", "Configuring Chat"); err != nil {
 			fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 			return 1
 		}
@@ -116,7 +113,7 @@ func cmdSetup(root string) int {
 			return code
 		}
 	case "chat":
-		if err := runner.RunSetupPhase(root, "chat"); err != nil {
+		if err := ui.RunSetupPhase(root, "chat", "Configuring Chat"); err != nil {
 			fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 			return 1
 		}
@@ -138,22 +135,17 @@ func markerReady(root string) bool {
 
 func runVoiceWithRetry(root string) int {
 	for {
-		err := runner.RunSetupPhase(root, "voice")
+		err := ui.RunSetupPhase(root, "voice", "Configuring Voice")
 		if err == nil {
 			return 0
 		}
-		fmt.Println()
-		fmt.Println(design.SectionTitle("Chat"))
-		design.PrintOk("Still available")
-		fmt.Println()
-		fmt.Println(design.SectionTitle("Voice"))
-		design.PrintErr("Installation or configuration failed")
-		fmt.Println()
-		design.PrintInfo("Your existing Chat configuration was not modified.")
-		fmt.Println()
+		if err.Error() == "cancelled" {
+			design.PrintInfo("Voice setup cancelled.")
+			return 1
+		}
 		ok, quit, cerr := ui.ConfirmYesNo(
 			"Voice setup failed",
-			"What would you like to do?",
+			"Chat\n✓ Still available\n\nVoice\n✗ Installation or configuration failed\n\nYour existing Chat configuration was not modified.\n\nWhat would you like to do?",
 			"Retry",
 			"Cancel",
 		)
@@ -164,7 +156,6 @@ func runVoiceWithRetry(root string) int {
 		if quit || !ok {
 			return 1
 		}
-		fmt.Println()
 	}
 }
 
@@ -239,7 +230,7 @@ func configChat(root string) int {
 	fmt.Println("  " + design.RenderCapLine("Chat", chat.Enabled))
 	fmt.Println(design.DimKeyValue("Installed", fmt.Sprintf("%v", chat.Installed)))
 	fmt.Println()
-	if err := runner.RunSetupPhase(root, "chat"); err != nil {
+	if err := ui.RunSetupPhase(root, "chat", "Configuring Chat"); err != nil {
 		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 		return 1
 	}
