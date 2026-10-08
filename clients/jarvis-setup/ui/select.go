@@ -9,6 +9,13 @@ import (
 	"github.com/tomihq/jarvis/clients/design"
 )
 
+const (
+	minContentWidth     = 40 // narrowest readable column
+	maxContentWidth     = 72 // widest column; extra terminal space stays unused
+	defaultContentWidth = 56 // until the terminal reports its size
+	compactContentWidth = 48 // below this, the masthead is one line
+)
+
 // Choice is one selectable row.
 type Choice struct {
 	ID          string
@@ -46,7 +53,7 @@ func RunSelectTagged(title, subtitle, tag string, choices []Choice) (SelectResul
 		subtitle: subtitle,
 		tag:      tag,
 		choices:  choices,
-		width:    56,
+		width:    defaultContentWidth,
 	}
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	final, err := p.Run()
@@ -65,13 +72,7 @@ func (m selectModel) Init() tea.Cmd { return nil }
 func (m selectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width = msg.Width
-		if m.width > 72 {
-			m.width = 72
-		}
-		if m.width < 40 {
-			m.width = 40
-		}
+		m.width = clampContentWidth(msg.Width)
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "ctrl+c", "esc", "q":
@@ -94,13 +95,10 @@ func (m selectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m selectModel) View() string {
-	w := m.width
-	if w < 40 {
-		w = 40
-	}
+	w := clampContentWidth(m.width)
 
 	var b strings.Builder
-	compact := w < 48
+	compact := w < compactContentWidth
 	b.WriteString(design.RenderBrand(w, compact, m.tag))
 	b.WriteString("\n")
 	b.WriteString(design.RenderRule(w))
@@ -133,10 +131,6 @@ func (m selectModel) View() string {
 		}
 	}
 
-	innerW := w - 4
-	if innerW < 20 {
-		innerW = 20
-	}
 	b.WriteString(design.Panel.Width(w).Render(list.String()))
 	b.WriteString("\n\n")
 	b.WriteString(design.RenderFooterHint(w, "↑/↓ navigate  ·  enter select  ·  esc quit"))
@@ -144,6 +138,16 @@ func (m selectModel) View() string {
 
 	frame := lipgloss.NewStyle().Width(w).Render(b.String())
 	return frame
+}
+
+func clampContentWidth(w int) int {
+	if w > maxContentWidth {
+		return maxContentWidth
+	}
+	if w < minContentWidth {
+		return minContentWidth
+	}
+	return w
 }
 
 // ConfirmYesNo is a two-option select (primary / cancel).
