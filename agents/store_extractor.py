@@ -51,6 +51,15 @@ _INTENT_ALIASES = {
     "recall": "recall_memory",
     "chat": "general",
     "other": "general",
+    # Creates are the coordinator's job (propose → confirm); the extractor
+    # names them explicitly so a small model stops reading "create a task
+    # to …" as list_tasks. The host never runs a store action for them.
+    "create": "general",
+    "create_task": "general",
+    "create_reminder": "general",
+    "add_task": "general",
+    "add_reminder": "general",
+    "remember": "general",
 }
 
 GENERAL_INTENT = "general"

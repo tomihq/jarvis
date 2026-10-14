@@ -9,7 +9,9 @@ Allowed intent values:
 - list_tasks — show / list open tasks
 - list_memory — show what is stored about the user
 - recall_memory — search stored memory for a query
-- general — anything else (create reminder, remember that, weather, chat, confirm yes/no)
+- create — the user wants something NEW added: "create a task to…",
+  "add a task…", "remind me to…", "set a reminder…", "remember that I…"
+- general — anything else (weather, chat, confirm yes/no)
 
 Rules:
 
@@ -17,7 +19,9 @@ Rules:
   delete_reminders_except and keep_title MUST be the phrase they named.
 - keep_title, target_title, query: copy from the user message, or null.
 - Never add titles the user did not say.
-- Creates ("remind me tomorrow", "remember that I prefer…") are general.
+- Mentioning the word "task" or "reminder" does not make it a list:
+  "create a task to hang out tomorrow night" is create, not list_tasks.
+  list_* is only when the user asks to SEE what exists.
 
 JSON shape:
 

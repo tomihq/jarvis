@@ -84,6 +84,31 @@ STORE_QUERY_EXAMPLES: tuple[str, ...] = (
     "qué decidimos sobre el proyecto",
 )
 
+# Creates: the extractor has nothing to do with these, and when it is run
+# on them anyway it has misread "create a task to …" as list_tasks (the
+# user then heard "No changes were made to the tasks"). Used only to keep
+# the vocabulary booster below from forcing the extractor on an utterance
+# that reads more like a create than like a store query.
+CREATE_REQUEST_EXAMPLES: tuple[str, ...] = (
+    "create a task to call John tomorrow",
+    "create a task to go to the gym tomorrow night",
+    "add a task: buy milk",
+    "add a new task for Friday",
+    "remind me to call mom at 9",
+    "remind me to go to the dentist tomorrow at 9",
+    "set a reminder for tomorrow at 8",
+    "add a reminder to buy the tickets tonight",
+    "I'd like to add a new reminder",
+    "we're going out tomorrow, remind me",
+    "remember that I prefer short answers",
+    "schedule a meeting for Friday",
+    "creá una tarea para llamar a Juan",
+    "agregá una tarea para mañana",
+    "recordame mañana a las 9 que llame a mamá",
+    "poné un recordatorio para las 8",
+    "acordate que prefiero respuestas cortas",
+)
+
 # Domain vocabulary that always earns an extractor call (recall booster).
 _STORE_VOCAB: tuple[str, ...] = (
     "reminder",
@@ -113,12 +138,15 @@ class StoreGate:
         *,
         threshold: float = STORE_GATE_THRESHOLD,
         examples: tuple[str, ...] = STORE_QUERY_EXAMPLES,
+        create_examples: tuple[str, ...] = CREATE_REQUEST_EXAMPLES,
         encoder: Any = None,
     ) -> None:
         self.threshold = threshold
         self.examples = examples
+        self.create_examples = create_examples
         self._encoder = encoder
         self._matrix: np.ndarray | None = None
+        self._create_matrix: np.ndarray | None = None
 
     def _ensure(self) -> None:
         if self._matrix is not None:
@@ -132,11 +160,15 @@ class StoreGate:
             normalize_embeddings=True,
             convert_to_numpy=True,
         )
+        self._create_matrix = self._encoder.encode(
+            list(self.create_examples),
+            normalize_embeddings=True,
+            convert_to_numpy=True,
+        )
 
-    def score(self, text: str) -> tuple[float, str]:
-        """(best cosine, matching example) for diagnostics."""
+    def _scores(self, text: str) -> tuple[float, str, float, str]:
         self._ensure()
-        assert self._matrix is not None
+        assert self._matrix is not None and self._create_matrix is not None
         vec = self._encoder.encode(
             text,
             normalize_embeddings=True,
@@ -144,30 +176,60 @@ class StoreGate:
         )
         sims = self._matrix @ vec
         idx = int(np.argmax(sims))
-        return float(sims[idx]), self.examples[idx]
+        csims = self._create_matrix @ vec
+        cidx = int(np.argmax(csims))
+        return (
+            float(sims[idx]),
+            self.examples[idx],
+            float(csims[cidx]),
+            self.create_examples[cidx],
+        )
+
+    def score(self, text: str) -> tuple[float, str]:
+        """(best cosine, matching store example) for diagnostics."""
+        best, example, _, _ = self._scores(text)
+        return best, example
 
     def might_be_store_query(self, text: str) -> bool:
         """True → run the extractor. False → the utterance is plainly not a store query."""
         clean = (text or "").strip()
         if not clean:
             return False
-        hay = clean.casefold()
-        if any(word in hay for word in _STORE_VOCAB):
-            return True
         start = time.perf_counter()
         try:
-            best, example = self.score(clean)
+            best, example, create, create_example = self._scores(clean)
         except Exception as exc:
             # Encoder unavailable: never block the deterministic path.
             print(f"[store:gate] unavailable ({exc}); running extractor")
             return True
-        passed = best >= self.threshold
+        elapsed = (time.perf_counter() - start) * 1000
+        if best >= self.threshold:
+            print(
+                f"[store:gate] run extractor score={best:.3f} "
+                f"(~{example!r}) time={elapsed:.1f}ms"
+            )
+            return True
+        # Below threshold: the vocabulary booster adds recall, except when
+        # the utterance reads more like a create ("create a task to …").
+        hay = clean.casefold()
+        if any(word in hay for word in _STORE_VOCAB):
+            if create > best:
+                print(
+                    f"[store:gate] skip extractor — reads as create "
+                    f"{create:.3f} (~{create_example!r}) > store {best:.3f} "
+                    f"time={elapsed:.1f}ms"
+                )
+                return False
+            print(
+                f"[store:gate] run extractor (vocabulary) score={best:.3f} "
+                f"(~{example!r}) time={elapsed:.1f}ms"
+            )
+            return True
         print(
-            f"[store:gate] {'run' if passed else 'skip'} extractor "
-            f"score={best:.3f} (~{example!r}) "
-            f"time={(time.perf_counter() - start) * 1000:.1f}ms"
+            f"[store:gate] skip extractor score={best:.3f} "
+            f"(~{example!r}) time={elapsed:.1f}ms"
         )
-        return passed
+        return False
 
 
 class AlwaysRunGate:

@@ -14,6 +14,7 @@ from typing import Any, Literal
 from state.due_utterance_policy import (
     CODE_TIME_UNKNOWN,
     authorize_dated_propose,
+    authorize_due_shape,
     is_missing_clock_error,
     time_ask_for,
 )
@@ -242,6 +243,11 @@ def _build_pending(
     task_id: str | None = None,
     now: datetime | None = None,
 ) -> tuple[dict[str, Any] | None, dict | None]:
+    # Contract: a clock the user said ("9pm") must arrive as an absolute
+    # due. now+1day is not "tomorrow at 9pm"; make the model resend.
+    shape = authorize_due_shape(turn_user_text(), due_type)
+    if not shape.ok:
+        return None, {"ok": False, "error": shape.error, "code": shape.code}
     due, due_utc, local_label, err = resolve_due_fields(
         due_type=due_type,
         local_datetime=local_datetime,

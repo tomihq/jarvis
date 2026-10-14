@@ -1,14 +1,17 @@
 """Host due policy: later today asks when; cancel except keeps the store."""
 
 from agents.tool_grounding import (
+    CLOCK_SHAPE_FALLBACK,
     TASKS_RULE,
     default_grounding,
     tasks_propose_confirmation,
 )
 from state.due_utterance_policy import (
+    CODE_CLOCK_GIVEN,
     CODE_TIME_UNKNOWN,
     TIME_ASK_FALLBACK,
     authorize_dated_propose,
+    authorize_due_shape,
     except_keep_from_utterance,
     utterance_time_is_unknown,
 )
@@ -48,6 +51,87 @@ def test_propose_later_today_asks_even_if_model_invents_clock(tmp_path):
         spoken = tasks_propose_confirmation(result)
         assert spoken == "What time later today?"
         assert "local_datetime" not in (spoken or "")
+    finally:
+        clear_turn_user_text()
+
+
+def test_stated_clock_rejects_relative_due():
+    """Live bug: "9pm" → model sent relative 1 day → "tomorrow at 15:14"."""
+    for text in ("9pm", "No. It's 9pm", "tomorrow at 21:00", "a las 9"):
+        d = authorize_due_shape(text, "relative")
+        assert d.ok is False, text
+        assert d.code == CODE_CLOCK_GIVEN
+        assert "absolute" in (d.error or "")
+        assert authorize_due_shape(text, "absolute").ok is True, text
+    # Offsets are what relative is for; day-parts have no clock to honour.
+    for text in ("in 10 minutes", "en 2 horas", "tomorrow night", "yes"):
+        assert authorize_due_shape(text, "relative").ok is True, text
+
+
+def test_propose_relative_for_stated_clock_is_rejected_then_absolute_ok(
+    tmp_path,
+):
+    _bind(tmp_path)
+    set_turn_user_text("9pm")
+    try:
+        bad = reminder_tools.reminders_propose(
+            message="Go to the cinema with Thomy",
+            due_type="relative",
+            relative_amount=1,
+            relative_unit="days",
+        )
+        assert bad["ok"] is False
+        assert bad["code"] == CODE_CLOCK_GIVEN
+        assert "ask" not in bad  # model-facing, not a question for the user
+        assert task_tools._session_mem().pending_confirmation is None
+        # The user never hears the contract text.
+        spoken = tasks_propose_confirmation(bad)
+        assert spoken == CLOCK_SHAPE_FALLBACK
+        assert "relative" not in (spoken or "")
+
+        good = reminder_tools.reminders_propose(
+            message="Go to the cinema with Thomy",
+            due_type="absolute",
+            local_datetime="2026-10-15T21:00:00",
+        )
+        assert good["ok"] is True
+        assert good["local_label"].endswith("21:00")
+    finally:
+        clear_turn_user_text()
+
+
+def test_revise_relative_for_stated_clock_is_rejected(tmp_path):
+    """Second half of the live bug: 'No. It's 9pm' → revise relative 24h."""
+    _bind(tmp_path)
+    set_turn_user_text("tomorrow at 9pm")
+    try:
+        first = task_tools.reminders_propose(
+            message="Go to the cinema with Thomy",
+            due_type="absolute",
+            local_datetime="2026-10-15T20:00:00",
+        )
+        assert first["ok"] is True
+    finally:
+        clear_turn_user_text()
+    set_turn_user_text("No. It's 9pm")
+    try:
+        bad = task_tools.tasks_revise_pending(
+            due_type="relative",
+            relative_amount=24,
+            relative_unit="hours",
+        )
+        assert bad["ok"] is False
+        assert bad["code"] == CODE_CLOCK_GIVEN
+        # Active proposal untouched.
+        pending = task_tools._session_mem().pending_confirmation
+        assert pending["local_datetime"] == "2026-10-15T20:00:00"
+
+        good = task_tools.tasks_revise_pending(
+            due_type="absolute",
+            local_datetime="2026-10-15T21:00:00",
+        )
+        assert good["ok"] is True
+        assert good["local_label"].endswith("21:00")
     finally:
         clear_turn_user_text()
 

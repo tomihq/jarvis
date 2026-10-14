@@ -108,6 +108,7 @@ class ToolGrounding:
         self._resolve_text: str | None = None
         self._allow_continue_after_resolve = False
         self._tasks_proposal_ok = False
+        self._clock_shape_rejected = False
         self._memory_ask_required = False
         self._memory_policy_rejected = False
 
@@ -185,6 +186,13 @@ class ToolGrounding:
                     )
                 ):
                     self._tasks_proposal_ok = True
+                    self._clock_shape_rejected = False
+                if (
+                    rule.name == "tasks"
+                    and tool_name in _DUE_SHAPE_TOOLS
+                    and result.get("code") == "clock_given_use_absolute"
+                ):
+                    self._clock_shape_rejected = True
 
     def settled_answer(self, tools_used: set[str]) -> str | None:
         """Host-owned close after a bare yes/no resolved the active proposal.
@@ -400,6 +408,24 @@ class ToolGrounding:
                     ),
                 )
 
+        # User said a clock ("9pm") but the model sent a relative due; the
+        # host rejected the shape. One retry to resend it as absolute.
+        if (
+            self._clock_shape_rejected
+            and not self._tasks_proposal_ok
+            and "clock_shape" not in self._retried
+        ):
+            self._retried.add("clock_shape")
+            return GroundingVerdict(
+                answer=answer,
+                retry=True,
+                nudge=_CLOCK_SHAPE_NUDGE,
+                log=(
+                    "relative due for a stated clock — "
+                    "forcing absolute resend"
+                ),
+            )
+
         # Fake in-band tool syntax (.spotify_play("…")) never executes.
         prose_name = self._prose_tool_name(answer)
         if prose_name is not None and prose_name not in tools_used:
@@ -557,9 +583,23 @@ _CONTINUE_AFTER_RESOLVE_NUDGE = (
 
 _RESOLVE_TOOLS = frozenset({"tasks_confirm_pending", "tasks_discard_pending"})
 _PROPOSE_TOOLS = frozenset({"tasks_propose_deadline", "reminders_propose"})
+_DUE_SHAPE_TOOLS = _PROPOSE_TOOLS | {"tasks_revise_pending"}
 
 _NEXT_ITEM_FAILED = (
     "I couldn't prepare the next one — say it again and I'll set it up."
+)
+
+CLOCK_SHAPE_FALLBACK = (
+    "I couldn't pin down that time. Say it with the day, "
+    "like \"tomorrow at 9pm\"."
+)
+
+_CLOCK_SHAPE_NUDGE = (
+    "[Jarvis runtime] The user stated a clock time, so the due must be "
+    "absolute. Call the same tool again NOW with due_type=\"absolute\" "
+    "and local_datetime=YYYY-MM-DDTHH:MM:00 (the day the user meant, "
+    "from this conversation, plus the clock they said). Do not send "
+    "relative_amount / relative_unit. Do not call tasks_reschedule_reminder."
 )
 
 # Whole utterance is only yes/no plus politeness: nothing else to act on.
@@ -892,12 +932,16 @@ def tasks_propose_confirmation(result: dict) -> str | None:
         if ask:
             return ask
         from state.due_utterance_policy import (
+            CODE_CLOCK_GIVEN,
             TIME_ASK_FALLBACK,
             is_missing_clock_error,
         )
 
         if is_missing_clock_error(str(result.get("error") or "")):
             return TIME_ASK_FALLBACK
+        if result.get("code") == CODE_CLOCK_GIVEN:
+            # Model-facing contract error; never read it to the user.
+            return CLOCK_SHAPE_FALLBACK
         return f"Couldn't prepare that: {result.get('error', 'error')}"
     ask = (result.get("ask") or "").strip()
     if ask:

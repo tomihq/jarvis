@@ -87,6 +87,10 @@ compute the ISO for relative times.
    propose with `due_type="relative"`, `relative_amount`, and
    `relative_unit`. Do NOT call `get_current_datetime` to invent an
    absolute ISO for these — the host resolves against now.
+   A clock the user said ("9pm", "21:00", "at 9") is NEVER relative:
+   "tomorrow at 9pm" is `absolute` + `local_datetime`, not
+   `relative_amount=1, relative_unit="days"` (that would be now+24h).
+   The host rejects relative dues for stated clocks.
 
 3. If time is missing or only a day-part ("Remind me September 30",
    "later today", "tomorrow", "this afternoon") → ask what time.

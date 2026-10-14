@@ -14,6 +14,18 @@ def test_parse_except_keep_from_json():
     assert plan.is_store
 
 
+def test_create_intents_never_run_a_store_action():
+    """The extractor may name creates explicitly; the host maps them to
+    general so "create a task to …" reaches the coordinator's propose."""
+    for intent in ("create", "create_task", "add_reminder", "remember"):
+        plan = parse_store_plan(
+            f'{{"intent": "{intent}"}}',
+            user_text="create a task to hang out with Thomy tomorrow night",
+        )
+        assert plan.intent == "general", intent
+        assert not plan.is_store
+
+
 def test_parse_garbage_is_general():
     plan = parse_store_plan("not json", user_text="hello")
     assert plan.intent == "general"

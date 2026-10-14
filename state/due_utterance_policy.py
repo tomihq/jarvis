@@ -10,19 +10,28 @@ import re
 from dataclasses import dataclass
 
 CODE_TIME_UNKNOWN = "time_unknown"
+CODE_CLOCK_GIVEN = "clock_given_use_absolute"
 
 TIME_ASK_FALLBACK = "What time should I set that for?"
 
-_CLOCK = re.compile(
-    r"(?ix)"
-    r"("
+# A wall-clock time the user actually said ("9pm", "21:00", "at 9").
+_EXPLICIT_CLOCK_PATTERN = (
     r"\b\d{1,2}:\d{2}(\s*(am|pm|hs?))?\b"
     r"|\b\d{1,2}\s*(am|pm|hs)\b"
     r"|\bat\s+\d{1,2}(:\d{2})?\b"
     r"|\ba\s+las?\s+\d{1,2}(:\d{2})?\b"
-    r"|\bin\s+\d+\s+(seconds?|minutes?|hours?|days?|weeks?)\b"
+)
+
+# An offset from now ("in 10 minutes") — the relative due shape.
+_OFFSET_PATTERN = (
+    r"\bin\s+\d+\s+(seconds?|minutes?|hours?|days?|weeks?)\b"
     r"|\ben\s+\d+\s+(segundos?|minutos?|horas?|d[ií]as?|semanas?)\b"
-    r")"
+)
+
+_EXPLICIT_CLOCK = re.compile(_EXPLICIT_CLOCK_PATTERN, re.IGNORECASE)
+_CLOCK = re.compile(
+    f"({_EXPLICIT_CLOCK_PATTERN}|{_OFFSET_PATTERN})",
+    re.IGNORECASE,
 )
 
 _DAY_PART_WITHOUT_CLOCK = re.compile(
@@ -88,6 +97,37 @@ def authorize_dated_propose(user_text: str) -> DueUtteranceDecision:
             ask=ask,
         )
     return DueUtteranceDecision(ok=True)
+
+
+def utterance_states_clock(user_text: str) -> bool:
+    """True when the user said a wall-clock time (not an 'in N min' offset)."""
+    return bool(_EXPLICIT_CLOCK.search(user_text or ""))
+
+
+def authorize_due_shape(user_text: str, due_type: str | None) -> DueUtteranceDecision:
+    """A stated clock must arrive as an absolute due.
+
+    Live bug: user answered "9pm", the model sent
+    due_type="relative", relative_amount=1, relative_unit="days" and the
+    host proposed "tomorrow at 15:14" (now + 1 day). The host does not
+    compute the datetime itself (that is the model's job); it rejects the
+    shape so the model resends due_type="absolute" with the stated clock.
+    """
+    if (due_type or "").strip().lower() != "relative":
+        return DueUtteranceDecision(ok=True)
+    if not utterance_states_clock(user_text):
+        return DueUtteranceDecision(ok=True)
+    return DueUtteranceDecision(
+        ok=False,
+        code=CODE_CLOCK_GIVEN,
+        error=(
+            "the user stated a clock time — a relative offset cannot "
+            "represent it. Call again with due_type=\"absolute\" and "
+            "local_datetime=YYYY-MM-DDTHH:MM:00 built from the day the "
+            "user meant and the clock they said. Omit relative_amount "
+            "and relative_unit."
+        ),
+    )
 
 
 def is_missing_clock_error(error: str | None) -> bool:

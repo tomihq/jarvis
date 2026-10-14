@@ -61,9 +61,38 @@ RUN = [
 ]
 
 
+# Creates that *name* the domain ("task", "reminder"): the vocabulary booster
+# used to force the extractor, which then misread one as list_tasks — the
+# user heard "No changes were made to the tasks" instead of a proposal.
+CREATE_SKIP = [
+    (
+        "I'm fine, create a task to hang out with Thomy tomorrow night. "
+        "We're going to cinema"
+    ),
+    "create a task to hang out with Thomy tomorrow night",
+    'I\'d like to add a new one. Could you add: "See Resident Evil with '
+    'Thomy" at tomorrow night?',
+]
+
+
 @pytest.mark.parametrize("text", SKIP)
 def test_small_talk_skips_extractor(gate: StoreGate, text: str):
     assert gate.might_be_store_query(text) is False, gate.score(text)
+
+
+@pytest.mark.parametrize("text", CREATE_SKIP)
+def test_create_requests_skip_extractor(gate: StoreGate, text: str):
+    assert gate.might_be_store_query(text) is False, gate._scores(text)
+
+
+def test_store_queries_naming_the_domain_still_run(gate: StoreGate):
+    for text in (
+        "what tasks do I have",
+        "show my pending tasks",
+        "Tell my pending reminders",
+        "do I have a task about the cinema",
+    ):
+        assert gate.might_be_store_query(text) is True, gate._scores(text)
 
 
 @pytest.mark.parametrize("text", RUN)

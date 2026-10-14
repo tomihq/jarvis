@@ -253,6 +253,47 @@ def test_failed_propose_after_confirm_keeps_done():
     assert "unexpected keyword" not in verdict.answer
 
 
+def test_relative_due_for_stated_clock_retries_then_falls_back():
+    """'9pm' → relative 1 day rejected by host → nudge absolute resend."""
+    from agents.tool_grounding import CLOCK_SHAPE_FALLBACK
+
+    rejected = {
+        "ok": False,
+        "code": "clock_given_use_absolute",
+        "error": "the user stated a clock time — a relative offset …",
+    }
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(pending=False, user_text="9pm")
+    grounding.observe("reminders_propose", rejected)
+    first = grounding.review(
+        "I'll remind you tomorrow.", tools_used={"reminders_propose"}
+    )
+    assert first.retry is True
+    assert "absolute" in (first.nudge or "")
+
+    # Model resends correctly → normal proposal ask wins.
+    grounding.observe(
+        "reminders_propose",
+        {
+            "ok": True,
+            "proposed": True,
+            "ask": "I'll remind you on October 15, 2026 at 21:00. Correct?",
+        },
+    )
+    verdict = grounding.review("Ok?", tools_used={"reminders_propose"})
+    assert verdict.retry is False
+    assert "21:00" in verdict.answer
+
+    # Model ignores the nudge → user hears a plain sentence, no contract text.
+    grounding2 = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding2.set_pending_context(pending=False, user_text="9pm")
+    grounding2.observe("reminders_propose", rejected)
+    assert grounding2.review("x", tools_used={"reminders_propose"}).retry
+    final = grounding2.review("x", tools_used={"reminders_propose"})
+    assert final.answer == CLOCK_SHAPE_FALLBACK
+    assert "relative" not in final.answer
+
+
 def test_confirm_failure_no_done():
     grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
     grounding.observe(
