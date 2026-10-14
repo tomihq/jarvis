@@ -7,22 +7,22 @@ todos:
     status: completed
   - id: timing-metrics
     content: "Fase 2: loguear load/prefill/gen de Ollama en [agent:timing] y en el extractor"
-    status: in_progress
+    status: completed
   - id: cacheable-prefix
     content: "Fase 3: ordenar system_content estático→dinámico; evaluar template con tools en system"
-    status: pending
+    status: completed
   - id: cheap-extractor
     content: "Fase 4a: reemplazar/omitir inferencia 8B del extractor para mensajes sin señal de store"
-    status: pending
+    status: completed
   - id: tool-fast-path
     content: "Fase 4b: fast path conversacional con pocas/ninguna tool cuando no hay triggers"
-    status: pending
+    status: cancelled
   - id: ollama-env
     content: "Fase 5: flash attention, KV q8_0, keep_alive largo; verificar 100% GPU"
-    status: pending
+    status: completed
   - id: verify
     content: Medir antes/después y correr make test-agents / test-memory / test-all según fase
-    status: pending
+    status: in_progress
 isProject: false
 ---
 

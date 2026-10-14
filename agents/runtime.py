@@ -33,6 +33,15 @@ class TurnContext:
         return self.bundle
 
     def system_content(self) -> str:
+        """System block ordered static → dynamic.
+
+        Ollama (llama.cpp) reuses the KV cache for the longest prompt prefix
+        that matches the previous request. Anything that changes per turn
+        (the clock with second precision, session events, the pending
+        confirmation) must therefore come *after* the large stable parts
+        (prompt files, profile, persistent preferences), otherwise the
+        whole system prompt is re-evaluated on every turn.
+        """
         tz = self.cfg.get("calendar_timezone", DEFAULT_TIMEZONE)
         clock = get_current_datetime_payload(tz)
         if self.bundle is not None:
@@ -43,10 +52,10 @@ class TurnContext:
             prompt = build_system_prompt()
 
         name = (self.cfg.get("user_name") or DEFAULT_USER_NAME or "").strip()
+
+        # 1) Stable for the whole process: prompt files + profile facts.
         parts = [
             prompt,
-            f"Current datetime (local): {clock['local']}",
-            f"Current datetime (UTC): {clock['utc']}",
             f"Timezone: {clock['timezone']}",
             f"Home city: {self.cfg.get('home_city', 'Buenos Aires')}",
             f"Home country: {self.cfg.get('home_country', 'Argentina')}",
@@ -56,6 +65,19 @@ class TurnContext:
                 f"The user's name is {name}. "
                 "Address them by that name when appropriate."
             )
+
+        # 2) Changes only when memory changes (rare).
+        ltm_slice = self.state.long_term.always_inject_context()
+        if ltm_slice:
+            parts.append(ltm_slice)
+
+        learn = self.state.long_term.learn_with_me_blurb()
+        if learn:
+            parts.append(learn)
+
+        # 3) Changes every turn: keep last so the prefix above stays cached.
+        parts.append(f"Current datetime (local): {clock['local']}")
+        parts.append(f"Current datetime (UTC): {clock['utc']}")
         parts.append(self.session.events_context())
 
         pending = self.session.pending_confirmation
@@ -68,14 +90,6 @@ class TurnContext:
                 f'"{title}" on {label}'
             )
             parts.append(active_line)
-
-        ltm_slice = self.state.long_term.always_inject_context()
-        if ltm_slice:
-            parts.append(ltm_slice)
-
-        learn = self.state.long_term.learn_with_me_blurb()
-        if learn:
-            parts.append(learn)
 
         return "\n\n".join(parts)
 

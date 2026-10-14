@@ -37,6 +37,7 @@ from agents.screen_safety import (
     tools_after_inspect,
 )
 from agents.store_extractor import extract_store_intent
+from agents.store_gate import StoreGate
 from agents.store_narrator import narrate_store_result
 from agents.tool_grounding import default_grounding
 from agents.tool_schema import tools_for_ollama
@@ -760,6 +761,7 @@ class Agent:
         actor: str = "general",
         llm: LLMClient | None = None,
         model: str | None = None,
+        store_gate: Any = None,
     ):
         self.cfg = cfg
         self.state = state
@@ -772,6 +774,8 @@ class Agent:
         ref = coordinator_model_ref(cfg, fallback=MODEL)
         self._model = model or ref.model
         self._llm = llm or default_client_for_provider(ref.provider)
+        # Decides whether a turn pays the extractor inference at all.
+        self._store_gate = store_gate or StoreGate()
 
     def _complete_round(
         self,
@@ -845,7 +849,9 @@ class Agent:
 
         set_turn_user_text(text)
         try:
-            if not pending:
+            # The extractor is a full 8B inference; only pay for it when the
+            # utterance could plausibly be a store query (see StoreGate).
+            if not pending and self._store_gate.might_be_store_query(text):
                 plan = extract_store_intent(
                     self._llm,
                     text,

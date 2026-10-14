@@ -14,6 +14,13 @@ from typing import Callable, Iterable
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
 # Always available on the conversational path (small schemas / prompts).
+#
+# Keep this set stable across ordinary turns: with the derived coordinator
+# model the tool schemas sit at the head of the KV-cached prefix, so a
+# constant core set costs ~0 prefill per turn, whereas changing the set
+# between turns forces a cache swap (~1s) or a full re-evaluation (~5s).
+# Do not add a "fewer tools for chit-chat" shortcut here — measured slower,
+# and it removes capabilities the user cannot see.
 CORE_PACK_IDS: frozenset[str] = frozenset(
     {
         "memory",

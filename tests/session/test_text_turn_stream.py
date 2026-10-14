@@ -71,11 +71,10 @@ def test_agent_ask_streams_deltas(tmp_path):
         "home_city": "Buenos Aires",
         "models": {"coordinator": {"provider": "fake", "model": "t"}},
     }
+    # Small talk skips the extractor (StoreGate), so the first and only call
+    # is the streamed coordinator round.
     fake = FakeLLMClient(
-        responses=[
-            _msg('{"intent": "general"}'),
-            _msg("Hi there"),
-        ],
+        responses=[_msg("Hi there")],
         stream_pieces=["Hi ", "there"],
     )
     agent = Agent(cfg, _state(tmp_path), llm=fake, model="t")
@@ -83,6 +82,7 @@ def test_agent_ask_streams_deltas(tmp_path):
     answer = agent.ask("hello", on_delta=deltas.append)
     assert answer == "Hi there"
     assert deltas == ["Hi ", "there"]
+    assert len(fake.calls) == 1
     assert fake.calls[-1]["stream"] is True
 
 
@@ -156,11 +156,9 @@ def test_handle_user_text_no_speak_streams_to_bus(tmp_path, monkeypatch):
         "home_city": "Buenos Aires",
         "models": {"coordinator": {"provider": "fake", "model": "t"}},
     }
+    # "say hi briefly" is plainly not a store query → no extractor call.
     fake = FakeLLMClient(
-        responses=[
-            _msg('{"intent": "general"}'),
-            _msg("Sure thing."),
-        ],
+        responses=[_msg("Sure thing.")],
         stream_pieces=["Sure ", "thing."],
     )
     agent = Agent(cfg, _state(tmp_path), llm=fake, model="t")

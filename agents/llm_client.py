@@ -124,8 +124,10 @@ def format_inference_stats(
 ) -> str:
     """One-line human summary: ``load=0.00s prefill=890tok/0.55s gen=109tok/2.29s wall=2.84s``.
 
-    ``prefill`` tokens are the ones Ollama actually had to evaluate this
-    call — a low number against a long prompt means the KV-cache prefix hit.
+    ``prefill`` reports the prompt size and the time Ollama spent on it. A
+    9k-token prompt that prefills in <0.1s means the KV-cache prefix hit;
+    the same prompt taking seconds means a cold cache (or a model reload,
+    which shows up in ``load``).
     """
     if not stats:
         return f"wall={wall_seconds:.2f}s"
@@ -175,7 +177,20 @@ def _chat_kwargs(
 
 
 class OllamaClient:
-    """Thin wrapper around ollama.chat (current production path)."""
+    """Thin wrapper around ollama.chat (current production path).
+
+    Every local call funnels through here, so this is also where the
+    configured model name is swapped for its prompt-cache-friendly variant
+    (see ``agents.ollama_models``). Doing it in one place keeps the
+    coordinator, extractor, narrator and specialists on the *same* loaded
+    runner instead of two models that happen to share weights.
+    """
+
+    @staticmethod
+    def _model_name(model: str | None) -> str | None:
+        from agents.ollama_models import resolve_ollama_model
+
+        return resolve_ollama_model(model)
 
     def chat(
         self,
@@ -193,7 +208,7 @@ class OllamaClient:
             **_chat_kwargs(
                 messages=messages,
                 tools=tools,
-                model=model,
+                model=self._model_name(model),
                 options=options,
                 keep_alive=keep_alive,
                 format=format,
@@ -215,7 +230,7 @@ class OllamaClient:
         kwargs = _chat_kwargs(
             messages=messages,
             tools=tools,
-            model=model,
+            model=self._model_name(model),
             options=options,
             keep_alive=keep_alive,
             format=format,

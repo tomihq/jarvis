@@ -56,16 +56,28 @@ def _assert_single_runner(calls: list[dict]) -> None:
 
 
 def test_conversational_turn_uses_one_num_ctx(tmp_path):
-    """extractor + agent rounds all share CTX_LENGTH."""
+    """Trivial chat: no extractor call at all, and the agent round uses CTX_LENGTH."""
+    fake = FakeLLMClient(responses=[_msg("Glad you're good.")])
+    agent = Agent(_cfg(), _state(tmp_path), llm=fake, model="t")
+    answer = agent.ask("I'm fine thanks")
+    assert answer == "Glad you're good."
+    assert len(fake.calls) == 1, "small talk must not pay the extractor inference"
+    assert fake.calls[0]["format"] is None
+    _assert_single_runner(fake.calls)
+
+
+def test_extractor_turn_shares_num_ctx(tmp_path):
+    """When the gate lets the extractor run, it still shares CTX_LENGTH."""
     fake = FakeLLMClient(
         responses=[
             _msg('{"intent": "general"}'),
-            _msg("Glad you're good."),
+            _msg("What time tomorrow?"),
         ]
     )
     agent = Agent(_cfg(), _state(tmp_path), llm=fake, model="t")
-    agent.ask("I'm fine thanks")
+    agent.ask("remind me tomorrow")
     assert len(fake.calls) == 2
+    assert fake.calls[0]["format"] == "json"
     _assert_single_runner(fake.calls)
 
 

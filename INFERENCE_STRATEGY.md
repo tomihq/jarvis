@@ -90,6 +90,61 @@ Few filtered calls      ≫  “leave the model always thinking”
 
 `keep_alive` may keep weights in VRAM for a few minutes after the last chat. That is residency, not idle reasoning. True idle (no `agent.ask`) means no `ollama.chat`.
 
+## Latency per turn (warm model)
+
+Measured on an RTX 3060, `llama3.1:8b`, ~9.4k-token coordinator prompt
+(29 tool schemas + prompt files + profile + history). Trivial turn
+("I'm fine thanks"):
+
+| | before | after |
+|---|---|---|
+| Ollama model reloads per turn | 2 (`num_ctx` 2048 → 16384 → 2048) | 0 |
+| Tokens re-evaluated per turn | ~9.4k cold / ~3.6k warm | ~50–150 |
+| Extractor inference (8B, JSON) | every turn (~1.5s) | only on store-like utterances |
+| Wall time to first token | ~10s | ~0.3–0.5s |
+
+What makes it cheap, and what must stay true:
+
+1. **One `num_ctx` per model.** Every call that targets the coordinator
+   model sends `config.CTX_LENGTH`. Ollama keys the loaded runner on context
+   size; a different value is a full reload plus an empty KV cache.
+   Guarded by `tests/agents/test_llm_options.py`.
+2. **Static → dynamic prompt order.** llama.cpp reuses the KV cache for the
+   longest matching *prefix*. Tool schemas and prompt files go first; the
+   clock, session events and pending confirmation go last
+   (`agents/runtime.py::system_content`). The stock `llama3.1` template puts
+   tools in the last user message, so `OllamaClient` transparently swaps in
+   `jarvis-<model>` — same weights, template with tools at the head of the
+   system block (`agents/ollama_models.py`). Guarded by
+   `tests/agents/test_prefix_cache.py` and `test_ollama_models.py`.
+3. **Stable tool set across ordinary turns.** Changing the tool set between
+   turns costs a KV swap (~1s) or a re-evaluation (~5s). A "fewer tools for
+   chit-chat" fast path was measured *slower* than keeping the core set, and
+   it hides capabilities — do not add one.
+4. **Gate the extractor.** `agents/store_gate.py` (MiniLM, ~5ms) skips the
+   extractor when the utterance is plainly not about listing/deleting
+   reminders, tasks or memory. False positives cost one extractor call;
+   false negatives still work through the coordinator's tools.
+
+Read the per-call line to tell cache hits from cold prefills:
+
+```text
+[agent:timing] load=0.00s prefill=9412tok/0.03s gen=8tok/0.15s wall=0.52s   # prefix hit
+[agent:timing] load=2.99s prefill=9366tok/5.41s gen=24tok/0.49s wall=8.43s  # reload + cold
+```
+
+Optional server-side knobs (systemd override, `sudo systemctl edit ollama`):
+
+```ini
+[Service]
+Environment="OLLAMA_FLASH_ATTENTION=1"
+Environment="OLLAMA_KV_CACHE_TYPE=q8_0"
+```
+
+Ollama ≥ 0.32 already runs `--flash-attn auto` on CUDA; `q8_0` halves the KV
+cache VRAM (16k ctx: ~2.1 GB → ~1.1 GB), useful when Whisper and the LLM
+share a 12 GB card. Check with `ollama ps` that the model stays `100% GPU`.
+
 ## Product rule
 
 Before adding model smarts, ask:
