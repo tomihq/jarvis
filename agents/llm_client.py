@@ -85,6 +85,71 @@ def messages_for_llm(messages: list[Any]) -> list[dict[str, Any]]:
     return [coerce_chat_message(m) for m in messages]
 
 
+# Ollama reports these on every response (and on the final streamed chunk),
+# all durations in nanoseconds. They are the only honest way to tell a cold
+# prefill / model reload apart from slow generation.
+_STAT_FIELDS = (
+    "load_duration",
+    "prompt_eval_count",
+    "prompt_eval_duration",
+    "eval_count",
+    "eval_duration",
+    "total_duration",
+)
+
+
+def inference_stats(response: Any) -> dict[str, int] | None:
+    """Extract Ollama timing counters from a response / final chunk.
+
+    Returns ``None`` when the object carries none of them (fakes, other
+    providers), so callers can log wall time only.
+    """
+    if response is None:
+        return None
+    stats: dict[str, int] = {}
+    for key in _STAT_FIELDS:
+        if isinstance(response, dict):
+            value = response.get(key)
+        else:
+            value = getattr(response, key, None)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            stats[key] = int(value)
+    return stats or None
+
+
+def format_inference_stats(
+    stats: dict[str, int] | None,
+    *,
+    wall_seconds: float,
+) -> str:
+    """One-line human summary: ``load=0.00s prefill=890tok/0.55s gen=109tok/2.29s wall=2.84s``.
+
+    ``prefill`` tokens are the ones Ollama actually had to evaluate this
+    call — a low number against a long prompt means the KV-cache prefix hit.
+    """
+    if not stats:
+        return f"wall={wall_seconds:.2f}s"
+
+    def secs(key: str) -> float:
+        return stats.get(key, 0) / 1e9
+
+    parts = []
+    if "load_duration" in stats:
+        parts.append(f"load={secs('load_duration'):.2f}s")
+    if "prompt_eval_count" in stats or "prompt_eval_duration" in stats:
+        parts.append(
+            f"prefill={stats.get('prompt_eval_count', 0)}tok/"
+            f"{secs('prompt_eval_duration'):.2f}s"
+        )
+    if "eval_count" in stats or "eval_duration" in stats:
+        parts.append(
+            f"gen={stats.get('eval_count', 0)}tok/"
+            f"{secs('eval_duration'):.2f}s"
+        )
+    parts.append(f"wall={wall_seconds:.2f}s")
+    return " ".join(parts)
+
+
 def _chat_kwargs(
     *,
     messages: list[Any],

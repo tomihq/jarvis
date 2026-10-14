@@ -27,6 +27,8 @@ from agents.llm_client import (
     coerce_chat_message,
     coordinator_model_ref,
     default_client_for_provider,
+    format_inference_stats,
+    inference_stats,
 )
 from agents.runtime import TurnContext
 from agents.screen_safety import (
@@ -787,11 +789,17 @@ class Agent:
             keep_alive=MODEL_KEEP_ALIVE,
         )
         if on_delta is None or not hasattr(self._llm, "chat_stream"):
-            return self._llm.chat(**kwargs)
+            response = self._llm.chat(**kwargs)
+            return SimpleNamespace(
+                message=getattr(response, "message", response),
+                stats=inference_stats(response),
+            )
 
         content_parts: list[str] = []
         tool_calls = None
+        last_chunk = None
         for chunk in self._llm.chat_stream(**kwargs):
+            last_chunk = chunk
             message = getattr(chunk, "message", chunk)
             if message is None:
                 continue
@@ -812,7 +820,9 @@ class Agent:
                     "content": "".join(content_parts),
                     **({"tool_calls": tool_calls} if tool_calls else {}),
                 }
-            )
+            ),
+            # Ollama puts the timing counters on the final (done) chunk.
+            stats=inference_stats(last_chunk),
         )
 
     def ask(
@@ -933,8 +943,11 @@ class Agent:
             )
 
             print(
-                f"[agent:timing] inference: "
-                f"{time.perf_counter() - start:.2f}s"
+                "[agent:timing] "
+                + format_inference_stats(
+                    getattr(response, "stats", None),
+                    wall_seconds=time.perf_counter() - start,
+                )
             )
 
             assistant_msg = coerce_chat_message(

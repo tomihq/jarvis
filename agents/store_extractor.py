@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass
 from typing import Any
 
-from agents.llm_client import LLMClient, coerce_chat_message
+from agents.llm_client import (
+    LLMClient,
+    coerce_chat_message,
+    format_inference_stats,
+    inference_stats,
+)
 from agents.prompt_builder import PROMPTS_DIR
 from config import CTX_LENGTH, MODEL_KEEP_ALIVE
 from state.due_utterance_policy import except_keep_from_utterance
@@ -142,6 +148,7 @@ def extract_store_intent(
         {"role": "system", "content": _extractor_prompt()},
         {"role": "user", "content": user_text},
     ]
+    start = time.perf_counter()
     try:
         response = llm.chat(
             messages,
@@ -168,6 +175,10 @@ def extract_store_intent(
     )
     print(
         f"[store:extractor] intent={plan.intent} "
-        f"keep={plan.keep_title!r}"
+        f"keep={plan.keep_title!r} "
+        + format_inference_stats(
+            inference_stats(response),
+            wall_seconds=time.perf_counter() - start,
+        )
     )
     return plan

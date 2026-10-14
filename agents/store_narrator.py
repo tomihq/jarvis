@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Callable
 from typing import Any
 
-from agents.llm_client import LLMClient, coerce_chat_message
+from agents.llm_client import (
+    LLMClient,
+    coerce_chat_message,
+    format_inference_stats,
+    inference_stats,
+)
 from agents.store_extractor import StorePlan
 from agents.tool_grounding import (
     reminders_cancel_confirmation,
@@ -139,6 +145,7 @@ def narrate_store_result(
             ),
         },
     ]
+    start = time.perf_counter()
     try:
         response = llm.chat(
             messages,
@@ -154,6 +161,13 @@ def narrate_store_result(
         print(f"[store:narrator] failed ({exc}); using host speech")
         answer = fallback
     else:
+        print(
+            "[store:narrator] "
+            + format_inference_stats(
+                inference_stats(response),
+                wall_seconds=time.perf_counter() - start,
+            )
+        )
         assistant = coerce_chat_message(
             getattr(response, "message", response),
             default_role="assistant",
