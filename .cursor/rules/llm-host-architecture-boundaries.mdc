@@ -1,0 +1,157 @@
+---
+
+## alwaysApply: true
+
+# LLM / Host Architecture Boundaries
+
+## Core principle
+
+**Natural language → LLM. Structured semantics → host.**
+
+The LLM interprets what the user means.
+The host validates structured data, performs deterministic logic, persists state, schedules work, and executes side effects.
+
+When a problem can be solved by either:
+
+1. adding host-side NLP/parsing, or
+2. fixing the LLM prompt/tool contract,
+
+**prefer 2.**
+
+---
+
+## LLM responsibilities
+
+The LLM interprets natural language and produces structured semantics.
+
+Examples:
+
+```text
+"one minute"        → amount=1, unit=minutes
+"tomorrow at 9"     → local_datetime=2026-09-28T09:00:00
+"undo that"         → discard active proposal
+"no, make it 10"    → revise active proposal
+"yes, and also..."  → confirm + process new intent
+```
+
+---
+
+## Host responsibilities
+
+The host may:
+
+* validate structured arguments;
+* validate ISO datetime / IANA timezone;
+* convert local ↔ UTC;
+* add `amount + unit` with `timedelta`;
+* compare timestamps;
+* persist/schedule/execute;
+* manage confirmation and action ordering;
+* enforce safety/invariants;
+* ground responses in real tool results.
+
+The host must **not reinterpret free-form natural language**.
+
+---
+
+## Forbidden
+
+Do not add host-side NLP to compensate for model behavior.
+
+Never add:
+
+* word-number mappings (`"one" → 1`);
+* month/weekday dictionaries for parsing;
+* `"tomorrow"` / `"mañana"` mappings;
+* regexes for natural-language dates/durations;
+* free-form temporal parsers;
+* fallback NLP for malformed tool arguments.
+
+Regex is fine for **validating structured formats**, not understanding user language.
+
+---
+
+## Relative durations
+
+Prefer:
+
+```json
+{"amount": 1, "unit": "minutes"}
+```
+
+not:
+
+```json
+{"relative_duration": "one minute"}
+```
+
+The host may do:
+
+```python
+now + timedelta(minutes=1)
+```
+
+For confirmation-based actions, keep relative duration as `amount + unit` until confirmation.
+
+---
+
+## Tool contract rule
+
+Agent-facing tool schemas must match their actual Python callables.
+
+If:
+
+```text
+reminders_propose() got an unexpected keyword argument 'tags'
+```
+
+**do not**:
+
+* add `tags` just to make it work;
+* add `**kwargs`;
+* ignore unknown arguments;
+* silently coerce/drop arguments.
+
+Instead trace:
+
+```text
+schema → prompt/examples → LLM call → wrapper/dispatcher → Python function
+```
+
+Find where the invalid argument was introduced and fix the **source of the contract mismatch**.
+
+A callee becoming more permissive is **not** a valid fix for a broken caller contract.
+
+---
+
+## Debugging rule
+
+When a failure appears, do not optimize for:
+
+```text
+"make the error disappear"
+```
+
+Optimize for:
+
+```text
+"find why the invalid input was produced"
+```
+
+Before adding a workaround, ask:
+
+> **Is this an execution problem or an interpretation problem?**
+
+If interpretation: fix the **prompt, schema, examples, or conversational state**.
+
+If execution: fix the **host implementation**.
+
+---
+
+## Architectural invariant
+
+**Natural language enters through the LLM. Structured semantics leave the LLM. Deterministic execution happens in the host.**
+
+Do not move this boundary because the model made a mistake.
+
+**When the model is wrong, fix the contract before making the host more permissive.**

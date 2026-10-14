@@ -132,13 +132,17 @@
   }
 
   function applyInput(event) {
+    const prevMode = inputMode;
     if (event.mode) inputMode = event.mode;
     if (typeof event.busy === "boolean") inputBusy = event.busy;
     syncComposer();
-    pushLog(
-      `MODE → ${String(inputMode).toUpperCase()}` +
-        (inputBusy ? " · BUSY" : "")
-    );
+    // Host republishes input every session-loop tick; log only real mode changes.
+    if (event.mode && String(inputMode) !== String(prevMode)) {
+      pushLog(
+        `MODE → ${String(inputMode).toUpperCase()}` +
+          (inputBusy ? " · BUSY" : "")
+      );
+    }
   }
 
   const streamNodes = new Map();

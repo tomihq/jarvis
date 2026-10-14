@@ -1,0 +1,57 @@
+---
+description: After code changes, run the affected domain test suite(s)
+alwaysApply: true
+---
+
+# Domain tests after every change
+
+Tests live under `tests/<domain>/`. Daily runs should **not** execute the
+whole tree for a one-domain edit (e.g. memory must not pull computer vision).
+
+1. After you touch code, run the **affected** domains:
+
+```bash
+make test-changed
+```
+
+   Equivalent: `.venv/bin/python scripts/test_domains.py run`
+
+   Or target explicitly: `make test-memory`, `make test-tasks`,
+   `make test-computer`, `make test-agents`, `make test-session`,
+   `make test-integrations`, `make test-system`, `make test-audio`,
+   `make test-profiles`, `make test-stress`.
+
+2. Run the **full** suite when the change is cross-cutting, spans several
+   domains, or you are about to claim “all green” / merge:
+
+```bash
+make test-all
+```
+
+   Equivalent: `.venv/bin/python scripts/test_domains.py all`
+
+   Cross-cutting examples: `agents/agent.py`, `jarvis.py`,
+   `tools/registry.py`, broad `prompts/` or shared state wiring.
+   Path → domain map: `scripts/test_domains.py`.
+
+3. If anything in the domains you ran fails, fix it (or add a regression
+   test) before claiming success. “Unrelated domains pass” is not enough
+   for the domains you touched.
+
+4. For agent/prompt/tool/grounding/datetime changes, also add or update a
+   **regression test** in the matching domain that encodes the failure mode
+   you just saw (e.g. model passes `relative_duration="none"` → absolute
+   ask must still be used). Host defense is what we can assert in CI; do
+   not rely on “the prompt should be clear enough.”
+
+5. Never say “all tests pass” unless you actually ran `make test-all` in
+   this turn after your edits. For a scoped change, say which domains
+   passed (`make test-changed` / `make test-<domain>`).
+
+6. Manual desktop/vision demos live in `scripts/manual/` — they are **not**
+   pytest tests and must not be re-added under `tests/` with a `test_`
+   prefix (collection would execute side effects).
+
+Why: small prompt or host tweaks have repeatedly changed model/tool
+behavior in surprising ways. Domain suites keep the feedback loop tight;
+`test-all` stays the merge gate.

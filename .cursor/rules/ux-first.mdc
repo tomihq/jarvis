@@ -1,0 +1,861 @@
+---
+alwaysApply: true
+---
+
+# Jarvis — UX First
+
+> **Jarvis should feel like an assistant, not a piece of software.**
+
+This document defines a product principle that applies to **all Jarvis development**.
+
+Jarvis is technically complex by design: local models, remote models, memory, tools, agents, permissions, computer control, voice, integrations, context management, and privacy boundaries.
+
+**The user should not need to understand any of that.**
+
+Every feature, refactor, tool, policy, or architectural change must be evaluated from the user's perspective first.
+
+---
+
+## 1. The Core Principle
+
+### Make the complexity invisible.
+
+A person should be able to use Jarvis by simply saying what they want.
+
+```text
+"Hey Jarvis, help me organize my week."
+
+"Hey Jarvis, remember that I prefer short answers."
+
+"Hey Jarvis, what did we decide about this project?"
+
+"Hey Jarvis, open the browser and find that thing we talked about."
+
+"Hey Jarvis, remind me tomorrow morning."
+
+```
+
+The user should **not** have to know:
+
+* which model is running
+* whether the model is local or remote
+* which tool is being called
+* how memory is stored
+* which database contains the memory
+* how context is assembled
+* how permissions are implemented
+* how an agent decides what to do
+* which process performs the action
+* how integrations communicate with Jarvis
+
+Those are implementation details.
+
+The product experience is:
+
+> **Tell Jarvis what you want. Jarvis figures out how to do it.**
+
+---
+
+# 2. One Command → The Magic Happens
+
+Jarvis should strongly prefer **end-to-end actions** over exposing internal mechanisms.
+
+Bad UX:
+
+```text
+Configure memory provider
+→ configure model
+→ configure embedding model
+→ select context source
+→ enable tool
+→ authorize integration
+→ run workflow
+```
+
+Good UX:
+
+```text
+"Jarvis, organize my week."
+```
+
+And Jarvis handles the complexity.
+
+This does **not** mean hiding important information from the user.
+
+It means:
+
+> **Hide complexity, not consequences.**
+
+The user should understand what Jarvis did, what information it used, and what changed.
+
+---
+
+# 3. The User Should Never Need to Understand the Architecture
+
+Jarvis may internally have:
+
+```text
+Wake word
+    ↓
+Speech recognition
+    ↓
+Speaker verification
+    ↓
+Intent routing
+    ↓
+Agent
+    ↓
+Memory
+    ↓
+Tools
+    ↓
+Local / Remote model
+    ↓
+Computer / integrations
+```
+
+The user should experience:
+
+```text
+Hey Jarvis
+    ↓
+Jarvis
+```
+
+Architecture exists to make the experience possible.
+
+It is not the experience.
+
+Whenever implementing something new, ask:
+
+> **Can a non-technical user use this correctly without knowing how it works?**
+
+If the answer is no, improve the UX before adding more documentation or configuration.
+
+---
+
+# 4. "Magic" Must Still Be Explainable
+
+Jarvis should feel magical, but never mysterious.
+
+After a complex operation, the user should be able to understand:
+
+* **what happened**
+* **why it happened**
+* **what information was used**
+* **what changed**
+* **how to undo it**
+
+For example:
+
+```text
+I organized your week.
+
+I found:
+• 3 calendar commitments
+• 2 unfinished tasks
+• 1 reminder from our previous conversation
+
+I grouped them into a suggested plan.
+
+[View details] [Undo]
+```
+
+The default experience can remain simple.
+
+The details are there for users who want them.
+
+### Principle
+
+> **Progressive disclosure.**
+
+Simple by default.
+
+More detail when requested.
+
+Never force everyone to understand the internals.
+
+---
+
+# 5. Local-First Is a Product Benefit, Not a Technical Feature
+
+Do not make users understand the phrase "local-first" to benefit from it.
+
+The product should communicate the consequence:
+
+> **Your assistant can keep its memory on your computer.**
+
+Not:
+
+> "Jarvis uses a local-first architecture with pluggable inference providers."
+
+The underlying architecture may support:
+
+* local models
+* remote models
+* different providers
+* user-controlled storage
+* local databases
+* encrypted storage
+* configurable context
+* external services
+
+But the user-facing promise is simpler:
+
+> **Your assistant. Your memory. Your control.**
+
+The intelligence can change.
+
+The user's data does not need to.
+
+---
+
+# 6. Model Choice Should Not Become User Work
+
+Jarvis may support:
+
+```text
+Local model
+Remote model
+Different providers
+Different model sizes
+Different capabilities
+```
+
+The user should not have to manually select a model for every task.
+
+Instead:
+
+```text
+User request
+    ↓
+Jarvis understands the task
+    ↓
+Jarvis chooses an appropriate capability
+    ↓
+Task is completed
+```
+
+If model choice matters, Jarvis can explain it.
+
+For example:
+
+> "This task requires a stronger model. I can send the relevant information to your configured cloud provider. Continue?"
+
+But never expose model selection merely because the architecture happens to support it.
+
+---
+
+# 7. Memory Must Feel Like Being Known
+
+Memory is one of Jarvis's most important user-facing features.
+
+The user should experience:
+
+> "Jarvis knows me."
+
+Not:
+
+> "Jarvis has a vector database."
+
+Examples:
+
+```text
+"Remember that I prefer short answers."
+
+"Don't call me that."
+
+"I always want you to challenge my technical decisions."
+
+"What did we decide about the project?"
+
+"What do you remember about this?"
+```
+
+Memory should feel natural.
+
+### But memory is user-owned state.
+
+The user must be able to:
+
+* inspect it
+* correct it
+* delete it
+* forget individual memories
+* understand why something was remembered
+* export it
+* control what is allowed to persist
+
+The UI should make this possible without requiring technical knowledge.
+
+---
+
+# 8. Never Turn Normal Conversation Into Configuration
+
+A user saying:
+
+```text
+"Say hello."
+```
+
+means:
+
+> Say hello.
+
+It does **not** mean:
+
+> Store "Hello" in long-term memory.
+
+Similarly:
+
+```text
+"Tell me a joke."
+"Open Firefox."
+"Be concise in this answer."
+"What's the weather?"
+```
+
+are actions or conversational requests.
+
+They are not automatically persistent preferences.
+
+Persistence requires an actual memory signal, such as:
+
+```text
+"Remember that I prefer short answers."
+
+"I prefer short answers."
+
+"I always want you to answer briefly."
+```
+
+This distinction is fundamental.
+
+**Current behavior and persistent behavior are different concepts.**
+
+---
+
+# 9. The LLM Does Not Own User State
+
+The model may **propose** an action.
+
+It does not have authority to mutate persistent user state by itself.
+
+For persistent state:
+
+```text
+LLM proposal
+     ↓
+Host policy
+     ↓
+Authorization
+     ↓
+Persistent state
+```
+
+The host decides whether the operation is valid.
+
+This principle applies beyond memory.
+
+Persistent state should have stronger invariants than ordinary conversational output.
+
+---
+
+# 10. Avoid UX Patches That Create Hidden Rules
+
+Do not solve UX bugs by creating increasingly large lexical denylists.
+
+Bad:
+
+```python
+if text.startswith("say "):
+    reject_memory()
+
+if text.startswith("tell me"):
+    reject_memory()
+
+if text.startswith("open "):
+    reject_memory()
+```
+
+This does not solve the underlying problem.
+
+The correct question is:
+
+> **What does the user intend, and what authority does this operation require?**
+
+Prefer semantic/product-level policies over collections of phrases.
+
+When a bug appears, fix the abstraction that allowed the bug.
+
+---
+
+# 11. Errors Should Preserve the User's Intent
+
+An internal failure should never hijack the conversation.
+
+Bad:
+
+```text
+User: "Say hello."
+
+Model accidentally calls memory.
+
+Jarvis:
+"Got it — I'll remember that (Hello)."
+```
+
+Good:
+
+```text
+User: "Say hello."
+
+Jarvis:
+"Hello!"
+```
+
+The failed internal operation should be invisible if it has no user-facing consequence.
+
+Likewise:
+
+```text
+User: "Open Firefox."
+
+Internal tool fails.
+
+```
+
+Jarvis should explain the actual problem:
+
+> "I couldn't open Firefox because it isn't available right now."
+
+Not:
+
+> "The application-opening tool returned error code X."
+
+---
+
+# 12. Never Make the User Pay for Internal Retries
+
+Jarvis may internally:
+
+* retry a model call
+* reject a tool proposal
+* switch models
+* rebuild context
+* repair malformed tool arguments
+* perform policy checks
+* recover from an integration error
+
+The user should not experience these as separate conversations.
+
+The goal is:
+
+```text
+User request
+       ↓
+Internal complexity
+       ↓
+Useful result
+```
+
+not:
+
+```text
+User request
+↓
+Tool error
+↓
+Policy error
+↓
+Retry
+↓
+Model error
+↓
+User confused
+```
+
+---
+
+# 13. Confirmation Should Be Reserved for Meaningful Consequences
+
+Do not ask for confirmation merely because the architecture has a confirmation mechanism.
+
+Confirmation is valuable when the consequence matters.
+
+Examples:
+
+```text
+Delete something
+Send a message
+Modify important data
+Make an external/public action
+Share information with a remote service
+```
+
+Avoid:
+
+```text
+"Should I remember that you prefer short answers?"
+```
+
+if the product has already clearly established that explicit memory requests are persisted.
+
+Avoid confirmation fatigue.
+
+The user should feel that Jarvis **understands normal intent**.
+
+---
+
+# 14. Privacy Should Be a Default, Not a Homework Assignment
+
+The user should not have to become a privacy engineer.
+
+Good:
+
+> "This information stays on your computer."
+
+or:
+
+> "This request needs a cloud model. I'll send only the information required for the task."
+
+Better still, Jarvis should make sensible defaults and provide control when it matters.
+
+The user should always be able to answer:
+
+```text
+Where is my data?
+What does Jarvis remember?
+What was sent outside my computer?
+Why was this sent?
+Can I delete it?
+Can I export it?
+Can I change the provider?
+```
+
+These answers should be discoverable.
+
+---
+
+# 15. Installation Should Feel Like Installing an Application
+
+The technical architecture may involve:
+
+* Python environments
+* model downloads
+* GPU configuration
+* services
+* databases
+* permissions
+* integrations
+
+The user should experience:
+
+```text
+Install Jarvis
+    ↓
+Jarvis starts
+    ↓
+Jarvis asks a few useful questions
+    ↓
+Ready
+```
+
+Avoid making users understand infrastructure during onboarding.
+
+Advanced configuration can exist.
+
+It should be **optional**.
+
+---
+
+# 16. Configuration Is an Escape Hatch, Not the Main UX
+
+Jarvis may expose advanced controls for technical users:
+
+```text
+Model provider
+Memory location
+Storage
+Privacy policies
+Tool permissions
+Context policies
+Voice settings
+Integrations
+Debugging
+Logs
+```
+
+These are valuable.
+
+But they should not be prerequisites for normal use.
+
+Think:
+
+```text
+                         ┌─────────────────┐
+                         │   Normal User   │
+                         │                 │
+                         │ "Hey Jarvis..." │
+                         └────────┬────────┘
+                                  │
+                              Simple UX
+                                  │
+                                  ▼
+                         ┌─────────────────┐
+                         │     Jarvis      │
+                         └────────┬────────┘
+                                  │
+                    ┌─────────────┼─────────────┐
+                    ▼             ▼             ▼
+                 Models         Memory        Tools
+                    │             │             │
+                    └─────────────┼─────────────┘
+                                  │
+                           Complex internals
+                                  │
+                                  ▼
+                         Advanced settings
+```
+
+The complexity should be available **behind the experience**, not placed in front of it.
+
+---
+
+# 17. Every Feature Must Pass the UX Test
+
+Before implementing a feature, answer:
+
+### User
+
+**What does the user want to accomplish?**
+
+Not:
+
+> "What API do we need to expose?"
+
+But:
+
+> "What does the person want to happen?"
+
+### Interaction
+
+**What is the simplest way they can express that intent?**
+
+Prefer:
+
+```text
+"Hey Jarvis, ..."
+```
+
+over:
+
+```text
+Open feature X → configure Y → select Z
+```
+
+when the latter is not genuinely necessary.
+
+### Magic
+
+**Can Jarvis handle the complexity automatically?**
+
+If yes, do it.
+
+### Explanation
+
+**If something important happened, can the user understand it?**
+
+### Control
+
+**Can the user inspect, undo, correct, or disable it when appropriate?**
+
+### Failure
+
+**If something goes wrong, does Jarvis explain the actual user-facing problem?**
+
+### Technical knowledge
+
+**Would a non-technical person need to understand the implementation to use this correctly?**
+
+If yes:
+
+> **The UX is probably not finished.**
+
+---
+
+# 18. Implementation Rule for Coding Agents
+
+When implementing Jarvis, do not optimize only for:
+
+* correctness
+* tests
+* architecture
+* code cleanliness
+* API design
+* model performance
+
+Also optimize for:
+
+> **What will the user experience?**
+
+A technically correct feature with a bad interaction is not a finished feature.
+
+When modifying existing behavior, consider:
+
+1. What does the user currently experience?
+2. What should they experience after this change?
+3. Does the change introduce new configuration?
+4. Does it expose implementation details?
+5. Does it create unnecessary confirmation?
+6. Does it create surprising persistent state?
+7. Does it make failures more confusing?
+8. Can the same result be achieved with less user effort?
+
+---
+
+# 19. Prefer Intent Over Mechanisms
+
+Think in terms of:
+
+```text
+"I want this done."
+```
+
+rather than:
+
+```text
+"I want this tool called."
+```
+
+The model should reason about the former.
+
+The host should enforce the latter.
+
+This separation is essential:
+
+```text
+                 USER INTENT
+                      │
+                      ▼
+                  LLM / Agent
+                "What should happen?"
+                      │
+                      ▼
+                Host / Policies
+             "Is this allowed?"
+                      │
+                      ▼
+                    Tools
+              "Make it happen."
+```
+
+The user interacts with intent.
+
+The system operates through mechanisms.
+
+---
+
+# 20. Jarvis Should Feel Like an Assistant, Not a Chatbot
+
+A chatbot waits for text and returns text.
+
+Jarvis should be able to:
+
+* remember
+* retrieve
+* act
+* organize
+* interact with the computer
+* use external services
+* understand voice
+* maintain continuity
+* explain what it did
+* respect boundaries
+* adapt to the person
+
+The defining interaction is not:
+
+> "Ask Jarvis a question."
+
+It is:
+
+> **"Tell Jarvis what you want."**
+
+---
+
+# 21. The Ultimate Product Test
+
+Imagine giving Jarvis to someone who knows nothing about:
+
+* LLMs
+* agents
+* prompts
+* APIs
+* databases
+* local inference
+* cloud inference
+* vector search
+* tool calling
+* context windows
+
+Then say:
+
+> "Just talk to it."
+
+If that person can naturally accomplish useful things without learning the architecture, **the UX is working**.
+
+If they need a README to understand how to use ordinary functionality, **the product is exposing too much complexity.**
+
+Documentation should explain capabilities.
+
+It should not compensate for poor interaction design.
+
+---
+
+# 22. The Product Goal
+
+Jarvis should create this progression:
+
+### First impression
+
+> "Oh, I can just talk to it."
+
+### After using it
+
+> "It actually understands what I mean."
+
+### After using it for a while
+
+> "It remembers me."
+
+### After trusting it
+
+> "It can actually do things for me."
+
+### After discovering the architecture
+
+> "Wait... all of this can still be mine."
+
+That last part is the differentiator.
+
+The complexity exists underneath.
+
+The experience stays simple.
+
+---
+
+## Final Principle
+
+> **Jarvis is allowed to be complicated internally so that the user doesn't have to be complicated externally.**
+
+Every engineering decision should move toward this.
+
+**One command.
+Minimal friction.
+Visible consequences.
+User control.
+Complexity underneath.**
+
+Jarvis should feel like **magic with an undo button**.
+
