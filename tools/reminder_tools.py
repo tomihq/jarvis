@@ -156,13 +156,45 @@ def _job_haystack(job) -> str:
 
 
 def _job_out(job) -> dict:
+    from tools.datetime_convert import format_stored_as_local
+    from tools.task_tools import user_timezone
+
     row = job.to_dict()
     row["title"] = _job_title(job)
+    # fire_at is UTC; give the model the user-local label so it never
+    # reads "20:30Z" as "today at 20:30".
+    row["local_label"] = format_stored_as_local(
+        str(row.get("fire_at") or ""), user_timezone()
+    )
     return row
 
 
 def _remaining_jobs() -> list[dict]:
     return [_job_out(j) for j in _job_store().list_pending()]
+
+
+_INVALID_LOCAL_DATE = (
+    "local_date must be YYYY-MM-DD (the calendar day in the user's "
+    "timezone), or be omitted to list everything."
+)
+
+
+def _filter_jobs_by_day(jobs: list[dict], local_date: str | None):
+    """(jobs, day, error) — host filters by timestamp; the model names the day."""
+    from tools.datetime_convert import parse_local_date, stored_in_local_day
+    from tools.task_tools import user_timezone
+
+    if local_date is None or not str(local_date).strip():
+        return jobs, None, None
+    day = parse_local_date(local_date)
+    if day is None:
+        return jobs, None, {"ok": False, "error": _INVALID_LOCAL_DATE}
+    tz = user_timezone()
+    kept = [
+        j for j in jobs
+        if stored_in_local_day(str(j.get("fire_at") or ""), day, tz)
+    ]
+    return kept, day, None
 
 
 def _cancel_jobs(jobs: list) -> list:
@@ -178,18 +210,33 @@ def _cancel_jobs(jobs: list) -> list:
     return cancelled
 
 
-def reminders_list() -> dict:
-    """List pending delayed jobs with display title for speech.
+def reminders_list(local_date: str | None = None) -> dict:
+    """List pending reminders, optionally only those due on one day.
 
-    Prefer the linked Task title when present; fall back to the spoken
-    payload message for standalone nudges.
+    Each job carries `local_label` (user-local datetime) — speak that,
+    never the UTC `fire_at`.
+
+    Args:
+        local_date: Calendar day in the user's timezone as YYYY-MM-DD
+            when the user scopes the question to a day ("today",
+            "tomorrow", "on the 20th"). Take the date from the
+            "Current datetime" lines. OMIT to list everything.
     """
-    jobs_out = _remaining_jobs()
-    return {
+    from tools.datetime_convert import format_day_label
+    from tools.task_tools import user_timezone
+
+    jobs_out, day, err = _filter_jobs_by_day(_remaining_jobs(), local_date)
+    if err is not None:
+        return err
+    out: dict = {
         "ok": True,
         "count": len(jobs_out),
         "jobs": jobs_out,
     }
+    if day is not None:
+        out["local_date"] = day.isoformat()
+        out["day_label"] = format_day_label(day, user_timezone())
+    return out
 
 
 def reminders_cancel(

@@ -245,6 +245,16 @@ action.
 `tasks_propose_deadline` creates a new action.
 `tasks_revise_pending` modifies the currently active action.
 
+## Asking about a day
+
+"What do I have to do today?", "Do I have anything tomorrow?",
+"Do I need to go to college today?" are questions about ONE day. Call
+`tasks_list(local_date="YYYY-MM-DD")` and/or
+`reminders_list(local_date="YYYY-MM-DD")` with that day taken from the
+"Current datetime" lines — the host filters by date. Do not list
+everything and leave the filtering to the user, and do not answer from
+`tasks_resolve` alone: a standalone reminder is not a task.
+
 ## Calendar as context (read-only)
 
 When the user asks to schedule something against their day, or when a

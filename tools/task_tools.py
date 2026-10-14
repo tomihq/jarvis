@@ -887,23 +887,49 @@ def tasks_create_many(
     }
 
 
-def tasks_list(status: str = "open") -> dict:
+def tasks_list(status: str = "open", local_date: str | None = None) -> dict:
     """
-    List tasks by status.
+    List tasks by status, optionally only those due on one day.
 
     Args:
         status: open, done, cancelled, or all.
+        local_date: Calendar day in the user's timezone as YYYY-MM-DD
+            when the user scopes the question to a day ("today",
+            "tomorrow", "on Friday"). Take the date from the "Current
+            datetime" lines. OMIT to list everything.
     """
+    from tools.datetime_convert import (
+        format_day_label,
+        parse_local_date,
+        stored_in_local_day,
+    )
+
     filter_status, err = _status_filter(status)
     if err is not None:
         return err
 
     tasks = _store().list(status=filter_status)
-    return {
-        "ok": True,
-        "count": len(tasks),
-        "tasks": [t.to_dict() for t in tasks],
-    }
+    out: dict[str, Any] = {"ok": True}
+    if local_date is not None and str(local_date).strip():
+        day = parse_local_date(local_date)
+        if day is None:
+            return {
+                "ok": False,
+                "error": (
+                    "local_date must be YYYY-MM-DD (the calendar day in "
+                    "the user's timezone), or be omitted to list everything."
+                ),
+            }
+        tz = user_timezone()
+        tasks = [
+            t for t in tasks
+            if t.due and stored_in_local_day(str(t.due), day, tz)
+        ]
+        out["local_date"] = day.isoformat()
+        out["day_label"] = format_day_label(day, tz)
+    out["count"] = len(tasks)
+    out["tasks"] = [t.to_dict() for t in tasks]
+    return out
 
 
 def tasks_resolve(

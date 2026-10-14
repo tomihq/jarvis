@@ -862,6 +862,7 @@ class Agent:
                         intent=plan.intent,
                         keep_title=plan.keep_title,
                         query=plan.query,
+                        local_date=plan.local_date,
                         user_text=text,
                     )
                     print(

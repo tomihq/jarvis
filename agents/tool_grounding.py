@@ -1043,7 +1043,10 @@ def reminders_list_confirmation(result: dict) -> str | None:
     if result.get("ok") is False:
         return f"Couldn't list reminders: {result.get('error', 'error')}"
     jobs = result.get("jobs") or []
+    day = str(result.get("day_label") or "").strip()
     if not jobs:
+        if day:
+            return f"No reminders for {day}."
         return "You don't have any pending reminders."
 
     from tools.datetime_convert import format_stored_as_local
@@ -1071,10 +1074,11 @@ def reminders_list_confirmation(result: dict) -> str | None:
             lines.append(f'"{label}" — {when}')
         else:
             lines.append(f'"{label}"')
+    head = f"Your reminders for {day} are" if day else "Your pending reminders are"
     if len(lines) == 1:
-        return f"Your pending reminders are: {lines[0]}."
+        return f"{head}: {lines[0]}."
     body = "; ".join(lines)
-    return f"Your pending reminders are: {body}."
+    return f"{head}: {body}."
 
 
 def tasks_list_confirmation(result: dict) -> str | None:
@@ -1082,7 +1086,10 @@ def tasks_list_confirmation(result: dict) -> str | None:
     if result.get("ok") is False:
         return f"Couldn't list tasks: {result.get('error', 'error')}"
     tasks = result.get("tasks") or []
+    day = str(result.get("day_label") or "").strip()
     if not tasks:
+        if day:
+            return f"No tasks due {day}."
         return "You don't have any matching tasks."
 
     from tools.datetime_convert import format_stored_as_local
@@ -1105,10 +1112,11 @@ def tasks_list_confirmation(result: dict) -> str | None:
             lines.append(f"{title} ({status})")
         else:
             lines.append(title)
+    scope = f" for {day}" if day else ""
     if len(lines) == 1:
-        return f"You have one open task: {lines[0]}."
+        return f"You have one open task{scope}: {lines[0]}."
     body = "; ".join(lines)
-    return f"You have {len(lines)} open tasks: {body}."
+    return f"You have {len(lines)} open tasks{scope}: {body}."
 
 
 def tasks_complete_confirmation(result: dict) -> str | None:

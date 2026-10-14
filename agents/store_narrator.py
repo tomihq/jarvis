@@ -37,9 +37,31 @@ _NARRATOR_SYSTEM = (
 _QUOTED = re.compile(r'"([^"]+)"')
 
 
+def day_view_speech(result: dict[str, Any]) -> str:
+    """Deterministic agenda line for one day (tasks + reminders merged)."""
+    from features.plain_text import plain_title
+
+    day = str(result.get("day_label") or result.get("local_date") or "that day")
+    if result.get("ok") is False:
+        return f"Couldn't look that up: {result.get('error', 'error')}"
+    items = result.get("items") or []
+    if not items:
+        return f"Nothing scheduled for {day}."
+    lines: list[str] = []
+    for row in items:
+        title = plain_title(str(row.get("title") or "")) or "untitled"
+        clock = str(row.get("clock") or "").strip()
+        lines.append(f'"{title}" at {clock}' if clock else f'"{title}"')
+    if len(lines) == 1:
+        return f"For {day} you have: {lines[0]}."
+    return f"For {day} you have: " + "; ".join(lines) + "."
+
+
 def host_store_speech(plan: StorePlan, result: dict[str, Any]) -> str:
     """Deterministic fallback spoken from the store snapshot."""
     action = str(result.get("action") or plan.intent)
+    if action == "list_day":
+        return day_view_speech(result)
     if action in {"delete_reminders", "delete_reminders_except"}:
         spoken = reminders_cancel_confirmation(result)
         if spoken:
@@ -132,6 +154,13 @@ def narrate_store_result(
     on_delta: Callable[[str], None] | None = None,
 ) -> str:
     fallback = host_store_speech(plan, result)
+    if result.get("action") == "list_day":
+        # An agenda answer must be exact (titles, clocks, "nothing today").
+        # The host sentence already is; the narrator only adds ~3s and has
+        # drifted ("You have 28 open tasks") on exactly this question.
+        if on_delta is not None and fallback:
+            on_delta(fallback)
+        return fallback
     payload = json.dumps(result, default=str, ensure_ascii=False)
     messages = [
         {"role": "system", "content": _NARRATOR_SYSTEM},

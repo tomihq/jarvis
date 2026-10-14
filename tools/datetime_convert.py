@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import calendar
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from config import DEFAULT_TIMEZONE
@@ -183,6 +183,57 @@ def format_stored_as_local(
         stamp = stamp.replace(tzinfo=resolve_timezone(timezone_name))
     local = stamp.astimezone(resolve_timezone(timezone_name))
     return format_local_label(local)
+
+
+_LOCAL_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def parse_local_date(value: object | None) -> date | None:
+    """Validate a model-supplied YYYY-MM-DD (structured format only)."""
+    raw = str(value or "").strip()
+    if not raw or not _LOCAL_DATE.match(raw):
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def stored_in_local_day(
+    stored_iso: str,
+    local_day: date,
+    timezone_name: str | None = None,
+) -> bool:
+    """True when a stored UTC/offset ISO falls on `local_day` in the user tz."""
+    raw = (stored_iso or "").strip()
+    if not raw:
+        return False
+    try:
+        stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    tz = resolve_timezone(timezone_name)
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=tz)
+    return stamp.astimezone(tz).date() == local_day
+
+
+def format_day_label(
+    local_day: date,
+    timezone_name: str | None = None,
+    *,
+    now: datetime | None = None,
+) -> str:
+    """Spoken day: "today" / "tomorrow" relative to the user tz, else the date."""
+    tz = resolve_timezone(timezone_name)
+    current = (now or datetime.now(tz)).astimezone(tz).date()
+    if local_day == current:
+        return "today"
+    if local_day == current + timedelta(days=1):
+        return "tomorrow"
+    if local_day == current - timedelta(days=1):
+        return "yesterday"
+    return f"{_MONTHS[local_day.month - 1]} {local_day.day}, {local_day.year}"
 
 
 def local_clock_hhmm(

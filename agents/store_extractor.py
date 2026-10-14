@@ -6,6 +6,7 @@ import json
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from agents.llm_client import (
@@ -17,6 +18,7 @@ from agents.llm_client import (
 from agents.prompt_builder import PROMPTS_DIR
 from config import CTX_LENGTH, MODEL_KEEP_ALIVE
 from state.due_utterance_policy import except_keep_from_utterance
+from tools.datetime_convert import parse_local_date
 
 EXTRACTOR_TEMPERATURE = 0.0
 # Same runner as the coordinator: a smaller num_ctx here would make Ollama
@@ -71,6 +73,11 @@ class StorePlan:
     keep_title: str | None = None
     target_title: str | None = None
     query: str | None = None
+    # YYYY-MM-DD in the user's timezone when the user scoped the question
+    # to a day ("today", "tomorrow", "on the 20th"). The model resolves the
+    # word to a date (it is given today's date); the host only validates
+    # the format and filters by timestamp.
+    local_date: str | None = None
 
     @property
     def is_store(self) -> bool:
@@ -129,6 +136,7 @@ def parse_store_plan(content: str, *, user_text: str = "") -> StorePlan:
     keep = _clean_str(data.get("keep_title"))
     target = _clean_str(data.get("target_title"))
     query = _clean_str(data.get("query"))
+    day = parse_local_date(_clean_str(data.get("local_date")))
 
     utterance_keep = except_keep_from_utterance(user_text)
     if utterance_keep:
@@ -143,7 +151,19 @@ def parse_store_plan(content: str, *, user_text: str = "") -> StorePlan:
         keep_title=keep,
         target_title=target,
         query=query,
+        local_date=day.isoformat() if day is not None else None,
     )
+
+
+def _today_line() -> str:
+    """Factual clock for the extractor so "today" can become a date."""
+    from tools.datetime_convert import get_current_datetime_payload
+    from tools.task_tools import user_timezone
+
+    clock = get_current_datetime_payload(user_timezone())
+    local = clock["local"]
+    weekday = datetime.fromisoformat(local).strftime("%A")
+    return f"Today is {weekday} {local[:10]} ({clock['timezone']})."
 
 
 def extract_store_intent(
@@ -155,7 +175,7 @@ def extract_store_intent(
     """Call the extractor LLM. Invalid / failed JSON → general (no mutate)."""
     messages = [
         {"role": "system", "content": _extractor_prompt()},
-        {"role": "user", "content": user_text},
+        {"role": "user", "content": f"{_today_line()}\n\n{user_text}"},
     ]
     start = time.perf_counter()
     try:

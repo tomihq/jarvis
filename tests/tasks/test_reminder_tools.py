@@ -195,3 +195,65 @@ def test_reminders_cancel_by_message(tmp_path):
     listed = reminder_tools.reminders_list()
     assert listed["count"] == 1
     assert "study" in listed["jobs"][0]["payload"]["message"].lower()
+
+
+def test_list_tools_scope_to_a_local_day(tmp_path):
+    """Live bug: "Do I need to go to college today?" listed every reminder.
+    The model names the day (YYYY-MM-DD); the host filters by timestamp
+    in the user's timezone, across the UTC midnight boundary."""
+    from agents.tool_grounding import (
+        reminders_list_confirmation,
+        tasks_list_confirmation,
+    )
+
+    JarvisState.create(
+        ltm_path=tmp_path / "ltm.json",
+        tasks_path=tmp_path / "tasks.json",
+        plans_path=tmp_path / "plans.json",
+        delayed_jobs_path=tmp_path / "jobs.json",
+    )
+    reminder_tools.reminders_propose(
+        message="You need to prepare to go to college",
+        due_type="absolute",
+        local_datetime="2026-12-14T17:30:00",
+    )
+    task_tools.tasks_confirm_pending()
+    # 21:00 local on the 15th is 00:00Z on the 16th — must still be the 15th.
+    # (December: far from the real clock so labels are dates, not "today".)
+    task_tools.tasks_propose_deadline(
+        title="See Resident Evil with Thomy",
+        due_type="absolute",
+        local_datetime="2026-12-15T21:00:00",
+    )
+    task_tools.tasks_confirm_pending()
+
+    today = reminder_tools.reminders_list(local_date="2026-12-14")
+    assert today["count"] == 1
+    assert today["jobs"][0]["title"] == "You need to prepare to go to college"
+    assert today["jobs"][0]["local_label"].endswith("17:30")
+    assert today["local_date"] == "2026-12-14"
+
+    tomorrow = reminder_tools.reminders_list(local_date="2026-12-15")
+    assert [j["title"] for j in tomorrow["jobs"]] == [
+        "See Resident Evil with Thomy"
+    ]
+    assert reminder_tools.reminders_list(local_date="2026-12-16")["count"] == 0
+    assert reminder_tools.reminders_list()["count"] == 2
+
+    tasks_tomorrow = task_tools.tasks_list(local_date="2026-12-15")
+    assert [t["title"] for t in tasks_tomorrow["tasks"]] == [
+        "See Resident Evil with Thomy"
+    ]
+    assert task_tools.tasks_list(local_date="2026-12-14")["count"] == 0
+
+    # Grounded speech names the scope instead of "pending reminders".
+    spoken = reminders_list_confirmation(today)
+    assert spoken.startswith("Your reminders for ")
+    assert "prepare to go to college" in spoken
+    empty = reminders_list_confirmation(
+        reminder_tools.reminders_list(local_date="2026-12-16")
+    )
+    assert empty == "No reminders for December 16, 2026."
+    assert tasks_list_confirmation(
+        task_tools.tasks_list(local_date="2026-12-14")
+    ) == "No tasks due December 14, 2026."

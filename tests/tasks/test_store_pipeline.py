@@ -145,6 +145,106 @@ def test_list_reminders_skips_coordinator_tools(tmp_path):
     assert all(call["tools"] is None for call in fake.calls)
 
 
+def _seed_two_days() -> None:
+    """A standalone reminder today, a dated task tomorrow, an old open task."""
+    set_turn_user_text("at 17:30")
+    try:
+        task_tools.reminders_propose(
+            message="You need to prepare to go to college",
+            due_type="absolute",
+            local_datetime="2026-10-14T17:30:00",
+        )
+        assert task_tools.tasks_confirm_pending()["ok"] is True
+    finally:
+        clear_turn_user_text()
+    _confirm("See Resident Evil with Thomy", "2026-10-15T21:00:00")
+    _confirm("Call Natalia", "2026-09-28T09:00:00")
+
+
+def test_what_do_i_have_today_is_a_day_view_not_the_whole_store(tmp_path):
+    """Live bug: "What I've to do today?" → 28 open tasks since September.
+    "Do I need to go to college today?" → every pending reminder. The
+    extractor now names the day; the host filters both stores by it."""
+    _bind(tmp_path)
+    _seed_two_days()
+    fake = FakeLLMClient(
+        responses=[
+            _msg('{"intent": "list_tasks", "local_date": "2026-10-14"}'),
+            _msg("You have 28 open tasks."),
+        ]
+    )
+    agent = _agent(tmp_path, fake)
+    answer = agent.ask("What I've to do today?")
+    assert "prepare to go to college" in answer
+    assert "17:30" in answer
+    assert "Resident Evil" not in answer
+    assert "Natalia" not in answer
+    assert "28" not in answer
+    # The extractor is told today's date so "today" can become a date.
+    extractor_user = fake.calls[0]["messages"][-1]["content"]
+    assert extractor_user.startswith("Today is ")
+    assert "What I've to do today?" in extractor_user
+
+
+def test_day_view_merges_tasks_and_reminders_sorted(tmp_path):
+    _bind(tmp_path)
+    _seed_two_days()
+    set_turn_user_text("at 9")
+    try:
+        task_tools.reminders_propose(
+            message="Take the pills",
+            due_type="absolute",
+            local_datetime="2026-10-15T09:00:00",
+        )
+        assert task_tools.tasks_confirm_pending()["ok"] is True
+    finally:
+        clear_turn_user_text()
+    result = execute_store_plan(
+        intent="list_reminders",
+        local_date="2026-10-15",
+        user_text="anything tomorrow?",
+    )
+    assert result["action"] == "list_day"
+    assert [i["title"] for i in result["items"]] == [
+        "Take the pills",
+        "See Resident Evil with Thomy",
+    ]
+    assert [i["clock"] for i in result["items"]] == ["09:00", "21:00"]
+    # The task's own reminder is not repeated as a second item.
+    assert result["count"] == 2
+    spoken = host_store_speech(StorePlan(intent="list_reminders"), result)
+    assert spoken.startswith("For ")
+    assert '"Take the pills" at 09:00' in spoken
+    assert '"See Resident Evil with Thomy" at 21:00' in spoken
+
+
+def test_day_view_empty_day(tmp_path):
+    _bind(tmp_path)
+    _seed_two_days()
+    result = execute_store_plan(
+        intent="list_tasks",
+        local_date="2027-03-20",
+        user_text="what about the 20th",
+    )
+    assert result["count"] == 0
+    spoken = host_store_speech(StorePlan(intent="list_tasks"), result)
+    assert spoken == "Nothing scheduled for March 20, 2027."
+
+
+def test_invalid_local_date_is_rejected_not_guessed(tmp_path):
+    _bind(tmp_path)
+    assert task_tools.tasks_list(local_date="today")["ok"] is False
+    assert reminder_tools.reminders_list(local_date="14/10")["ok"] is False
+    from agents.store_extractor import parse_store_plan
+
+    plan = parse_store_plan(
+        '{"intent": "list_tasks", "local_date": "tomorrow"}',
+        user_text="what do I have tomorrow",
+    )
+    assert plan.intent == "list_tasks"
+    assert plan.local_date is None
+
+
 def test_json_buy_gifts_yields_to_utterance_except(tmp_path):
     _bind(tmp_path)
     _confirm("Go to class", "2026-10-08T17:00:00")

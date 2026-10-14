@@ -6,7 +6,7 @@ from typing import Any
 
 from state.due_utterance_policy import except_keep_from_utterance
 from tools import memory_tools, reminder_tools, task_tools
-from tools.datetime_convert import format_stored_as_local
+from tools.datetime_convert import format_stored_as_local, local_clock_hhmm
 from tools.task_tools import user_timezone
 
 
@@ -60,14 +60,83 @@ def _annotate_list(result: dict[str, Any], *, action: str) -> dict[str, Any]:
     return result
 
 
+def _sort_key(stored_iso: str) -> str:
+    # ISO-8601 UTC strings sort lexicographically; legacy offsets are rare.
+    return (stored_iso or "").replace("Z", "+00:00")
+
+
+def _day_view(*, intent: str, local_date: str) -> dict[str, Any]:
+    """One calendar day across both stores: tasks due + reminders firing.
+
+    "What do I have to do today?" is an agenda question. A standalone
+    reminder ("prepare to go to college", 17:30) is as much part of the
+    day as a task with a due date, so the day view merges them. Reminders
+    linked to a task already listed are not repeated.
+    """
+    tasks_res = task_tools.tasks_list(local_date=local_date)
+    if tasks_res.get("ok") is False:
+        return {**tasks_res, "action": intent}
+    jobs_res = reminder_tools.reminders_list(local_date=local_date)
+    if jobs_res.get("ok") is False:
+        return {**jobs_res, "action": intent}
+
+    tasks = list(tasks_res.get("tasks") or [])
+    task_ids = {str(t.get("id")) for t in tasks}
+    jobs = [
+        j for j in (jobs_res.get("jobs") or [])
+        if str(j.get("task_id") or "") not in task_ids
+    ]
+
+    tz = user_timezone()
+    items: list[dict[str, str]] = []
+    for task in tasks:
+        due = str(task.get("due") or "")
+        items.append(
+            {
+                "kind": "task",
+                "title": str(task.get("title") or "untitled"),
+                "at": due,
+                "clock": local_clock_hhmm(due, tz) if due else "",
+            }
+        )
+    for job in jobs:
+        fire_at = str(job.get("fire_at") or "")
+        items.append(
+            {
+                "kind": "reminder",
+                "title": _job_title(job) or "reminder",
+                "at": fire_at,
+                "clock": local_clock_hhmm(fire_at, tz) if fire_at else "",
+            }
+        )
+    items.sort(key=lambda row: _sort_key(row["at"]))
+
+    return {
+        "ok": True,
+        "action": "list_day",
+        "requested": intent,
+        "local_date": tasks_res.get("local_date") or local_date,
+        "day_label": tasks_res.get("day_label") or local_date,
+        "count": len(items),
+        "items": items,
+        "tasks": tasks,
+        "jobs": jobs,
+        "remaining_reminders": _remaining_reminders(jobs),
+    }
+
+
 def execute_store_plan(
     *,
     intent: str,
     keep_title: str | None = None,
     query: str | None = None,
+    local_date: str | None = None,
     user_text: str,
 ) -> dict[str, Any]:
     """Validate extractor JSON against the live store, then mutate."""
+    if intent in ("list_reminders", "list_tasks") and local_date:
+        return _day_view(intent=intent, local_date=local_date)
+
     if intent == "list_reminders":
         return _annotate_list(reminder_tools.reminders_list(), action=intent)
 

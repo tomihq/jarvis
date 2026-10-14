@@ -22,7 +22,12 @@ Rules:
 - Mentioning the word "task" or "reminder" does not make it a list:
   "create a task to hang out tomorrow night" is create, not list_tasks.
   list_* is only when the user asks to SEE what exists.
+- local_date: when the user scopes a list to ONE day ("today", "tomorrow",
+  "on the 20th", "hoy", "mañana"), set it to that calendar day as
+  YYYY-MM-DD using the "Today is …" line of the message. Otherwise null.
+  "What do I have to do today?" → list_tasks + local_date = today's date.
+  "Show my reminders" → list_reminders + local_date null.
 
 JSON shape:
 
-{"intent": "...", "keep_title": null, "target_title": null, "query": null}
+{"intent": "...", "keep_title": null, "target_title": null, "query": null, "local_date": null}
