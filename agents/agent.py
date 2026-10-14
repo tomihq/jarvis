@@ -41,6 +41,11 @@ from agents.store_gate import StoreGate
 from agents.store_narrator import narrate_store_result
 from agents.tool_grounding import default_grounding
 from agents.tool_schema import tools_for_ollama
+from state.confirmation import (
+    is_dangerous_tool,
+    propose_tool_call,
+    set_tool_runner,
+)
 from state.store_ops import execute_store_plan
 from config import DEFAULT_TIMEZONE
 from state.jarvis_state import JarvisState
@@ -507,6 +512,16 @@ TOOLS = {
 }
 
 
+def _run_confirmed_tool(name: str, arguments: dict) -> Any:
+    fn = TOOLS.get(name)
+    if fn is None:
+        return {"ok": False, "error": f"Unknown tool: {name}"}
+    return fn(**arguments)
+
+
+set_tool_runner(_run_confirmed_tool)
+
+
 TOOL_METADATA = {
     "weather": {
         "summary": "Check the weather",
@@ -856,7 +871,7 @@ class Agent:
         try:
             # Bare yes/no on frozen args — never a model round.
             if pending:
-                from state.confirm_resolution import try_host_resolve
+                from state.confirmation import try_host_resolve
 
                 resolved = try_host_resolve(text)
                 if resolved is not None:
@@ -1035,6 +1050,7 @@ class Agent:
             batch_names = {
                 _tool_call_name(call) for call in tool_calls
             }
+            proposed_ask = None
             for call in tool_calls:
                 name = _tool_call_name(call)
                 arguments = _tool_call_args(call)
@@ -1073,7 +1089,15 @@ class Agent:
                 )
 
                 try:
-                    result = tool(**arguments)
+                    if is_dangerous_tool(name):
+                        args = arguments if isinstance(arguments, dict) else {}
+                        result = propose_tool_call(
+                            name,
+                            args,
+                            user_text=text,
+                        )
+                    else:
+                        result = tool(**arguments)
 
                 except Exception as exc:
                     print(f"[agent:tool:error] {exc}")
@@ -1093,9 +1117,10 @@ class Agent:
                     isinstance(result, dict)
                     and result.get("ok") is True
                     and result.get("proposed") is True
-                    and name
-                    in ("tasks_propose_deadline", "reminders_propose")
                 ):
+                    ask = (result.get("ask") or "").strip()
+                    if ask:
+                        proposed_ask = ask
                     active = self.state.session.pending_confirmation
                     if active and not active.get("source_user_text"):
                         stamped = {
@@ -1127,6 +1152,13 @@ class Agent:
                     "tool_name": name,
                     "content": str(result),
                 })
+
+            if proposed_ask:
+                print("[agent] proposed — host speaks ask, LLM skipped")
+                if on_delta is not None:
+                    on_delta(proposed_ask)
+                turn.remember_assistant(proposed_ask)
+                return proposed_ask
 
             # A bare "yes"/"no" just resolved the active proposal: the host
             # already owns the final sentence, so skip the extra model round

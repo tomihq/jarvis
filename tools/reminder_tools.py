@@ -486,7 +486,7 @@ def reminders_cancel(
 
     titles = [_job_title(j) for j in targets]
     keep_titles = [_job_title(j) for j in keepers]
-    from state.confirm_resolution import mutation_ask
+    from state.confirmation import mutation_ask
 
     ask = mutation_ask(noun="reminders", targets=titles, keepers=keep_titles)
     return task_tools.propose_store_mutation(

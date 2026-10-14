@@ -11,8 +11,8 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Literal, Mapping
 
-from state.confirm_args import stamp_args, verify_args
-from state.confirm_resolution import mutation_ask
+from state.confirm_args import stamp_args
+from state.confirmation import mutation_ask
 from state.due_utterance_policy import (
     CODE_TIME_UNKNOWN,
     authorize_dated_propose,
@@ -68,6 +68,10 @@ def bind(
     _default_source = source
     if session is not None:
         _session = session
+        from state.confirmation import bind as bind_confirmation
+
+        bind_confirmation(session)
+        _register_confirmation_handlers()
     if timezone is not None and str(timezone).strip():
         _timezone = str(timezone).strip()
 
@@ -348,55 +352,25 @@ def _same_confirmation_target(
     return False
 
 
-_ACTIVE_BLOCK_ERROR = (
-    "Another confirmation is already active. Finish it with "
-    "tasks_confirm_pending, tasks_revise_pending, or "
-    "tasks_discard_pending first — then propose the next item. "
-    "Do not batch-propose multiple items at once."
-)
-
-
 def _submit_confirmation(
     *,
     kind: str,
     pending: dict[str, Any],
 ) -> dict:
-    from state.action_coordinator import USER_CONFIRMATION
+    from state.confirmation import propose as propose_confirmation
 
     ask = _proposal_ask(pending)
-    pending = dict(pending)
-    pending["ask"] = ask
-    session = _session_mem()
-    active = session.actions.active_for(USER_CONFIRMATION)
-    # Correction of the active action must revise — never a second pending.
-    if active is not None and _same_confirmation_target(
-        active.payload, pending
-    ):
-        print(
-            f"[reminder] propose→revise active id={active.id[:8]} "
-            f"(same target; not a new pending)"
-        )
-        out = session.actions.revise_active(
-            USER_CONFIRMATION,
-            payload=pending,
-            ask=ask,
-        )
-        out["revised"] = True
-        out["propose_rerouted"] = True
-        return out
-    # Defense: at most one confirmation pending (no task/reminder queue).
-    if active is not None:
-        return {
-            "ok": False,
-            "error": _ACTIVE_BLOCK_ERROR,
-            "active": dict(active.payload),
-            "active_ask": active.ask,
-        }
-    return session.actions.submit(
+    extra = {
+        k: v
+        for k, v in pending.items()
+        if k not in {"args", "args_fingerprint"}
+    }
+    return propose_confirmation(
         kind=kind,
-        payload=pending,
+        args=pending.get("args") or _create_args(pending),
         ask=ask,
-        requires=frozenset({USER_CONFIRMATION}),
+        extra=extra,
+        replace_if=_same_confirmation_target,
     )
 
 
@@ -408,11 +382,14 @@ def propose_store_mutation(
     extra: Mapping[str, Any] | None = None,
 ) -> dict:
     """Freeze mutation args and ask. Does not write the store."""
-    pending: dict[str, Any] = dict(extra or {})
-    pending["kind"] = kind
-    pending["ask"] = ask
-    pending = stamp_args(pending, args)
-    return _submit_confirmation(kind=kind, pending=pending)
+    from state.confirmation import propose as propose_confirmation
+
+    return propose_confirmation(
+        kind=kind,
+        args=args,
+        ask=ask,
+        extra=extra,
+    )
 
 
 def tasks_propose_deadline(
@@ -692,30 +669,10 @@ def tasks_revise_pending(
 
 
 def tasks_discard_pending(**_kwargs) -> dict:
-    """
-    Discard the active confirmation without creating.
+    """Discard the active confirmation without applying frozen args."""
+    from state.confirmation import discard as discard_confirmation
 
-    After discard, propose the next remaining item from the original
-    request if any (do not rely on a host queue).
-    """
-    from state.action_coordinator import USER_CONFIRMATION
-
-    if _kwargs:
-        print(
-            f"[reminder] discard_pending ignoring unexpected kwargs: "
-            f"{sorted(_kwargs)}"
-        )
-    session = _session_mem()
-    discarded, _nxt, err = session.actions.discard_active(USER_CONFIRMATION)
-    if err is not None:
-        return err
-    assert discarded is not None
-    return {
-        "ok": True,
-        "discarded": True,
-        "action_id": discarded.id,
-        "queue_remaining": session.actions.queued_count(),
-    }
+    return discard_confirmation(**_kwargs)
 
 
 def _create_from_args(args: dict[str, Any], pending: dict[str, Any]) -> dict:
@@ -797,61 +754,101 @@ def _create_from_args(args: dict[str, Any], pending: dict[str, Any]) -> dict:
     }
 
 
-def _apply_pending(pending: dict[str, Any]) -> dict:
-    """Mutate using ONLY the frozen args snapshot."""
-    args, ferr = verify_args(pending)
-    if ferr:
-        # Legacy create payloads (tests / crash orphans) without a stamp.
-        kind = pending.get("kind")
-        if pending.get("due_utc") and kind in {
-            None,
-            "task_with_reminder",
-            "reminder",
-        }:
-            args = _create_args(pending)
-        else:
-            return {"ok": False, "error": ferr}
+def _register_confirmation_handlers() -> None:
+    """Store kinds are clients of the agnostic confirmation layer."""
+    from state.confirmation import register
 
-    kind = str(args.get("kind") or pending.get("kind") or "")
-    if kind in {"task_with_reminder", "reminder"}:
-        out = _create_from_args(args, pending)
-    elif kind == "delete_reminders":
+    def _create(args, pending):
+        return _create_from_args(args, pending)
+
+    def _delete_reminders(args, pending):
         from tools import reminder_tools
 
-        out = reminder_tools.apply_cancel_ids(list(args.get("job_ids") or []))
-    elif kind == "delete_tasks":
-        out = _apply_delete_tasks(list(args.get("task_ids") or []))
-    elif kind == "complete_task":
-        out = _complete_with_reminders(str(args.get("task_id") or ""))
-    elif kind == "create_task":
-        out = _create_undated_now(
+        return reminder_tools.apply_cancel_ids(list(args.get("job_ids") or []))
+
+    def _delete_tasks(args, pending):
+        return _apply_delete_tasks(list(args.get("task_ids") or []))
+
+    def _complete(args, pending):
+        return _complete_with_reminders(str(args.get("task_id") or ""))
+
+    def _create_one(args, pending):
+        return _create_undated_now(
             str(args.get("title") or ""),
             list(args.get("tags") or []),
         )
-    elif kind == "create_tasks":
-        out = _create_undated_many_now(
+
+    def _create_many(args, pending):
+        return _create_undated_many_now(
             list(args.get("titles") or []),
             list(args.get("tags") or []),
         )
-    elif kind == "reschedule_reminder":
+
+    def _reschedule(args, pending):
         from tools import reminder_tools
 
-        out = reminder_tools.apply_reschedule(
+        return reminder_tools.apply_reschedule(
             task_id=args.get("task_id"),
             job_id=args.get("job_id"),
             fire_at=str(args.get("due_utc") or ""),
         )
-    else:
-        out = {"ok": False, "error": f"Unknown pending kind: {kind!r}"}
 
-    if isinstance(out, dict):
-        out = dict(out)
-        out["kind"] = kind
-        out["args"] = dict(args)
-        out["args_fingerprint"] = pending.get("args_fingerprint") or ""
-        if out.get("ok") is True:
-            out["confirmed"] = True
-    return out
+    def _speech_ok(snapshot, result):
+        from agents.tool_grounding import tasks_confirm_pending_confirmation
+
+        return tasks_confirm_pending_confirmation(result)
+
+    def _speech_delete_no(_snapshot):
+        return "Okay, I won't delete those."
+
+    register(
+        "task_with_reminder",
+        apply=_create,
+        speech_confirmed=_speech_ok,
+        speech_discarded=lambda _s: "Okay, cancelled that proposal.",
+    )
+    register(
+        "reminder",
+        apply=_create,
+        speech_confirmed=_speech_ok,
+        speech_discarded=lambda _s: "Okay, cancelled that proposal.",
+    )
+    register(
+        "delete_reminders",
+        apply=_delete_reminders,
+        speech_confirmed=_speech_ok,
+        speech_discarded=_speech_delete_no,
+    )
+    register(
+        "delete_tasks",
+        apply=_delete_tasks,
+        speech_confirmed=_speech_ok,
+        speech_discarded=_speech_delete_no,
+    )
+    register(
+        "complete_task",
+        apply=_complete,
+        speech_confirmed=_speech_ok,
+        speech_discarded=lambda _s: "Okay, I won't mark that complete.",
+    )
+    register(
+        "create_task",
+        apply=_create_one,
+        speech_confirmed=_speech_ok,
+        speech_discarded=lambda _s: "Okay, I won't add that.",
+    )
+    register(
+        "create_tasks",
+        apply=_create_many,
+        speech_confirmed=_speech_ok,
+        speech_discarded=lambda _s: "Okay, I won't add that.",
+    )
+    register(
+        "reschedule_reminder",
+        apply=_reschedule,
+        speech_confirmed=_speech_ok,
+        speech_discarded=lambda _s: "Okay, I won't move that reminder.",
+    )
 
 
 def _create_undated_now(title: str, tags: list[str]) -> dict:
@@ -925,39 +922,10 @@ def _apply_delete_tasks(task_ids: list[str]) -> dict:
 
 
 def tasks_confirm_pending(**_kwargs) -> dict:
-    """
-    Create the *active* pending task/reminder using its frozen due_utc.
+    """Apply the *active* frozen confirmation. Kwargs from the model are ignored."""
+    from state.confirmation import confirm as confirm_pending
 
-    Takes no temporal arguments — any kwargs from the model are ignored.
-    After success there is no host-queued next item: if the original
-    request had more reminders, propose the next one yourself.
-    """
-    from state.action_coordinator import USER_CONFIRMATION
-
-    if _kwargs:
-        print(
-            f"[reminder] confirm_pending ignoring unexpected kwargs: "
-            f"{sorted(_kwargs)}"
-        )
-
-    session = _session_mem()
-    pending = session.pending_confirmation
-    if not pending:
-        return {"ok": False, "error": "No pending confirmation"}
-
-    # Snapshot before resolve so apply uses the frozen active payload.
-    snapshot = {k: v for k, v in pending.items() if k != "action_id"}
-    applied = _apply_pending(snapshot)
-    if applied.get("ok") is not True:
-        return applied
-
-    _resolved, _nxt, err = session.actions.resolve_active(USER_CONFIRMATION)
-    if err is not None:
-        # Mutated in store but coordinator failed — still report ok.
-        print(f"[reminder] confirm coordinator: {err}")
-
-    applied["queue_remaining"] = session.actions.queued_count()
-    return applied
+    return confirm_pending(**_kwargs)
 
 
 

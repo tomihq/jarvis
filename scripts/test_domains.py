@@ -55,6 +55,7 @@ _PATH_RULES: list[tuple[str, tuple[str, ...]]] = [
     ("state/action_coordinator.py", ("tasks",)),
     ("state/due_utterance_policy.py", ("tasks",)),
     ("state/confirm_args.py", ("tasks",)),
+    ("state/confirmation.py", ("tasks", "agents")),
     ("state/confirm_resolution.py", ("tasks", "agents")),
     ("state/store_intent_policy.py", ("tasks",)),
     ("state/store_ops.py", ("tasks", "memory")),

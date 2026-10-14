@@ -103,8 +103,10 @@ class JarvisState:
     ) -> None:
         """Wire tool modules to these store instances."""
         from config import DEFAULT_TIMEZONE
+        from state.confirmation import bind as bind_confirmation
         from tools import memory_tools, reminder_tools, task_tools
 
+        bind_confirmation(self.session)
         memory_tools.bind(self.long_term)
         task_tools.bind(
             self.tasks,
