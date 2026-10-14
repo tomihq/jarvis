@@ -58,6 +58,7 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     assert "reminders_propose" in tasks.tools
     assert "get_current_datetime" in tasks.tools
     assert "reminders_cancel" in tasks.tools
+    assert "tasks_cancel" in tasks.tools
     assert "tasks_reschedule_reminder" in tasks.tools
     assert "tasks_create_with_reminder" not in tasks.tools
     assert "reminders_create" not in tasks.tools

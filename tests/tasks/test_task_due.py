@@ -49,8 +49,12 @@ def test_tasks_create_without_due_has_no_reminder(tmp_path):
     )
     result = task_tools.tasks_create("Study Algebra")
     assert result["ok"] is True
-    assert result["task"]["due"] is None
-    assert "job" not in result
+    assert result["proposed"] is True
+    assert state.tasks.list(status="open") == []
+    confirmed = task_tools.tasks_confirm_pending()
+    assert confirmed["ok"] is True
+    assert confirmed["task"]["due"] is None
+    assert "job" not in confirmed
     assert state.delayed_jobs.list_pending() == []
 
 

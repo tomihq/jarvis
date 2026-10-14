@@ -5,8 +5,10 @@ Allowed intent values:
 
 - list_reminders — show / list pending reminders
 - delete_reminders — cancel all pending reminders (no keep-set)
-- delete_reminders_except — cancel all except one keep title the user named
+- delete_reminders_except — cancel all reminders except one keep title
 - list_tasks — show / list open tasks
+- delete_tasks — cancel all open tasks (not reminders)
+- delete_tasks_except — cancel all tasks except a keep title or today's
 - list_memory — show what is stored about the user
 - recall_memory — search stored memory for a query
 - create — the user wants something NEW added: "create a task to…",
@@ -15,8 +17,13 @@ Allowed intent values:
 
 Rules:
 
-- If the user says except / but keep / menos / salvo / excepto, intent MUST be
-  delete_reminders_except and keep_title MUST be the phrase they named.
+- Tasks and reminders are different stores. "remove all tasks" is
+  delete_tasks. "remove all reminders" is delete_reminders. Do not
+  treat "task" as a reminder.
+- If the user says except / but keep / menos / salvo / excepto:
+  delete_tasks_except when they said tasks/tareas, otherwise
+  delete_reminders_except. keep_title is the phrase they named, or
+  null when they meant today's items ("except today", "menos las de hoy").
 - keep_title, target_title, query: copy from the user message, or null.
 - Never add titles the user did not say.
 - Mentioning the word "task" or "reminder" does not make it a list:

@@ -17,7 +17,6 @@ from agents.llm_client import (
 )
 from agents.prompt_builder import PROMPTS_DIR
 from config import CTX_LENGTH, MODEL_KEEP_ALIVE
-from state.due_utterance_policy import except_keep_from_utterance
 from tools.datetime_convert import parse_local_date
 
 EXTRACTOR_TEMPERATURE = 0.0
@@ -31,6 +30,8 @@ STORE_INTENTS = frozenset(
         "delete_reminders",
         "delete_reminders_except",
         "list_tasks",
+        "delete_tasks",
+        "delete_tasks_except",
         "list_memory",
         "recall_memory",
         "general",
@@ -46,6 +47,11 @@ _INTENT_ALIASES = {
     "delete_except": "delete_reminders_except",
     "cancel_reminders_except": "delete_reminders_except",
     "delete_reminder_except": "delete_reminders_except",
+    "cancel_tasks": "delete_tasks",
+    "delete_task": "delete_tasks",
+    "cancel_all_tasks": "delete_tasks",
+    "delete_tasks_except": "delete_tasks_except",
+    "cancel_tasks_except": "delete_tasks_except",
     "list_task": "list_tasks",
     "show_tasks": "list_tasks",
     "list_memories": "list_memory",
@@ -78,6 +84,8 @@ class StorePlan:
     # word to a date (it is given today's date); the host only validates
     # the format and filters by timestamp.
     local_date: str | None = None
+    # Host-only: keep items due/firing today instead of a title substring.
+    keep_today: bool = False
 
     @property
     def is_store(self) -> bool:
@@ -138,12 +146,20 @@ def parse_store_plan(content: str, *, user_text: str = "") -> StorePlan:
     query = _clean_str(data.get("query"))
     day = parse_local_date(_clean_str(data.get("local_date")))
 
-    utterance_keep = except_keep_from_utterance(user_text)
-    if utterance_keep:
-        keep = utterance_keep
-        intent = "delete_reminders_except"
+    from state.store_intent_policy import overlay_delete_plan
 
-    if intent == "delete_reminders_except" and not keep:
+    overlay = overlay_delete_plan(
+        intent=intent,
+        keep_title=keep,
+        user_text=user_text,
+    )
+    intent = overlay.intent
+    keep = overlay.keep_title
+    keep_today = overlay.keep_today
+
+    if intent in {"delete_reminders_except", "delete_tasks_except"} and not (
+        keep or keep_today
+    ):
         return StorePlan(intent=GENERAL_INTENT)
 
     return StorePlan(
@@ -152,6 +168,7 @@ def parse_store_plan(content: str, *, user_text: str = "") -> StorePlan:
         target_title=target,
         query=query,
         local_date=day.isoformat() if day is not None else None,
+        keep_today=keep_today,
     )
 
 

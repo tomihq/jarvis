@@ -90,6 +90,8 @@ def test_tools_create_with_reminder_and_complete(tmp_path):
     assert created["job"]["fire_at"].endswith("Z")
 
     done = task_tools.tasks_complete(task_id=created["task"]["id"])
+    assert done["proposed"] is True
+    done = task_tools.tasks_confirm_pending()
     assert done["ok"] is True
     assert done["task"]["status"] == "done"
     assert any(
@@ -166,7 +168,10 @@ def test_reminders_cancel_all(tmp_path):
     assert reminder_tools.reminders_list()["count"] == 2
     cancelled = reminder_tools.reminders_cancel(all_pending=True)
     assert cancelled["ok"] is True
-    assert cancelled["count"] == 2
+    assert cancelled["proposed"] is True
+    assert reminder_tools.reminders_list()["count"] == 2
+    confirmed = task_tools.tasks_confirm_pending()
+    assert confirmed["count"] == 2
     assert reminder_tools.reminders_list()["count"] == 0
 
 
@@ -191,7 +196,9 @@ def test_reminders_cancel_by_message(tmp_path):
     task_tools.tasks_confirm_pending()
     result = reminder_tools.reminders_cancel(message_contains="stretch")
     assert result["ok"] is True
-    assert result["count"] == 1
+    assert result["proposed"] is True
+    confirmed = task_tools.tasks_confirm_pending()
+    assert confirmed["count"] == 1
     listed = reminder_tools.reminders_list()
     assert listed["count"] == 1
     assert "study" in listed["jobs"][0]["payload"]["message"].lower()

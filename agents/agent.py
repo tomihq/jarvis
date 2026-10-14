@@ -493,6 +493,7 @@ TOOLS = {
     "tasks_list": task_tools.tasks_list,
     "tasks_resolve": task_tools.tasks_resolve,
     "tasks_complete": task_tools.tasks_complete,
+    "tasks_cancel": task_tools.tasks_cancel,
     "get_current_datetime": task_tools.get_current_datetime,
     "tasks_propose_deadline": task_tools.tasks_propose_deadline,
     "reminders_propose": reminder_tools.reminders_propose,
@@ -711,15 +712,19 @@ TOOL_METADATA = {
         "example": "Find the task whose title contains Linear Algebra #1",
     },
     "tasks_complete": {
-        "summary": "Mark a task done by id or title substring (cancels its reminder)",
+        "summary": "Propose marking a task done (confirm to apply)",
         "example": "Complete the task Linear Algebra #1",
+    },
+    "tasks_cancel": {
+        "summary": "Propose cancelling open tasks (confirm to apply)",
+        "example": "Remove all tasks except today's",
     },
     "reminders_list": {
         "summary": "List pending reminders",
         "example": "What reminders do I have?",
     },
     "reminders_cancel": {
-        "summary": "Cancel one or all pending reminders",
+        "summary": "Propose cancelling pending reminders (confirm to apply)",
         "example": "Delete all my reminders / cancel the bathroom reminder",
     },
     "tasks_reschedule_reminder": {
@@ -849,6 +854,18 @@ class Agent:
 
         set_turn_user_text(text)
         try:
+            # Bare yes/no on frozen args — never a model round.
+            if pending:
+                from state.confirm_resolution import try_host_resolve
+
+                resolved = try_host_resolve(text)
+                if resolved is not None:
+                    print("[agent] host confirmation — LLM skipped")
+                    if on_delta is not None:
+                        on_delta(resolved)
+                    turn.remember_assistant(resolved)
+                    return resolved
+
             # The extractor is a full 8B inference; only pay for it when the
             # utterance could plausibly be a store query (see StoreGate).
             if not pending and self._store_gate.might_be_store_query(text):
@@ -864,10 +881,12 @@ class Agent:
                         query=plan.query,
                         local_date=plan.local_date,
                         user_text=text,
+                        keep_today=plan.keep_today,
                     )
                     print(
                         f"[store] action={result.get('action')} "
-                        f"ok={result.get('ok')}"
+                        f"ok={result.get('ok')} "
+                        f"proposed={result.get('proposed')}"
                     )
                     turn.remember_tool(
                         plan.intent,
@@ -880,6 +899,19 @@ class Agent:
                         )
                         or None,
                     )
+                    if result.get("proposed") is True or str(
+                        result.get("action") or ""
+                    ).startswith("delete_"):
+                        from agents.store_narrator import host_store_speech
+
+                        speech = (
+                            (result.get("ask") or "").strip()
+                            or host_store_speech(plan, result)
+                        )
+                        if on_delta is not None and speech:
+                            on_delta(speech)
+                        turn.remember_assistant(speech)
+                        return speech
                     speech = narrate_store_result(
                         self._llm,
                         user_text=text,

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from agents.agent import Agent
 from agents.llm_client import FakeLLMClient
 from agents.store_extractor import EXTRACTOR_TEMPERATURE, StorePlan
-from agents.store_narrator import NARRATOR_TEMPERATURE, host_store_speech
+from agents.store_narrator import host_store_speech
 from state.jarvis_state import JarvisState
 from state.store_ops import execute_store_plan
 from tools import reminder_tools, task_tools
@@ -85,10 +85,12 @@ def test_backend_except_keep_cancels_duplicates(tmp_path):
         user_text="Remove every of these except Talk to Claude",
     )
     assert result["ok"] is True
-    assert result["deleted_count"] == 2
-    assert result["deleted_titles"] == ["Go to class", "Go to class"]
-    remaining = {row["title"] for row in result["remaining_reminders"]}
-    assert remaining == {"Talk to Claude"}
+    assert result["proposed"] is True
+    assert result["deleted_count"] == 0
+    assert reminder_tools.reminders_list()["count"] == 3
+    confirmed = task_tools.tasks_confirm_pending()
+    assert confirmed["ok"] is True
+    assert confirmed["deleted_titles"] == ["Go to class", "Go to class"]
     listed = reminder_tools.reminders_list()
     assert listed["count"] == 1
     assert listed["jobs"][0]["title"] == "Talk to Claude"
@@ -116,16 +118,20 @@ def test_screenshot_agent_path(tmp_path):
     assert "Buy gifts" not in answer
     assert "Talk to Claude" in answer
     assert "Go to class" in answer
+    assert "Is that correct?" in answer
+    assert reminder_tools.reminders_list()["count"] == 3
+    done = agent.ask("Yes")
+    assert "Go to class" in done
     listed = reminder_tools.reminders_list()
     assert listed["count"] == 1
     assert listed["jobs"][0]["title"] == "Talk to Claude"
     assert fake.calls[0]["options"]["temperature"] == EXTRACTOR_TEMPERATURE
     assert fake.calls[0]["format"] == "json"
     assert fake.calls[0]["tools"] is None
-    assert fake.calls[1]["options"]["temperature"] == NARRATOR_TEMPERATURE
-    assert fake.calls[1]["tools"] is None
     roles = [m.get("role") for m in fake.calls[0]["messages"]]
     assert roles == ["system", "user"]
+    # Propose ask is host-owned; yes/no does not call the model.
+    assert len(fake.calls) == 1
 
 
 def test_list_reminders_skips_coordinator_tools(tmp_path):
@@ -260,6 +266,8 @@ def test_json_buy_gifts_yields_to_utterance_except(tmp_path):
     )
     agent = _agent(tmp_path, fake)
     agent.ask("Remove every of these except Talk to Claude")
+    assert reminder_tools.reminders_list()["count"] == 2
+    agent.ask("Yes")
     listed = reminder_tools.reminders_list()
     titles = {j["title"] for j in listed["jobs"]}
     assert titles == {"Talk to Claude"}
@@ -305,7 +313,10 @@ def test_job_ids_batch_cancel(tmp_path):
     assert class_ids
     result = reminder_tools.reminders_cancel(job_ids=",".join(class_ids))
     assert result["ok"] is True
-    assert result["count"] == len(class_ids)
+    assert result["proposed"] is True
+    assert reminder_tools.reminders_list()["count"] == 2
+    confirmed = task_tools.tasks_confirm_pending()
+    assert confirmed["count"] == len(class_ids)
     listed = reminder_tools.reminders_list()
     assert listed["count"] == 1
     assert listed["jobs"][0]["title"] == "Talk to Claude"
@@ -328,5 +339,7 @@ def test_host_speech_uses_remaining(tmp_path):
         )
         assert "Buy gifts" not in spoken
         assert "Talk to Claude" in spoken
+        assert "Is that correct?" in spoken
+        assert reminder_tools.reminders_list()["count"] == 2
     finally:
         clear_turn_user_text()

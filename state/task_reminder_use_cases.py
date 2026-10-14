@@ -117,6 +117,21 @@ def complete_task_and_cancel_reminder(
     return task, cancelled
 
 
+def cancel_task_and_cancel_reminder(
+    tasks: TaskStore,
+    jobs: DelayedJobStore,
+    task_id: str,
+    *,
+    service: _Notifyable | None = None,
+) -> tuple[Task | None, list[DelayedJob]]:
+    """Cancel Task then cancel linked reminders + notify scheduler."""
+    task = tasks.cancel(task_id)
+    cancelled = jobs.cancel_for_task(task_id)
+    if service is not None:
+        service.notify_jobs_changed()
+    return task, cancelled
+
+
 def create_reminder_only(
     jobs: DelayedJobStore,
     *,

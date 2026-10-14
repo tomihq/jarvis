@@ -5,6 +5,7 @@
 - `tasks_list`
 - `tasks_resolve`
 - `tasks_complete`
+- `tasks_cancel`
 - `get_current_datetime`
 - `tasks_propose_deadline`
 - `reminders_propose`
@@ -108,6 +109,16 @@ compute the ISO for relative times.
 6. Never pass `Z` or an offset on `local_datetime`. Never invent UTC.
 
 # Confirmation and action ordering
+
+Every create / update / delete of tasks or reminders is propose →
+confirm. The host freezes the arguments, speaks the ask (listing those
+arguments), and applies yes/no to THAT snapshot. Confirm tools take no
+mutation args. Do not claim you already created, completed, moved, or
+deleted anything until `tasks_confirm_pending` succeeded.
+
+Tasks and reminders are different stores. "Remove all tasks" →
+`tasks_cancel`. "Remove all reminders" → `reminders_cancel`. Never
+cancel reminders because the user said tasks.
 
 Speak only the **active proposal ask**.
 

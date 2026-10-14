@@ -36,5 +36,7 @@ def test_tasks_create_strips_markdown_from_title(tmp_path):
     )
     result = task_tools.tasks_create(title="**Estudiar Álgebra**")
     assert result["ok"] is True
-    assert result["task"]["title"] == "Estudiar Álgebra"
-    assert plain_title(result["task"]["title"]) == "Estudiar Álgebra"
+    assert result["proposed"] is True
+    confirmed = task_tools.tasks_confirm_pending()
+    assert confirmed["task"]["title"] == "Estudiar Álgebra"
+    assert plain_title(confirmed["task"]["title"]) == "Estudiar Álgebra"

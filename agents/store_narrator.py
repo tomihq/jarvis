@@ -62,7 +62,16 @@ def host_store_speech(plan: StorePlan, result: dict[str, Any]) -> str:
     action = str(result.get("action") or plan.intent)
     if action == "list_day":
         return day_view_speech(result)
-    if action in {"delete_reminders", "delete_reminders_except"}:
+    if result.get("proposed") is True and (result.get("ask") or "").strip():
+        return str(result["ask"]).strip()
+    if action in {
+        "delete_reminders",
+        "delete_reminders_except",
+        "delete_tasks",
+        "delete_tasks_except",
+    }:
+        if result.get("message") and not result.get("cancelled_jobs"):
+            return str(result["message"])
         spoken = reminders_cancel_confirmation(result)
         if spoken:
             return spoken

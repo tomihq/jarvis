@@ -1,19 +1,16 @@
-"""Bare yes/no on a pending proposal: the host closes the turn after the
-confirm/discard tool succeeds instead of handing the model another round.
+"""Bare yes/no on a pending proposal: the host confirms frozen args.
 
-Live failure this encodes: user said "Yes" → tasks_confirm_pending ok →
-the model got one more round and called
-tasks_propose_deadline(task_id=None, ...) → TypeError → grounding spoke
-"Couldn't prepare that: ... unexpected keyword argument 'task_id'" even
-though the reminder had been scheduled.
+The LLM must not see the confirmation turn. Live failure this encodes:
+user said "Yes" → model got another round and hallucinated a follow-up
+propose that masked the Done with an error.
 """
 
 from types import SimpleNamespace
 
-from agents import agent as agent_mod
 from agents.agent import Agent
 from agents.llm_client import FakeLLMClient
 from state.jarvis_state import JarvisState
+from tools import reminder_tools, task_tools
 
 
 def _msg(content: str, tool_calls=None):
@@ -47,86 +44,37 @@ _CFG = {
 }
 
 
-def test_bare_yes_closes_turn_after_confirm(tmp_path, monkeypatch):
+def test_bare_yes_closes_turn_after_confirm(tmp_path):
     state = _state(tmp_path)
-    state.session.set_pending_confirmation(
-        {
-            "kind": "reminder",
-            "message": "See Resident Evil with Thomy",
-            "local_label": "October 15, 2026 at 21:00",
-            "ask": (
-                "I'll remind you on October 15, 2026 at 21:00 your local "
-                "time. Is that correct?"
-            ),
-            "source_user_text": (
-                'Could you add: "See Resident Evil with Thomy" at '
-                "tomorrow night?"
-            ),
-        }
+    proposed = task_tools.reminders_propose(
+        message="See Resident Evil with Thomy",
+        due_type="absolute",
+        local_datetime="2026-10-15T21:00:00",
     )
-
-    confirmed: list[dict] = []
-    proposed: list[dict] = []
-
-    def _confirm(**kwargs):
-        confirmed.append(kwargs)
-        return {
-            "ok": True,
-            "confirmed": True,
-            "local_label": "October 15, 2026 at 21:00",
-            "job": {
-                "fire_at": "2026-10-16T00:00:00Z",
-                "payload": {"message": "See Resident Evil with Thomy"},
-            },
-        }
-
-    def _propose(**kwargs):
-        proposed.append(kwargs)
-        raise AssertionError("model must not get a round after the confirm")
-
-    monkeypatch.setattr(
-        agent_mod,
-        "TOOLS",
-        {
-            **agent_mod.TOOLS,
-            "tasks_confirm_pending": _confirm,
-            "tasks_propose_deadline": _propose,
-        },
-    )
+    assert proposed["proposed"] is True
+    frozen = dict(state.session.pending_confirmation["args"])
 
     fake = FakeLLMClient(
         responses=[
-            _msg("", tool_calls=[_call("tasks_confirm_pending")]),
-            # What the live model did next — must never be reached.
-            _msg(
-                "",
-                tool_calls=[
-                    _call(
-                        "tasks_propose_deadline",
-                        due_type="absolute",
-                        local_datetime="2026-10-16T21:00:00",
-                        message="See Resident Evil with Tom",
-                        task_id=None,
-                    )
-                ],
-            ),
-            _msg("There is no task id provided."),
+            _msg("this must not run"),
         ],
     )
     agent = Agent(_CFG, state, llm=fake, model="t")
-
     answer = agent.ask("Yes")
 
-    assert confirmed == [{}]
-    assert proposed == []
-    assert len(fake.calls) == 1
+    assert fake.calls == []
     assert answer.startswith("Done")
     assert "See Resident Evil with Thomy" in answer
-    assert "unexpected keyword" not in answer
+    jobs = reminder_tools.reminders_list()["jobs"]
+    assert len(jobs) == 1
+    assert jobs[0]["fire_at"] == frozen["due_utc"]
+    assert state.session.pending_confirmation is None
 
 
 def test_yes_with_more_intent_keeps_model_round(tmp_path, monkeypatch):
     """'Yes, and also …' is not bare: the model continues after confirm."""
+    from agents import agent as agent_mod
+
     state = _state(tmp_path)
     state.session.set_pending_confirmation(
         {
@@ -141,6 +89,7 @@ def test_yes_with_more_intent_keeps_model_round(tmp_path, monkeypatch):
         return {
             "ok": True,
             "confirmed": True,
+            "kind": "reminder",
             "local_label": "October 15, 2026 at 09:00",
             "job": {
                 "fire_at": "2026-10-15T12:00:00Z",

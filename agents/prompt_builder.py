@@ -296,6 +296,7 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
             "tasks_list",
             "tasks_resolve",
             "tasks_complete",
+            "tasks_cancel",
             "get_current_datetime",
             "tasks_propose_deadline",
             "reminders_propose",

@@ -183,8 +183,11 @@ def test_cancel_except_keeps_named_reminder(tmp_path):
         # Live failure: model passed all_pending=True and invented leftovers.
         result = reminder_tools.reminders_cancel(all_pending=True)
         assert result["ok"] is True
-        remaining_titles = {j["title"] for j in result["remaining"]}
-        cancelled_titles = {j["title"] for j in result["cancelled_jobs"]}
+        assert result["proposed"] is True
+        assert reminder_tools.reminders_list()["count"] == 2
+        confirmed = task_tools.tasks_confirm_pending()
+        remaining_titles = {j["title"] for j in confirmed["remaining"]}
+        cancelled_titles = {j["title"] for j in confirmed["cancelled_jobs"]}
         assert remaining_titles == {"Talk to Claude"}
         assert "Go to class" in cancelled_titles
         assert reminder_tools.reminders_list()["count"] == 1
@@ -212,6 +215,6 @@ def test_cancel_confirmer_speaks_store_not_invented_titles(tmp_path):
         assert "Buy gifts" not in verdict.answer
         assert "Talk to Claude" in verdict.answer
         assert "Go to class" in verdict.answer
-        assert "still pending" in verdict.answer.lower()
+        assert "Is that correct?" in verdict.answer
     finally:
         clear_turn_user_text()

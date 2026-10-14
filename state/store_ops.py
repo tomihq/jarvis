@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from state.due_utterance_policy import except_keep_from_utterance
 from tools import memory_tools, reminder_tools, task_tools
 from tools.datetime_convert import format_stored_as_local, local_clock_hhmm
 from tools.task_tools import user_timezone
@@ -46,8 +45,16 @@ def _annotate_cancel(result: dict[str, Any], *, action: str) -> dict[str, Any]:
         remaining = []
     result = dict(result)
     result["action"] = action
+    if result.get("proposed") is True:
+        result["deleted_count"] = 0
+        result["deleted_titles"] = []
+        remaining_live = reminder_tools.reminders_list().get("jobs") or []
+        result["remaining_reminders"] = _remaining_reminders(list(remaining_live))
+        return result
     result["deleted_count"] = int(result.get("count") or len(cancelled))
-    result["deleted_titles"] = [_job_title(j) for j in cancelled]
+    result["deleted_titles"] = result.get("deleted_titles") or [
+        _job_title(j) for j in cancelled
+    ]
     result["remaining_reminders"] = _remaining_reminders(list(remaining))
     return result
 
@@ -132,49 +139,54 @@ def execute_store_plan(
     query: str | None = None,
     local_date: str | None = None,
     user_text: str,
+    keep_today: bool = False,
 ) -> dict[str, Any]:
-    """Validate extractor JSON against the live store, then mutate."""
+    """Validate extractor JSON against the live store, then propose mutations."""
+    from state.store_intent_policy import overlay_delete_plan
+
+    overlay = overlay_delete_plan(
+        intent=intent,
+        keep_title=keep_title,
+        user_text=user_text,
+    )
+    intent = overlay.intent
+    keep_title = overlay.keep_title
+    keep_today = overlay.keep_today or keep_today
+
     if intent in ("list_reminders", "list_tasks") and local_date:
         return _day_view(intent=intent, local_date=local_date)
 
     if intent == "list_reminders":
         return _annotate_list(reminder_tools.reminders_list(), action=intent)
 
-    if intent == "delete_reminders_except":
-        keep = except_keep_from_utterance(user_text) or (
-            keep_title or ""
-        ).strip()
-        if not keep:
-            listed = reminder_tools.reminders_list()
-            return {
-                "ok": False,
-                "action": intent,
-                "code": "keep_not_found",
-                "error": "Need a reminder title to keep — nothing was cancelled",
-                "deleted_count": 0,
-                "deleted_titles": [],
-                "cancelled_jobs": [],
-                "remaining": listed.get("jobs") or [],
-                "remaining_reminders": _remaining_reminders(
-                    list(listed.get("jobs") or [])
-                ),
-            }
+    if intent in {"delete_reminders", "delete_reminders_except"}:
         return _annotate_cancel(
-            reminder_tools.reminders_cancel(except_contains=keep),
+            reminder_tools.reminders_cancel(
+                all_pending=True,
+                except_contains=(keep_title or "").strip() or None,
+                keep_today=keep_today,
+            ),
             action=intent,
         )
 
-    if intent == "delete_reminders":
-        keep = except_keep_from_utterance(user_text)
-        if keep:
-            return _annotate_cancel(
-                reminder_tools.reminders_cancel(except_contains=keep),
-                action="delete_reminders_except",
+    if intent in {"delete_tasks", "delete_tasks_except"}:
+        result = dict(
+            task_tools.tasks_cancel(
+                all_open=True,
+                except_contains=(keep_title or "").strip() or None,
+                keep_today=keep_today,
             )
-        return _annotate_cancel(
-            reminder_tools.reminders_cancel(all_pending=True),
-            action=intent,
         )
+        result["action"] = intent
+        if result.get("proposed"):
+            result["deleted_count"] = 0
+            result["deleted_titles"] = []
+        remaining_tasks = result.get("remaining_tasks")
+        if remaining_tasks is None:
+            listed = task_tools.tasks_list()
+            remaining_tasks = listed.get("tasks") or []
+            result["remaining_tasks"] = remaining_tasks
+        return result
 
     if intent == "list_tasks":
         result = dict(task_tools.tasks_list())

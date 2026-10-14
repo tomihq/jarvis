@@ -239,40 +239,55 @@ def reminders_list(local_date: str | None = None) -> dict:
     return out
 
 
-def reminders_cancel(
+def preview_cancel(
+    *,
     job_id: str | None = None,
     job_ids: str | None = None,
     message_contains: str | None = None,
     all_pending: bool = False,
     except_contains: str | None = None,
     keep_contains: str | None = None,
+    keep_today: bool = False,
 ) -> dict:
-    """
-    Cancel pending reminder(s). Speak only from cancelled_jobs + remaining.
+    """Resolve which pending reminders would be cancelled. Does not mutate."""
+    from tools.datetime_convert import (
+        get_current_datetime_payload,
+        parse_local_date,
+        stored_in_local_day,
+    )
+    from tools.task_tools import user_timezone
 
-    Prefer job_id / job_ids from reminders_list. For "cancel all reminders",
-    pass all_pending=True. For "remove all except X", pass except_contains
-    (or keep_contains) or rely on the host parsing "except X" from the
-    user utterance.
-
-    Args:
-        job_id: Exact delayed-job id when known.
-        job_ids: Comma-separated delayed-job ids for batch cancel.
-        message_contains: Substring of title or message to match.
-        all_pending: If true, cancel every pending reminder (minus except).
-        except_contains: Keep jobs whose title/message contain this text.
-        keep_contains: Alias of except_contains.
-    """
     store = _job_store()
+    pending = list(store.list_pending())
     keep_needle = (
         (except_contains or keep_contains or "").strip()
         or except_keep_from_utterance(turn_user_text())
     )
+    if keep_today:
+        keep_needle = None
+
+    if keep_today:
+        clock = get_current_datetime_payload(user_timezone())
+        day = parse_local_date(str(clock.get("local") or "")[:10])
+        tz = user_timezone()
+        if day is None:
+            return {
+                "ok": False,
+                "error": "Could not resolve today's date",
+                "code": "keep_not_found",
+                "targets": [],
+                "keepers": [],
+            }
+        keepers = [
+            j for j in pending
+            if stored_in_local_day(str(j.fire_at or ""), day, tz)
+        ]
+        targets = [j for j in pending if j not in keepers]
+        return {"ok": True, "targets": targets, "keepers": keepers}
+
     if keep_needle:
         keep_cf = keep_needle.casefold()
-        keepers = [
-            j for j in store.list_pending() if keep_cf in _job_haystack(j)
-        ]
+        keepers = [j for j in pending if keep_cf in _job_haystack(j)]
         if not keepers:
             return {
                 "ok": False,
@@ -281,36 +296,14 @@ def reminders_cancel(
                     "— nothing was cancelled"
                 ),
                 "code": "except_not_found",
-                "cancelled_jobs": [],
-                "remaining": _remaining_jobs(),
+                "targets": [],
+                "keepers": [],
             }
-        targets = [
-            j for j in store.list_pending() if keep_cf not in _job_haystack(j)
-        ]
-        cancelled = _cancel_jobs(targets)
-        remaining = _remaining_jobs()
-        print(
-            f"[reminder] CANCEL except {keep_needle!r} — "
-            f"{len(cancelled)} removed, {len(remaining)} kept"
-        )
-        return {
-            "ok": True,
-            "count": len(cancelled),
-            "cancelled_jobs": [_job_out(j) for j in cancelled if j is not None],
-            "remaining": remaining,
-        }
+        targets = [j for j in pending if keep_cf not in _job_haystack(j)]
+        return {"ok": True, "targets": targets, "keepers": keepers}
 
     if all_pending:
-        pending = list(store.list_pending())
-        cancelled = _cancel_jobs(pending)
-        print(f"[reminder] CANCEL all — {len(cancelled)} job(s)")
-        remaining = _remaining_jobs()
-        return {
-            "ok": True,
-            "count": len(cancelled),
-            "cancelled_jobs": [_job_out(j) for j in cancelled if j is not None],
-            "remaining": remaining,
-        }
+        return {"ok": True, "targets": pending, "keepers": []}
 
     if job_id:
         before = store.get(job_id)
@@ -318,23 +311,20 @@ def reminders_cancel(
             return {
                 "ok": False,
                 "error": f"Unknown job id: {job_id}",
-                "remaining": _remaining_jobs(),
+                "code": "not_found",
+                "targets": [],
+                "keepers": [],
             }
         if before.status != "pending":
             return {
                 "ok": False,
                 "error": f"Job is not pending (status={before.status})",
+                "code": "not_pending",
                 "job": before.to_dict(),
-                "remaining": _remaining_jobs(),
+                "targets": [],
+                "keepers": [],
             }
-        cancelled = _cancel_jobs([before])
-        remaining = _remaining_jobs()
-        return {
-            "ok": True,
-            "count": len(cancelled),
-            "cancelled_jobs": [_job_out(j) for j in cancelled if j is not None],
-            "remaining": remaining,
-        }
+        return {"ok": True, "targets": [before], "keepers": []}
 
     ids = [
         part.strip()
@@ -342,11 +332,11 @@ def reminders_cancel(
         if part.strip()
     ]
     if ids:
-        pending = {j.id: j for j in store.list_pending()}
+        by_id = {j.id: j for j in pending}
         targets = []
         missing = []
         for item in ids:
-            job = pending.get(item)
+            job = by_id.get(item)
             if job is None:
                 missing.append(item)
             else:
@@ -355,16 +345,11 @@ def reminders_cancel(
             return {
                 "ok": False,
                 "error": f"Unknown job id: {missing[0]}",
-                "remaining": _remaining_jobs(),
+                "code": "not_found",
+                "targets": [],
+                "keepers": [],
             }
-        cancelled = _cancel_jobs(targets)
-        remaining = _remaining_jobs()
-        return {
-            "ok": True,
-            "count": len(cancelled),
-            "cancelled_jobs": [_job_out(j) for j in cancelled if j is not None],
-            "remaining": remaining,
-        }
+        return {"ok": True, "targets": targets, "keepers": []}
 
     if not message_contains or not str(message_contains).strip():
         return {
@@ -372,35 +357,193 @@ def reminders_cancel(
             "error": (
                 "Provide job_id, job_ids, message_contains, or all_pending=True"
             ),
-            "remaining": _remaining_jobs(),
+            "targets": [],
+            "keepers": [],
         }
 
     needle = message_contains.casefold().strip()
-    matches = [
-        j for j in store.list_pending() if needle in _job_haystack(j)
-    ]
+    matches = [j for j in pending if needle in _job_haystack(j)]
     if not matches:
         return {
             "ok": False,
             "error": "No matching pending reminder",
-            "remaining": _remaining_jobs(),
+            "code": "not_found",
+            "targets": [],
+            "keepers": [],
         }
     if len(matches) > 1:
         return {
             "ok": False,
             "error": "ambiguous",
+            "code": "ambiguous",
             "candidates": [_job_out(j) for j in matches[:5]],
-            "remaining": _remaining_jobs(),
+            "targets": [],
+            "keepers": [],
         }
+    return {"ok": True, "targets": matches, "keepers": []}
 
-    cancelled = _cancel_jobs(matches)
+
+def apply_cancel_ids(job_ids: list[str]) -> dict:
+    """Cancel these exact pending job ids. Used only by confirm."""
+    store = _job_store()
+    pending = {j.id: j for j in store.list_pending()}
+    targets = [pending[i] for i in job_ids if i in pending]
+    cancelled = _cancel_jobs(targets)
     remaining = _remaining_jobs()
+    print(f"[reminder] CANCEL frozen {len(cancelled)} job(s)")
     return {
         "ok": True,
         "count": len(cancelled),
         "cancelled_jobs": [_job_out(j) for j in cancelled if j is not None],
         "remaining": remaining,
+        "deleted_titles": [
+            _job_title(j) for j in cancelled if j is not None
+        ],
     }
+
+
+def reminders_cancel(
+    job_id: str | None = None,
+    job_ids: str | None = None,
+    message_contains: str | None = None,
+    all_pending: bool = False,
+    except_contains: str | None = None,
+    keep_contains: str | None = None,
+    keep_today: bool = False,
+) -> dict:
+    """
+    Propose cancelling pending reminder(s). Confirm to apply.
+
+    Prefer job_id / job_ids from reminders_list. For "cancel all reminders",
+    pass all_pending=True. For "remove all except X", pass except_contains
+    (or keep_contains) or rely on the host parsing "except X" from the
+    user utterance. Does not mutate until tasks_confirm_pending.
+
+    Args:
+        job_id: Exact delayed-job id when known.
+        job_ids: Comma-separated delayed-job ids for batch cancel.
+        message_contains: Substring of title or message to match.
+        all_pending: If true, target every pending reminder (minus except).
+        except_contains: Keep jobs whose title/message contain this text.
+        keep_contains: Alias of except_contains.
+        keep_today: Keep jobs firing today in the user timezone.
+    """
+    from state.store_intent_policy import except_keep_is_today, store_domain_from_utterance
+    from tools import task_tools
+
+    domain = store_domain_from_utterance(turn_user_text())
+    if domain == "tasks":
+        return {
+            "ok": False,
+            "error": (
+                "The user asked about tasks, not reminders. "
+                "Call tasks_cancel instead."
+            ),
+            "code": "wrong_store",
+            "cancelled_jobs": [],
+            "remaining": _remaining_jobs(),
+        }
+
+    if except_keep_is_today(turn_user_text()):
+        keep_today = True
+
+    preview = preview_cancel(
+        job_id=job_id,
+        job_ids=job_ids,
+        message_contains=message_contains,
+        all_pending=all_pending,
+        except_contains=except_contains,
+        keep_contains=keep_contains,
+        keep_today=keep_today,
+    )
+    if preview.get("ok") is not True:
+        out = dict(preview)
+        out.setdefault("cancelled_jobs", [])
+        out.setdefault("remaining", _remaining_jobs())
+        return out
+
+    targets = list(preview.get("targets") or [])
+    keepers = list(preview.get("keepers") or [])
+    if not targets:
+        remaining = _remaining_jobs()
+        if not remaining:
+            return {
+                "ok": True,
+                "count": 0,
+                "proposed": False,
+                "cancelled_jobs": [],
+                "remaining": [],
+                "message": "You don't have any pending reminders.",
+            }
+        return {
+            "ok": True,
+            "count": 0,
+            "proposed": False,
+            "cancelled_jobs": [],
+            "remaining": remaining,
+            "message": "Nothing to remove — those reminders stay.",
+        }
+
+    titles = [_job_title(j) for j in targets]
+    keep_titles = [_job_title(j) for j in keepers]
+    from state.confirm_resolution import mutation_ask
+
+    ask = mutation_ask(noun="reminders", targets=titles, keepers=keep_titles)
+    return task_tools.propose_store_mutation(
+        kind="delete_reminders",
+        args={
+            "kind": "delete_reminders",
+            "job_ids": [j.id for j in targets],
+            "titles": titles,
+            "keep_titles": keep_titles,
+        },
+        ask=ask,
+        extra={"titles": titles, "keep_titles": keep_titles},
+    )
+
+
+def apply_reschedule(
+    *,
+    task_id: str | None,
+    job_id: str | None,
+    fire_at: str,
+) -> dict:
+    """Apply a frozen reschedule. Used only by confirm."""
+    if not fire_at:
+        return {"ok": False, "error": "Pending confirmation missing due_utc"}
+    if task_id:
+        task, job, error = use_cases.reschedule_task_reminder(
+            _task_store(),
+            _job_store(),
+            task_id,
+            fire_at,
+            service=_service,
+        )
+        if error:
+            return {
+                "ok": False,
+                "error": error,
+                "task": task.to_dict() if task else None,
+            }
+        assert job is not None
+        return use_cases.result_dicts(task, job)
+    if job_id:
+        job = use_cases.reschedule_reminder(
+            _job_store(),
+            job_id,
+            fire_at,
+            service=_service,
+        )
+        if job is None:
+            return {
+                "ok": False,
+                "error": (
+                    f"Cannot reschedule job {job_id} "
+                    "(missing or cancelled)"
+                ),
+            }
+        return use_cases.result_dicts(None, job)
+    return {"ok": False, "error": "Pending reschedule missing id"}
 
 
 def cancel_for_task(task_id: str) -> list:
@@ -450,7 +593,12 @@ def tasks_reschedule_reminder(
 
     tasks = _task_store()
     resolved_id = task_id
-    if not resolved_id:
+    task = None
+    if resolved_id:
+        task = tasks.get(resolved_id)
+        if task is None:
+            return {"ok": False, "error": f"Unknown task id: {resolved_id}"}
+    else:
         if not title_contains:
             return {
                 "ok": False,
@@ -469,28 +617,29 @@ def tasks_reschedule_reminder(
             }
         if resolved.status != "matched" or resolved.task is None:
             return {"ok": False, "error": "No matching open task"}
-        resolved_id = resolved.task.id
+        task = resolved.task
+        resolved_id = task.id
 
-    task, job, error = use_cases.reschedule_task_reminder(
-        tasks,
-        _job_store(),
-        resolved_id,
-        fire_at,
-        service=_service,
-    )
-    if error:
-        return {
-            "ok": False,
-            "error": error,
-            "task": task.to_dict() if task else None,
-        }
+    from tools.datetime_convert import format_stored_as_local
+    from tools.task_tools import propose_store_mutation, user_timezone
 
-    assert job is not None
-    print(
-        f"[reminder] RESCHEDULE id={job.id[:8]} "
-        f"task={resolved_id[:8]} fire_at={job.fire_at}"
+    title = task.title if task is not None else "that"
+    label = format_stored_as_local(fire_at, user_timezone()) or fire_at
+    ask = (
+        f'I\'ll move "{title}" to {label} your local time. '
+        "Is that correct?"
     )
-    return use_cases.result_dicts(task, job)
+    return propose_store_mutation(
+        kind="reschedule_reminder",
+        args={
+            "kind": "reschedule_reminder",
+            "task_id": resolved_id,
+            "due_utc": fire_at,
+            "title": title,
+        },
+        ask=ask,
+        extra={"title": title, "local_label": label, "due_utc": fire_at},
+    )
 
 
 def reminders_reschedule(
@@ -518,13 +667,8 @@ def reminders_reschedule(
                 "Provide due, due_in_minutes, or due_at_local"
             ),
         }
-    job = use_cases.reschedule_reminder(
-        _job_store(),
-        job_id,
-        fire_at,
-        service=_service,
-    )
-    if job is None:
+    existing = _job_store().get(job_id)
+    if existing is None:
         return {
             "ok": False,
             "error": (
@@ -532,8 +676,23 @@ def reminders_reschedule(
                 "(missing or cancelled)"
             ),
         }
-    print(
-        f"[reminder] RESCHEDULE id={job.id[:8]} "
-        f"fire_at={job.fire_at}"
+    from tools.datetime_convert import format_stored_as_local
+    from tools.task_tools import propose_store_mutation, user_timezone
+
+    title = _job_title(existing) or "that"
+    label = format_stored_as_local(fire_at, user_timezone()) or fire_at
+    ask = (
+        f'I\'ll move "{title}" to {label} your local time. '
+        "Is that correct?"
     )
-    return use_cases.result_dicts(None, job)
+    return propose_store_mutation(
+        kind="reschedule_reminder",
+        args={
+            "kind": "reschedule_reminder",
+            "job_id": job_id,
+            "due_utc": fire_at,
+            "title": title,
+        },
+        ask=ask,
+        extra={"title": title, "local_label": label, "due_utc": fire_at},
+    )

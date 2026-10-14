@@ -130,6 +130,9 @@ def test_tool_reschedule_by_title(tmp_path):
         due_at_local="10:00",
     )
     assert result["ok"] is True
-    assert result["task"]["title"] == "Salir a correr"
-    assert result["job"]["status"] == "pending"
-    assert "T10:00" in result["job"]["fire_at"]
+    assert result["proposed"] is True
+    confirmed = task_tools.tasks_confirm_pending()
+    assert confirmed["ok"] is True
+    assert confirmed["task"]["title"] == "Salir a correr"
+    assert confirmed["job"]["status"] == "pending"
+    assert "T10:00" in confirmed["job"]["fire_at"]

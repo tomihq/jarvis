@@ -32,12 +32,16 @@ def test_tools_bound_via_jarvis_state(tmp_path):
         tags="estudios",
     )
     assert created["ok"] is True
+    assert created["proposed"] is True
+    created = task_tools.tasks_confirm_pending()
     assert created["count"] == 4
 
     pending = task_tools.tasks_list(status="open")
     assert pending["count"] == 4
 
     done = task_tools.tasks_complete(title_contains="Álgebra #1")
+    assert done["proposed"] is True
+    done = task_tools.tasks_confirm_pending()
     assert done["ok"] is True
     assert done["task"]["status"] == "done"
 

@@ -953,6 +953,17 @@ def tasks_propose_confirmation(result: dict) -> str | None:
 
 
 def tasks_confirm_pending_confirmation(result: dict) -> str | None:
+    kind = str(result.get("kind") or "")
+    if kind in {"delete_reminders", "delete_tasks"}:
+        return reminders_cancel_confirmation(result)
+    if kind == "complete_task":
+        return tasks_complete_confirmation(result)
+    if kind in {"create_task", "create_tasks"}:
+        from state.confirm_resolution import _create_task_speech
+
+        return _create_task_speech(result)
+    if kind == "reschedule_reminder":
+        return tasks_reschedule_reminder_confirmation(result)
     if result.get("ok") is not True:
         return f"Couldn't set that reminder: {result.get('error', 'error')}"
     task = result.get("task") or {}
@@ -978,6 +989,10 @@ def tasks_discard_pending_confirmation(result: dict) -> str | None:
 
 
 def tasks_reschedule_reminder_confirmation(result: dict) -> str | None:
+    if result.get("proposed") is True:
+        ask = (result.get("ask") or "").strip()
+        if ask:
+            return ask
     if result.get("ok") is False:
         return (
             f"Couldn't reschedule that: "
@@ -1005,6 +1020,12 @@ def _reminder_label(job: dict) -> str:
 
 def reminders_cancel_confirmation(result: dict) -> str | None:
     """Speak only cancelled + remaining from the store snapshot."""
+    if result.get("proposed") is True:
+        ask = (result.get("ask") or "").strip()
+        if ask:
+            return ask
+    if result.get("message") and not result.get("cancelled_jobs"):
+        return str(result["message"])
     if result.get("ok") is False:
         remaining = result.get("remaining") or []
         err = str(result.get("error") or "error")
@@ -1016,8 +1037,18 @@ def reminders_cancel_confirmation(result: dict) -> str | None:
     remaining = result.get("remaining")
     if remaining is None:
         remaining = []
-    removed = [_reminder_label(j) for j in cancelled]
+    removed = [
+        str(t).strip()
+        for t in (result.get("deleted_titles") or [])
+        if str(t).strip()
+    ] or [_reminder_label(j) for j in cancelled]
     kept = [_reminder_label(j) for j in remaining]
+    if not kept:
+        kept = [
+            str(t.get("title") or "").strip()
+            for t in (result.get("remaining_tasks") or [])
+            if str(t.get("title") or "").strip()
+        ]
     if not removed and not kept:
         return "You don't have any pending reminders."
     parts: list[str] = []
@@ -1120,6 +1151,10 @@ def tasks_list_confirmation(result: dict) -> str | None:
 
 
 def tasks_complete_confirmation(result: dict) -> str | None:
+    if result.get("proposed") is True:
+        ask = (result.get("ask") or "").strip()
+        if ask:
+            return ask
     if result.get("ok") is False:
         err = result.get("error", "error")
         if err == "ambiguous":
@@ -1143,6 +1178,7 @@ TASKS_RULE = ActionGroundingRule(
             "tasks_discard_pending",
             "tasks_list",
             "tasks_complete",
+            "tasks_cancel",
             "reminders_list",
             "reminders_cancel",
             "tasks_reschedule_reminder",
@@ -1208,9 +1244,12 @@ TASKS_RULE = ActionGroundingRule(
         "tasks_propose_deadline with due_type absolute|relative (then "
         "wait for yes → tasks_confirm_pending). Propose one item at a "
         "time. Standalone nudge → reminders_propose. "
-        "No deadline → tasks_create without due. Missing/ambiguous time → "
-        "ask first. To cancel call reminders_cancel. To move a reminder "
-        "call tasks_reschedule_reminder. To close call tasks_complete. "
+        "No deadline → tasks_create without due (then confirm). Missing/"
+        "ambiguous time → ask first. To cancel reminders call "
+        "reminders_cancel. To cancel tasks call tasks_cancel. To move a "
+        "reminder call tasks_reschedule_reminder. To close call "
+        "tasks_complete. Mutations propose an ask — the host confirms "
+        "yes/no against frozen args. "
         "Use the real tool-calling API — do NOT invent inventory or claim "
         "you created/closed something. Then confirm briefly from the tool "
         "result only."
@@ -1227,9 +1266,13 @@ TASKS_RULE = ActionGroundingRule(
         "tasks_discard_pending": tasks_discard_pending_confirmation,
         "reminders_list": reminders_list_confirmation,
         "reminders_cancel": reminders_cancel_confirmation,
+        "tasks_cancel": reminders_cancel_confirmation,
         "tasks_list": tasks_list_confirmation,
         "tasks_complete": tasks_complete_confirmation,
+        "tasks_create": tasks_propose_confirmation,
+        "tasks_create_many": tasks_propose_confirmation,
         "tasks_reschedule_reminder": tasks_reschedule_reminder_confirmation,
+        "reminders_reschedule": tasks_reschedule_reminder_confirmation,
     },
 )
 
