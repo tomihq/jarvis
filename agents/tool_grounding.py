@@ -105,6 +105,7 @@ class ToolGrounding:
         self._user_text = ""
         self._active_ask: str | None = None
         self._resolve_succeeded = False
+        self._resolve_text: str | None = None
         self._allow_continue_after_resolve = False
         self._tasks_proposal_ok = False
         self._memory_ask_required = False
@@ -156,9 +157,25 @@ class ToolGrounding:
                 continue
             text = confirmer(result)
             if text is not None:
+                if (
+                    rule.name == "tasks"
+                    and tool_name in _PROPOSE_TOOLS
+                    and result.get("ok") is not True
+                    and self._resolve_text
+                ):
+                    # A side effect already happened this turn (confirm /
+                    # discard). A failed follow-up propose must not mask
+                    # it: the user hears what was done, then the problem.
+                    text = f"{self._resolve_text} {_NEXT_ITEM_FAILED}"
                 self._confirmations[rule.name] = text
                 if rule.name == "memory":
                     self._memory_ask_required = False
+                if (
+                    rule.name == "tasks"
+                    and tool_name in _RESOLVE_TOOLS
+                    and result.get("ok") is True
+                ):
+                    self._resolve_text = text
                 if (
                     rule.name == "tasks"
                     and result.get("ok") is True
@@ -168,6 +185,29 @@ class ToolGrounding:
                     )
                 ):
                     self._tasks_proposal_ok = True
+
+    def settled_answer(self, tools_used: set[str]) -> str | None:
+        """Host-owned close after a bare yes/no resolved the active proposal.
+
+        When the user only said "yes" / "no" and tasks_confirm_pending /
+        tasks_discard_pending succeeded, the grounded confirmation is
+        already the final answer and there is no further intent to serve.
+        Another model round can only drift (seen live: a hallucinated
+        tasks_propose_deadline(task_id=None) after a successful confirm
+        masked the "Done" with a Python error). Returns the sentence to
+        speak, or None when the model should keep going.
+        """
+        if not self._resolve_succeeded or not self._resolve_text:
+            return None
+        if not tools_used & _RESOLVE_TOOLS:
+            return None
+        # Multi-item source ("A at 9, then B at 10"): let the model
+        # propose the next item (continue_after_resolve).
+        if self._allow_continue_after_resolve:
+            return None
+        if not _is_bare_resolution(self._user_text):
+            return None
+        return self._confirmations.get("tasks") or self._resolve_text
 
     def _rule_for_tool(self, tool_name: str) -> ActionGroundingRule | None:
         for rule in self._rules:
@@ -515,6 +555,27 @@ _CONTINUE_AFTER_RESOLVE_NUDGE = (
     "If nothing remains from that request, stop — do not call propose."
 )
 
+_RESOLVE_TOOLS = frozenset({"tasks_confirm_pending", "tasks_discard_pending"})
+_PROPOSE_TOOLS = frozenset({"tasks_propose_deadline", "reminders_propose"})
+
+_NEXT_ITEM_FAILED = (
+    "I couldn't prepare the next one — say it again and I'll set it up."
+)
+
+# Whole utterance is only yes/no plus politeness: nothing else to act on.
+_BARE_RESOLVE_RE = re.compile(
+    r"^[\s\W]*(?:(?:"
+    r"yes|yep|yeah|yup|ok(?:ay)?|okey|sure|confirm(?:ed)?|"
+    r"do\s+it|go\s+ahead|"
+    r"that(?:'s|\s+is)\s+(?:correct|okay|ok|fine|right)|"
+    r"s[ií]|dale|claro|hacelo|hazlo|adelante|est[aá]\s+bien|perfecto|"
+    r"no|nope|nah|cancel(?:\s+(?:it|that))?|forget\s+it|never\s*mind|"
+    r"olvidalo|dejalo|cancelalo|"
+    r"please|thanks|thank\s+you|gracias|por\s+favor|jarvis"
+    r")[\s\W]*)+$",
+    re.IGNORECASE,
+)
+
 _AFFIRMATIVE_RE = re.compile(
     r"^\s*("
     r"yes|yep|yeah|yup|ok(ay)?|sure|"
@@ -634,6 +695,20 @@ def _is_affirmative(text: str) -> bool:
     if _NEGATION_RE.search(raw):
         return False
     return True
+
+
+def _is_bare_resolution(text: str) -> bool:
+    """"Yes." / "No thanks" / "Sí, dale" — a verdict with no new intent.
+
+    "Yes, and also remind me to buy milk at 5" is affirmative but NOT bare:
+    the model still has work to do after the confirm.
+    """
+    raw = (text or "").strip()
+    if not raw or len(raw) > 80:
+        return False
+    if not (_is_affirmative(raw) or _is_discard(raw)):
+        return False
+    return bool(_BARE_RESOLVE_RE.match(raw))
 
 
 def _is_correction(text: str) -> bool:

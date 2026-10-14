@@ -2139,6 +2139,143 @@ Allowlist action
 
 Qwen is not required either.
 
+## Slow-path latency: one runner, one cached prefix
+
+When the LLM *does* run, the cost of a turn is dominated by work that has
+nothing to do with the user's sentence. A warm `llama3.1:8b` on an RTX 3060
+used to take ~13 s to answer "I'm fine thanks". Measured breakdown (from
+`journalctl -u ollama`):
+
+```text
+extractor call   num_ctx=2048   → Ollama reloads the runner        ~2.0 s
+agent call       num_ctx=16384  → Ollama reloads it again, KV empty ~2.1 s
+cold prefill     9.6k tokens (29 tool schemas + prompts + history)  ~5.6 s
+tool misfire     memory_list / web_search("Ok")                     +1 round
+```
+
+Five host-side changes bring the same turn to ~0.8 s. Each one is a
+property the code now guarantees, with a test that fails if it regresses.
+
+### 1. One `num_ctx` per model
+
+Ollama keys the loaded runner on context size. Three callers (extractor,
+narrator, specialist) used smaller `num_ctx` values than the agent against
+the *same* model, so every turn unloaded and reloaded the weights twice.
+
+```text
+config.CTX_LENGTH        → the only num_ctx sent to the coordinator model
+config.MODEL_KEEP_ALIVE  → 30m, longer than a pause between spoken turns
+```
+
+Guard: `tests/agents/test_llm_options.py`.
+
+### 2. Real inference counters
+
+Ollama reports `load_duration`, `prompt_eval_count/duration`,
+`eval_count/duration` on every response (final chunk when streaming).
+`agents/llm_client.py::inference_stats` surfaces them; every LLM call logs
+one line:
+
+```text
+[agent:timing]     load=0.00s prefill=9412tok/0.03s gen=8tok/0.15s wall=0.52s   # prefix hit
+[agent:timing]     load=2.99s prefill=9366tok/5.41s gen=24tok/0.49s wall=8.43s  # reload + cold
+[store:extractor]  intent=list_reminders keep=None load=0.24s prefill=256tok/0.05s ...
+```
+
+`prefill` is the prompt size; a 9k prompt that prefills in tens of
+milliseconds is a KV-cache hit, seconds mean cold. `load` > 0 means Ollama
+reloaded the model.
+
+### 3. Static → dynamic prompt order
+
+llama.cpp reuses the KV cache for the longest prefix identical to the
+previous request. Anything that changes per turn must therefore come
+*after* the large stable parts.
+
+```text
+system block (agents/runtime.py::system_content)
+
+  prompt files + packs          stable per process
+  timezone, home, user name     stable
+  persistent preferences        changes when memory changes
+  ── cache boundary ──────────────────────────────
+  current datetime (seconds)    changes every turn
+  session events                changes every turn
+  ACTIVE confirmation           changes every turn
+```
+
+Guard: `tests/agents/test_prefix_cache.py`.
+
+### 4. Tool schemas inside the cached prefix (derived model)
+
+Ollama's stock `llama3.1` template renders the tool JSON **inside the last
+user message** ("Given the following functions … Question: …"). Two
+effects: the ~2.7k tool tokens sit after the per-turn text, so they are
+re-evaluated every turn; and on the second round of a turn (after a tool
+result) the user message is no longer last, the block disappears, and the
+prefix diverges again.
+
+`agents/ollama_models.py` derives `jarvis-<model>` once (`FROM` the base,
+shared weights, no copy) with a template that renders tools at the head of
+the system block and keeps the stock tool-call wire format, so Ollama's
+parser is unchanged. `OllamaClient` swaps the name transparently; the user
+keeps configuring `llama3.1:8b`, non-llama templates are left alone, and
+any Ollama error falls back to the base model.
+
+```text
+measured per-turn cache misses
+
+  stock template, dynamic last     3663 tokens   2.3 s
+  derived template                   58 tokens   0.08 s
+```
+
+The template also says "only call a function when it is actually needed;
+for greetings and ordinary conversation answer directly", which removed the
+`web_search("Ok")` / `memory_list` misfires on small talk. The few that
+remain (`memory_remember` on "be concise") are rejected by the host write
+policy and cost one ~1 s round, never a persisted entry.
+
+Guard: `tests/agents/test_ollama_models.py`.
+
+### 5. Gate the extractor
+
+The store extractor is a full 8B inference with its own prompt, run before
+every turn so "show my reminders" can take a deterministic path. For
+ordinary chat it always answered `general`, at ~1.5 s per turn (prefill +
+JSON + swapping the agent's cached prefix out and back in).
+
+`agents/store_gate.py` asks a much simpler question with the MiniLM encoder
+already loaded for the intent router (~5 ms): *could this be about listing
+or deleting reminders/tasks, or reading memory?* Clear "no" skips the
+extractor. It is tuned for recall: a false positive costs one extractor
+call; a false negative still works through the coordinator's own tools
+(`reminders_list`, `memory_recall`, …). Calibration with positives and
+negatives lives in `tests/agents/test_store_gate.py`.
+
+### What was deliberately *not* done
+
+A "no tools for chit-chat" fast path. With tools in the cached prefix,
+dropping them saves no prefill; alternating tool sets between turns was
+measured at ~1 s of KV-cache swap per switch — slower than a stable core
+set — and it silently removes capabilities ("is it going to rain?" has no
+trigger word). `CORE_PACK_IDS` must stay stable across ordinary turns;
+`test_small_talk_turns_keep_one_tool_set` enforces it.
+
+### Result
+
+```text
+"I'm fine thanks", warm model, RTX 3060
+
+                         before        after
+model reloads / turn        2            0
+tokens re-evaluated      ~9.4k        50–150
+extractor inference      always    store-like only
+wall to answer           ~13 s        ~0.8 s
+```
+
+Server-side knobs and the energy view are in
+[INFERENCE_STRATEGY.md](INFERENCE_STRATEGY.md).
+
 ---
 
 # 40. Fast Path vs Slow Path

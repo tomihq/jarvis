@@ -1094,3 +1094,18 @@ class Agent:
                     "tool_name": name,
                     "content": str(result),
                 })
+
+            # A bare "yes"/"no" just resolved the active proposal: the host
+            # already owns the final sentence, so skip the extra model round
+            # (it only adds latency and, live, hallucinated a follow-up
+            # tasks_propose_deadline that masked the "Done" with an error).
+            settled = grounding.settled_answer(tools_used)
+            if settled is not None:
+                print(
+                    "[agent] confirmation resolved by bare yes/no — "
+                    "host closes the turn"
+                )
+                if on_delta is not None:
+                    on_delta(settled)
+                turn.remember_assistant(settled)
+                return settled

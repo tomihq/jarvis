@@ -159,6 +159,100 @@ def test_confirm_pending_grounds_done():
     assert verdict.answer.startswith("Done")
 
 
+_CONFIRM_OK = {
+    "ok": True,
+    "confirmed": True,
+    "local_label": "October 15, 2026 at 21:00",
+    "job": {
+        "fire_at": "2026-10-16T00:00:00Z",
+        "payload": {"message": "See Resident Evil with Thomy"},
+    },
+}
+
+
+def test_bare_yes_settles_turn_after_confirm():
+    """Live bug: 'Yes' → confirm ok → model got another round and called
+    tasks_propose_deadline(task_id=None) → user heard a Python error
+    instead of the Done. The host must close the turn after the confirm."""
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=True,
+        user_text="Yes",
+        active_ask="I'll remind you on October 15, 2026 at 21:00. Correct?",
+        source_user_text=(
+            'Could you add: "See Resident Evil with Thomy" at tomorrow night?'
+        ),
+    )
+    assert grounding.settled_answer(set()) is None
+    grounding.observe("tasks_confirm_pending", _CONFIRM_OK)
+    settled = grounding.settled_answer({"tasks_confirm_pending"})
+    assert settled is not None
+    assert settled.startswith("Done")
+    assert "See Resident Evil with Thomy" in settled
+    assert "21:00" in settled
+
+
+def test_bare_no_settles_turn_after_discard():
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=True, user_text="No, thanks.", source_user_text="remind me X"
+    )
+    grounding.observe("tasks_discard_pending", {"ok": True})
+    settled = grounding.settled_answer({"tasks_discard_pending"})
+    assert settled == "Okay, cancelled that proposal."
+
+
+def test_yes_with_new_intent_does_not_settle():
+    """'Yes, and also …' still has work for the model after the confirm."""
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=True,
+        user_text="Yes, and also remind me to buy milk at 5",
+        source_user_text="remind me to call John at 9",
+    )
+    grounding.observe("tasks_confirm_pending", _CONFIRM_OK)
+    assert grounding.settled_answer({"tasks_confirm_pending"}) is None
+
+
+def test_multi_item_source_does_not_settle():
+    """Multi-item request: the next item must still be proposed."""
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(
+        pending=True,
+        user_text="yes",
+        source_user_text=(
+            "Remind me to call John tomorrow at 9, "
+            "then remind me to call Emilia on September 30"
+        ),
+    )
+    grounding.observe("tasks_confirm_pending", _CONFIRM_OK)
+    assert grounding.settled_answer({"tasks_confirm_pending"}) is None
+
+
+def test_failed_propose_after_confirm_keeps_done():
+    """A side effect already happened; a later bad propose must not mask it."""
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.set_pending_context(pending=True, user_text="yes")
+    grounding.observe("tasks_confirm_pending", _CONFIRM_OK)
+    grounding.observe(
+        "tasks_propose_deadline",
+        {
+            "ok": False,
+            "error": (
+                "tasks_propose_deadline() got an unexpected keyword "
+                "argument 'task_id'"
+            ),
+        },
+    )
+    verdict = grounding.review(
+        "There is no task id provided.",
+        tools_used={"tasks_confirm_pending", "tasks_propose_deadline"},
+    )
+    assert verdict.answer.startswith("Done")
+    assert "See Resident Evil with Thomy" in verdict.answer
+    assert "unexpected keyword" not in verdict.answer
+
+
 def test_confirm_failure_no_done():
     grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
     grounding.observe(
