@@ -9,10 +9,13 @@ from typing import Any
 
 from agents.llm_client import LLMClient, coerce_chat_message
 from agents.prompt_builder import PROMPTS_DIR
+from config import CTX_LENGTH, MODEL_KEEP_ALIVE
 from state.due_utterance_policy import except_keep_from_utterance
 
 EXTRACTOR_TEMPERATURE = 0.0
-EXTRACTOR_CTX = 2048
+# Same runner as the coordinator: a smaller num_ctx here would make Ollama
+# reload the model before and after every extractor call.
+EXTRACTOR_CTX = CTX_LENGTH
 
 STORE_INTENTS = frozenset(
     {
@@ -148,7 +151,7 @@ def extract_store_intent(
                 "temperature": EXTRACTOR_TEMPERATURE,
                 "num_ctx": EXTRACTOR_CTX,
             },
-            keep_alive="5m",
+            keep_alive=MODEL_KEEP_ALIVE,
             format="json",
         )
     except Exception as exc:

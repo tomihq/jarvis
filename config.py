@@ -35,7 +35,16 @@ WAKE_WARMUP_SECONDS = 1.5
 WAKE_CONFIRM_FRAMES = 2
 
 MODEL = "llama3.1:8b"
+# Every Ollama call that targets the coordinator model MUST send this exact
+# ``num_ctx``. Ollama keys the loaded runner on context size: mixing 2048 /
+# 8192 / 16384 against the same model forces a full reload (~2s) and throws
+# away the KV cache on every switch, which was costing ~4-6s per user turn.
+# See tests/agents/test_llm_options.py.
 CTX_LENGTH = 16384
+# How long Ollama keeps the coordinator model resident after the last call.
+# Longer than the typical pause between spoken turns so the weights (and the
+# cached prompt prefix) are still there when the user speaks again.
+MODEL_KEEP_ALIVE = "30m"
 
 # Product placeholder — never a real person's name.
 DEFAULT_USER_NAME = "friend"

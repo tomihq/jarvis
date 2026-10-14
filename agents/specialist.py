@@ -7,7 +7,7 @@ from typing import Any, Callable
 from agents.llm_client import LLMClient
 from agents.model_router import SPECIALIST_ROLES, ModelRouter
 from agents.tool_schema import tools_for_ollama
-from config import CTX_LENGTH, MODEL
+from config import CTX_LENGTH, MODEL, MODEL_KEEP_ALIVE
 
 # Host allowlist: never unlock/lock, Spotify, TV, shell, computer UI.
 SAFE_TOOL_NAMES = frozenset(
@@ -96,8 +96,11 @@ def run_specialist(
                 messages,
                 tools=payload,
                 model=use_model,
-                options={"num_ctx": min(CTX_LENGTH, 8192)},
-                keep_alive="2m",
+                # Must match the coordinator's num_ctx: a specialist that
+                # resolves to the same local model would otherwise force
+                # Ollama to reload it twice per delegation.
+                options={"num_ctx": CTX_LENGTH},
+                keep_alive=MODEL_KEEP_ALIVE,
             )
         except Exception as exc:
             # Provider failure → one Ollama fallback attempt if not already.

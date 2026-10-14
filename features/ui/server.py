@@ -38,10 +38,24 @@ class UiServer:
         self._clients_lock = threading.Lock()
         self._unsubscribe = None
         self._ready = threading.Event()
+        # Product readiness (main loop past init) — not the same as
+        # the HTTP/WS listener being up. Clients poll /api/ready.
+        self._core_ready = False
+        self._core_ready_lock = threading.Lock()
 
     @property
     def url(self) -> str:
         return f"http://{self.host}:{self.port}"
+
+    @property
+    def core_ready(self) -> bool:
+        with self._core_ready_lock:
+            return self._core_ready
+
+    def mark_ready(self) -> None:
+        """Signal that Jarvis finished startup and can serve clients."""
+        with self._core_ready_lock:
+            self._core_ready = True
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -141,6 +155,15 @@ class UiServer:
         path = request.path.split("?", 1)[0]
         if path == "/ws":
             return None
+
+        if path == "/api/ready":
+            if self.core_ready:
+                return await self._json_response(200, "OK", {"ready": True})
+            return await self._json_response(
+                503,
+                "Service Unavailable",
+                {"ready": False},
+            )
 
         if path == "/api/weather":
             return await self._weather_response(connection)

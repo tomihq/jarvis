@@ -14,9 +14,11 @@ from agents.tool_grounding import (
     reminders_list_confirmation,
     tasks_list_confirmation,
 )
+from config import CTX_LENGTH, MODEL_KEEP_ALIVE
 
 NARRATOR_TEMPERATURE = 0.7
-NARRATOR_CTX = 2048
+# Same runner as the coordinator (see config.CTX_LENGTH).
+NARRATOR_CTX = CTX_LENGTH
 
 _NARRATOR_SYSTEM = (
     "You are Jarvis. Draft a short spoken reply for the user. "
@@ -146,7 +148,7 @@ def narrate_store_result(
                 "temperature": NARRATOR_TEMPERATURE,
                 "num_ctx": NARRATOR_CTX,
             },
-            keep_alive="5m",
+            keep_alive=MODEL_KEEP_ALIVE,
         )
     except Exception as exc:
         print(f"[store:narrator] failed ({exc}); using host speech")

@@ -71,6 +71,8 @@ _PATH_RULES: list[tuple[str, tuple[str, ...]]] = [
     ("state/plan_store.py", ("agents",)),
     # Session
     ("features/session/", ("session",)),
+    ("features/ui/", ("session",)),
+    ("scripts/wait_core.py", ("session",)),
     # Integrations
     ("tools/spotify.py", ("integrations",)),
     ("tools/tv.py", ("integrations",)),

@@ -113,8 +113,8 @@ Everyday loop:
 
 ```bash
 make setup   # once (wizard)
-make start   # daemon in background (voice + core)
-make chat    # starts the core if needed, then opens the terminal client
+make start   # daemon in background; waits until GET /api/ready
+make chat    # starts the core if needed, waits until ready, then opens the TUI
 make stop | make restart | make status | make logs
 ```
 

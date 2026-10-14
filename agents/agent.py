@@ -21,7 +21,7 @@ from tools import reminder_tools
 from tools import session_search_tools
 from tools import specialist_tools
 from tools import task_tools
-from config import CTX_LENGTH, MODEL
+from config import CTX_LENGTH, MODEL, MODEL_KEEP_ALIVE
 from agents.llm_client import (
     LLMClient,
     coerce_chat_message,
@@ -784,7 +784,7 @@ class Agent:
             tools=tools_payload,
             model=self._model,
             options={"num_ctx": CTX_LENGTH},
-            keep_alive="5m",
+            keep_alive=MODEL_KEEP_ALIVE,
         )
         if on_delta is None or not hasattr(self._llm, "chat_stream"):
             return self._llm.chat(**kwargs)

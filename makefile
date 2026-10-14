@@ -35,8 +35,11 @@ NVIDIA_LIBS := $(shell $(PYTHON) -c "import os, nvidia.cublas.lib, nvidia.cudnn.
 export LD_LIBRARY_PATH := $(NVIDIA_LIBS):$(LD_LIBRARY_PATH)
 
 UI_URL := http://127.0.0.1:8765
+CORE_READY_URL := $(UI_URL)/api/ready
+# Voice model load can take a while on cold start.
+CORE_READY_TIMEOUT ?= 120
 
-.PHONY: setup jarvis-build config system-deps install install-voice check-setup check-voice-if-enabled voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start stop restart status logs run ui chat chat-go chat-go-build clean test test-changed test-all test-memory test-tasks test-computer test-agents test-session test-integrations test-system test-audio test-profiles test-stress smoke-phase-0 smoke-phase-1 smoke-phase-2 smoke-phase-3 smoke-phase-4
+.PHONY: setup jarvis-build config system-deps install install-voice check-setup check-voice-if-enabled voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start wait-core stop restart status logs run ui chat chat-go chat-go-build clean test test-changed test-all test-memory test-tasks test-computer test-agents test-session test-integrations test-system test-audio test-profiles test-stress smoke-phase-0 smoke-phase-1 smoke-phase-2 smoke-phase-3 smoke-phase-4
 
 
 # ─────────────────────────────────────────────
@@ -205,14 +208,24 @@ start: check-setup check-voice-if-enabled
 		nohup $(PYTHON) -u $(APP) --loop >> $(LOGFILE) 2>&1 & echo $$! > $(PIDFILE); \
 		sleep 1; \
 		if kill -0 $$(cat $(PIDFILE)) 2>/dev/null; then \
-			echo "✓ Jarvis iniciado (PID $$(cat $(PIDFILE)))"; \
-			echo "  UI: $(UI_URL)  →  make ui"; \
+			echo "✓ Proceso iniciado (PID $$(cat $(PIDFILE))) — esperando core…"; \
 		else \
 			echo "✗ Jarvis falló al iniciar. Mirá: make logs"; \
 			rm -f $(PIDFILE); \
 			exit 1; \
 		fi \
 	fi
+	@$(MAKE) wait-core
+
+
+# Block until GET /api/ready returns 200 (core past startup init).
+wait-core: check-setup
+	@echo "⏳ Esperando que el core esté listo…"
+	@$(PYTHON) scripts/wait_core.py \
+		--url "$(CORE_READY_URL)" \
+		--timeout $(CORE_READY_TIMEOUT) \
+		--pidfile "$(PIDFILE)"
+	@echo "✓ Core listo  UI: $(UI_URL)  →  make ui"
 
 
 run: check-setup check-voice-if-enabled
@@ -237,7 +250,7 @@ ui:
 
 
 # Go TUI → same daemon core as voice (Python is brain only).
-# Always bring the core up first — chat is useless without it.
+# Always bring the core up and wait until /api/ready — chat is useless without it.
 chat-go-build:
 	@mkdir -p bin
 	cd clients/jarvis-chat && go build -o ../../bin/jarvis-chat .

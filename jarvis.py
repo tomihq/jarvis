@@ -703,6 +703,7 @@ def run(args):
 
     publish_input()
     print("[jarvis] Ready.")
+    ui.mark_ready()
     if voice_on:
         print("[jarvis] Waiting for wake word or HUD text...")
         print(
