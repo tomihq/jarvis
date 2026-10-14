@@ -356,20 +356,22 @@ def tv_stremio_play(
     episode: int | None = None,
 ) -> dict:
     """
-    Find a movie/series by title and open it in Stremio on the Google TV.
+    Open a movie/series search (or known IMDb id) in Stremio on the Google TV.
 
     Use when the user wants to watch a named title on the TV / Stremio
     (e.g. "put on Breaking Bad", "open Inception on the TV",
-    "play season 2 episode 3 of The Office on Stremio").
+    "play the Resident Evil movie from 2026 on Stremio").
 
-    Resolves the IMDb id via Stremio's catalog, then opens the Stremio
-    detail deep link. Choosing which stream to play still happens in
-    Stremio. Do NOT use this just to open the Stremio app — use
-    tv_launch_app("stremio") for that.
+    Free-text titles open Stremio's search with the full query (include
+    year / "last" / episode cues in query). Jarvis does not pick a catalog
+    match — Stremio does. Only a raw IMDb id (tt…) opens the detail page.
+    Choosing which stream to play still happens in Stremio. Do NOT use
+    this just to open the Stremio app — use tv_launch_app("stremio").
 
     Args:
-        query: Movie or series title (or an IMDb id like tt0903747).
-        media_type: Optional "movie" or "series" when known.
+        query: Full title as the user said it, including year when given
+            (or an IMDb id like tt0903747).
+        media_type: Optional "movie" or "series" when known (used for IMDb ids).
         season: Optional season number for a series episode.
         episode: Optional episode number (use with season).
     """

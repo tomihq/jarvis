@@ -695,14 +695,14 @@ def tv_stremio_confirmation(result: dict) -> str:
     if result.get("error") or result.get("ok") is False:
         err = result.get("error") or "unknown error"
         return f"Couldn't open that in Stremio: {err}"
+    if result.get("mode") == "search":
+        q = result.get("search_query") or result.get("query") or "that"
+        return f'Searching for "{q}" on Stremio.'
     title = result.get("matched_title") or result.get("query") or "that"
     year = result.get("matched_year")
-    kind = result.get("matched_type")
     label = f'"{title}"'
     if year:
         label += f" ({year})"
-    if kind:
-        return f"Opening {label} on Stremio."
     return f"Opening {label} on Stremio."
 
 

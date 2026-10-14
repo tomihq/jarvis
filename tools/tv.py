@@ -37,12 +37,6 @@ APP_ALIASES: dict[str, str] = {
 _PACKAGE_RE = re.compile(r"^[a-zA-Z][\w]*(\.[a-zA-Z][\w]*)+$")
 _IMDB_RE = re.compile(r"^tt\d+$", re.IGNORECASE)
 
-CINEMETA_BASE = "https://v3-cinemeta.strem.io/catalog"
-# Cinemeta is intermittently slow; retries beat a single short timeout.
-_CINEMETA_TIMEOUT_SEC = 12.0
-_CINEMETA_ATTEMPTS = 3
-_MATCH_MIN_SCORE = 0.35
-
 
 def _require_lib():
     try:
@@ -256,161 +250,15 @@ def launch_app(app: str) -> dict:
     return _run(_with_remote(_launch))
 
 
-def _normalize_title(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
-
-
-def _title_score(query: str, name: str) -> float:
-    q = _normalize_title(query)
-    n = _normalize_title(name)
-    if not q or not n:
-        return 0.0
-    if q == n:
-        return 1.0
-    if n.startswith(q) or q.startswith(n):
-        return 0.85
-    if q in n or n in q:
-        return 0.7
-    q_tokens = set(q.split())
-    n_tokens = set(n.split())
-    if not q_tokens:
-        return 0.0
-    overlap = len(q_tokens & n_tokens) / len(q_tokens)
-    return overlap * 0.65
-
-
-def _is_transient_http_error(exc: BaseException) -> bool:
-    import socket
-    import urllib.error
-
-    if isinstance(exc, (TimeoutError, socket.timeout)):
-        return True
-    if isinstance(exc, urllib.error.URLError):
-        reason = getattr(exc, "reason", None)
-        if isinstance(reason, (TimeoutError, socket.timeout)):
-            return True
-        msg = str(reason or exc).lower()
-        return "timed out" in msg or "temporary failure" in msg
-    return "timed out" in str(exc).lower()
-
-
-def _parse_cinemeta_metas(data: dict, media_type: str) -> list[dict]:
-    metas = data.get("metas") or []
-    out: list[dict] = []
-    for meta in metas:
-        if not isinstance(meta, dict):
-            continue
-        mid = str(meta.get("imdb_id") or meta.get("id") or "").strip()
-        if not mid:
-            continue
-        out.append(
-            {
-                "id": mid,
-                "type": str(meta.get("type") or media_type),
-                "name": str(meta.get("name") or ""),
-                "releaseInfo": str(meta.get("releaseInfo") or ""),
-                "poster": meta.get("poster"),
-            }
-        )
-    return out
-
-
-def _fetch_cinemeta(media_type: str, query: str) -> list[dict]:
-    import time
-    import urllib.error
+def build_stremio_search_link(query: str) -> str:
+    """Build a stremio:// search deep link — Stremio does the matching."""
     import urllib.parse
-    import urllib.request
-
-    encoded = urllib.parse.quote(query.strip())
-    url = f"{CINEMETA_BASE}/{media_type}/top/search={encoded}.json"
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "jarvis-assistant/1.0"},
-    )
-    last_exc: BaseException | None = None
-    for attempt in range(_CINEMETA_ATTEMPTS):
-        try:
-            with urllib.request.urlopen(
-                req, timeout=_CINEMETA_TIMEOUT_SEC
-            ) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            return _parse_cinemeta_metas(data, media_type)
-        except (TimeoutError, urllib.error.URLError, OSError) as exc:
-            last_exc = exc
-            if attempt + 1 >= _CINEMETA_ATTEMPTS or not _is_transient_http_error(
-                exc
-            ):
-                raise
-            time.sleep(0.4 * (attempt + 1))
-    assert last_exc is not None
-    raise last_exc
-
-
-def _catalog_failure_message(errors: list[str]) -> str:
-    joined = "; ".join(errors)
-    if any("timed out" in e.lower() for e in errors):
-        return (
-            "title lookup timed out — Stremio's catalog was slow. "
-            "Try again in a moment."
-        )
-    return f"Stremio catalog search failed: {joined}"
-
-
-def search_stremio_catalog(
-    query: str,
-    media_type: str | None = None,
-) -> list[dict]:
-    """Search Cinemeta (Stremio catalog) for movies/series by title."""
-    from concurrent.futures import ThreadPoolExecutor, as_completed
 
     q = (query or "").strip()
     if not q:
         raise ValueError("Search query is empty.")
-
-    types: list[str]
-    if media_type in ("movie", "series"):
-        types = [media_type]
-    else:
-        types = ["movie", "series"]
-
-    results: list[dict] = []
-    errors: list[str] = []
-
-    if len(types) == 1:
-        try:
-            results.extend(_fetch_cinemeta(types[0], q))
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"{types[0]}: {exc}")
-    else:
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            futures = {
-                pool.submit(_fetch_cinemeta, t, q): t for t in types
-            }
-            for fut in as_completed(futures):
-                t = futures[fut]
-                try:
-                    results.extend(fut.result())
-                except Exception as exc:  # noqa: BLE001
-                    errors.append(f"{t}: {exc}")
-
-    if not results and errors:
-        raise RuntimeError(_catalog_failure_message(errors))
-
-    ranked = sorted(
-        results,
-        key=lambda m: _title_score(q, m.get("name", "")),
-        reverse=True,
-    )
-    # Dedupe by id keeping best score order
-    seen: set[str] = set()
-    unique: list[dict] = []
-    for meta in ranked:
-        mid = meta["id"]
-        if mid in seen:
-            continue
-        seen.add(mid)
-        unique.append(meta)
-    return unique
+    encoded = urllib.parse.quote(q, safe="")
+    return f"stremio:///search?search={encoded}"
 
 
 def build_stremio_deep_link(
@@ -421,7 +269,7 @@ def build_stremio_deep_link(
     episode: int | None = None,
     autoplay: bool = True,
 ) -> str:
-    """Build a stremio:// detail deep link for Android TV."""
+    """Build a stremio:// detail deep link for Android TV (known IMDb ids)."""
     mid = (meta_id or "").strip()
     if not mid:
         raise ValueError("Missing IMDb / meta id.")
@@ -440,6 +288,32 @@ def build_stremio_deep_link(
     return link
 
 
+def _stremio_search_query(
+    query: str,
+    *,
+    media_type: str | None = None,
+    season: int | None = None,
+    episode: int | None = None,
+) -> str:
+    """
+    Pass the user's wording through; fold known type / episode into the
+    search string. Stremio's /search deep link has no type filter — hints
+    in the query text are the only way to bias movie vs series.
+    """
+    q = (query or "").strip()
+    kind = (media_type or "").strip().lower()
+    if kind in ("movie", "series"):
+        # Avoid duplicating if the model already put it in query.
+        tokens = set(re.findall(r"[a-z0-9]+", q.lower()))
+        aliases = {"movie": {"movie", "movies", "film", "films"}}
+        aliases["series"] = {"series", "show", "shows", "tv", "serie"}
+        if not (tokens & aliases[kind]):
+            q = f"{q} {kind}".strip()
+    if season is not None and episode is not None:
+        q = f"{q} S{int(season):02d}E{int(episode):02d}".strip()
+    return q
+
+
 def stremio_play(
     query: str,
     media_type: str | None = None,
@@ -447,16 +321,18 @@ def stremio_play(
     episode: int | None = None,
 ) -> dict:
     """
-    Resolve a movie/series title via Cinemeta and open it in Stremio on the TV.
+    Open a movie/series in Stremio on the TV.
 
-    Opens the Stremio detail page (and requests autoplay when supported).
-    Choosing a stream / torrent still happens inside Stremio.
+    Free-text titles open Stremio's search UI with the full query (year,
+    type hint, episode cues) so Stremio matches — Jarvis does not pick a
+    catalog hit. Raw IMDb ids still open the detail page with autoplay.
+    Choosing a stream still happens inside Stremio.
     """
     q = (query or "").strip()
     if not q:
         raise ValueError("Title query is empty.")
 
-    # Allow raw IMDb ids.
+    # Known id → detail (only non-ambiguous path we resolve ourselves).
     if _IMDB_RE.match(q):
         kind = media_type if media_type in ("movie", "series") else "movie"
         target = build_stremio_deep_link(
@@ -466,6 +342,7 @@ def stremio_play(
         result.update(
             {
                 "action": "stremio_play",
+                "mode": "detail",
                 "query": q,
                 "matched_id": q,
                 "matched_type": kind,
@@ -475,54 +352,18 @@ def stremio_play(
         )
         return result
 
-    try:
-        matches = search_stremio_catalog(q, media_type=media_type)
-    except RuntimeError as exc:
-        return {
-            "ok": False,
-            "error": str(exc),
-            "query": q,
-        }
-    if not matches:
-        return {
-            "ok": False,
-            "error": f"No Stremio catalog match for {q!r}.",
-            "query": q,
-        }
-
-    best = matches[0]
-    score = _title_score(q, best.get("name", ""))
-    if score < _MATCH_MIN_SCORE:
-        return {
-            "ok": False,
-            "error": (
-                f"Best match {best.get('name')!r} looks too weak "
-                f"for {q!r} (score={score:.2f})."
-            ),
-            "query": q,
-            "candidates": matches[:5],
-        }
-
-    kind = best.get("type") or "movie"
-    if kind not in ("movie", "series"):
-        kind = "movie"
-    target = build_stremio_deep_link(
-        best["id"],
-        kind,
-        season=season,
-        episode=episode,
-        autoplay=True,
+    search_q = _stremio_search_query(
+        q, media_type=media_type, season=season, episode=episode
     )
+    target = build_stremio_search_link(search_q)
     launched = launch_app(target)
     return {
         "ok": True,
         "action": "stremio_play",
+        "mode": "search",
         "query": q,
-        "matched_title": best.get("name"),
-        "matched_id": best["id"],
-        "matched_type": kind,
-        "matched_year": best.get("releaseInfo") or None,
-        "match_score": round(score, 3),
+        "search_query": search_q,
+        "media_type": media_type,
         "season": season,
         "episode": episode,
         "target": target,

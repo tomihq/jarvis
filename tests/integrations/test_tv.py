@@ -7,9 +7,9 @@ import pytest
 from tools.tv import (
     APP_ALIASES,
     build_stremio_deep_link,
+    build_stremio_search_link,
     is_configured,
     resolve_app,
-    _title_score,
 )
 
 
@@ -128,27 +128,15 @@ def test_build_stremio_series_episode_link():
     )
 
 
-def test_title_score_prefers_exact():
-    assert _title_score("Breaking Bad", "Breaking Bad") == 1.0
-    assert _title_score("Breaking Bad", "Breaking Bad: The Movie") >= 0.7
-    assert _title_score("Breaking Bad", "Unrelated Show") < 0.35
+def test_build_stremio_search_link_encodes_full_query():
+    assert build_stremio_search_link("Resident Evil 2026") == (
+        "stremio:///search?search=Resident%20Evil%202026"
+    )
 
 
-def test_stremio_play_uses_catalog_and_launches(monkeypatch):
+def test_stremio_play_opens_search_with_full_query(monkeypatch):
     import tools.tv as tv_mod
 
-    monkeypatch.setattr(
-        tv_mod,
-        "search_stremio_catalog",
-        lambda query, media_type=None: [
-            {
-                "id": "tt0903747",
-                "type": "series",
-                "name": "Breaking Bad",
-                "releaseInfo": "2008-2013",
-            }
-        ],
-    )
     monkeypatch.setattr(
         tv_mod,
         "launch_app",
@@ -159,71 +147,69 @@ def test_stremio_play_uses_catalog_and_launches(monkeypatch):
             "target": target,
         },
     )
-    result = tv_mod.stremio_play("Breaking Bad", media_type="series")
+    result = tv_mod.stremio_play("Resident Evil 2026", media_type="movie")
     assert result["ok"] is True
-    assert result["matched_id"] == "tt0903747"
-    assert "tt0903747" in result["target"]
-    assert result["target"].startswith("stremio:///detail/series/")
-
-
-def test_stremio_play_catalog_timeout_returns_friendly_error(monkeypatch):
-    import tools.tv as tv_mod
-
-    def boom(query, media_type=None):
-        raise RuntimeError(
-            "title lookup timed out — Stremio's catalog was slow. "
-            "Try again in a moment."
-        )
-
-    monkeypatch.setattr(tv_mod, "search_stremio_catalog", boom)
-    result = tv_mod.stremio_play("Inception", media_type="movie")
-    assert result["ok"] is False
-    assert "timed out" in result["error"]
-    assert "Try again" in result["error"]
-
-
-def test_fetch_cinemeta_retries_transient_timeout(monkeypatch):
-    import time as time_mod
-    import urllib.error
-    import urllib.request
-
-    import tools.tv as tv_mod
-
-    calls = {"n": 0}
-
-    class _Resp:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def read(self):
-            return (
-                b'{"metas":[{"imdb_id":"tt1375666","type":"movie",'
-                b'"name":"Inception","releaseInfo":"2010"}]}'
-            )
-
-    def fake_urlopen(req, timeout=None):
-        calls["n"] += 1
-        if calls["n"] < 3:
-            raise urllib.error.URLError(TimeoutError("timed out"))
-        return _Resp()
-
-    monkeypatch.setattr(time_mod, "sleep", lambda *_: None)
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
-
-    metas = tv_mod._fetch_cinemeta("movie", "Inception")
-    assert calls["n"] == 3
-    assert metas[0]["id"] == "tt1375666"
-
-
-def test_catalog_failure_message_softens_timeout():
-    import tools.tv as tv_mod
-
-    msg = tv_mod._catalog_failure_message(
-        ["movie: The read operation timed out"]
+    assert result["mode"] == "search"
+    # media_type folds into the search string — /search has no type filter.
+    assert result["search_query"] == "Resident Evil 2026 movie"
+    assert result["target"] == (
+        "stremio:///search?search=Resident%20Evil%202026%20movie"
     )
-    assert "timed out" in msg.lower()
-    assert "Try again" in msg
-    assert "read operation" not in msg
+
+
+def test_stremio_play_does_not_duplicate_type_hint(monkeypatch):
+    import tools.tv as tv_mod
+
+    monkeypatch.setattr(
+        tv_mod,
+        "launch_app",
+        lambda target: {
+            "ok": True,
+            "action": "launch",
+            "app": target,
+            "target": target,
+        },
+    )
+    result = tv_mod.stremio_play("Resident Evil movie 2026", media_type="movie")
+    assert result["search_query"] == "Resident Evil movie 2026"
+
+
+def test_stremio_play_appends_season_episode_to_search(monkeypatch):
+    import tools.tv as tv_mod
+
+    monkeypatch.setattr(
+        tv_mod,
+        "launch_app",
+        lambda target: {
+            "ok": True,
+            "action": "launch",
+            "app": target,
+            "target": target,
+        },
+    )
+    result = tv_mod.stremio_play(
+        "The Office", media_type="series", season=2, episode=3
+    )
+    assert result["mode"] == "search"
+    assert result["search_query"] == "The Office series S02E03"
+    assert "The%20Office%20series%20S02E03" in result["target"]
+
+
+def test_stremio_play_imdb_id_opens_detail(monkeypatch):
+    import tools.tv as tv_mod
+
+    monkeypatch.setattr(
+        tv_mod,
+        "launch_app",
+        lambda target: {
+            "ok": True,
+            "action": "launch",
+            "app": target,
+            "target": target,
+        },
+    )
+    result = tv_mod.stremio_play("tt0903747", media_type="series")
+    assert result["ok"] is True
+    assert result["mode"] == "detail"
+    assert result["matched_id"] == "tt0903747"
+    assert result["target"].startswith("stremio:///detail/series/")

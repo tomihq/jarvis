@@ -3,7 +3,8 @@
 Terminal TUI for the Jarvis **daemon**. Not a second brain — same Python core as the mic.
 
 ```
-make start      # Python brain: agent + voice + WS :8765
+make chat       # starts the core if needed, then opens this TUI
+make start      # Python brain alone: agent + voice + WS :8765
 make chat       # this Go TUI (alias: make chat-go)
 ```
 

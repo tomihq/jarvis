@@ -1,6 +1,7 @@
 // jarvis-chat — terminal client for the Jarvis daemon (same core as voice).
 //
-//	make start          # Python daemon (agent, mic, tools)
+//	make chat           # starts core if needed, then this TUI
+//	make start          # Python daemon alone (agent, mic, tools)
 //	make chat           # this TUI → ws://127.0.0.1:8765/ws
 //
 // Voice and this client share InputChannel: one turn at a time, same Agent.

@@ -10,6 +10,7 @@ from agents.tool_grounding import (
 def test_claims_tv_actions():
     assert TV_RULE.claims("Opened Stremio on the TV.")
     assert TV_RULE.claims("I launched Netflix on the television.")
+    assert TV_RULE.claims('Searching for "Breaking Bad" on Stremio.')
     assert TV_RULE.claims('Opening "Breaking Bad" on Stremio.')
     assert TV_RULE.claims("Home.")
     assert TV_RULE.claims("Back.")
@@ -31,28 +32,27 @@ def test_tv_stremio_confirmation():
         tv_stremio_confirmation(
             {
                 "ok": True,
-                "matched_title": "Breaking Bad",
-                "matched_year": "2008-2013",
+                "mode": "search",
+                "query": "Resident Evil",
+                "search_query": "Resident Evil 2026",
+            }
+        )
+        == 'Searching for "Resident Evil 2026" on Stremio.'
+    )
+    assert (
+        tv_stremio_confirmation(
+            {
+                "ok": True,
+                "mode": "detail",
+                "matched_title": "tt0903747",
                 "matched_type": "series",
             }
         )
-        == 'Opening "Breaking Bad" (2008-2013) on Stremio.'
+        == 'Opening "tt0903747" on Stremio.'
     )
     assert "Couldn't open" in tv_stremio_confirmation(
         {"ok": False, "error": "No match"}
     )
-    timeout_msg = tv_stremio_confirmation(
-        {
-            "ok": False,
-            "error": (
-                "title lookup timed out — Stremio's catalog was slow. "
-                "Try again in a moment."
-            ),
-        }
-    )
-    assert "Couldn't open that in Stremio" in timeout_msg
-    assert "timed out" in timeout_msg
-    assert "read operation" not in timeout_msg
 
 
 def test_ungrounded_tv_claim_retries():
@@ -80,10 +80,10 @@ def test_stremio_play_result_rewrites_final_answer():
         "tv_stremio_play",
         {
             "ok": True,
-            "matched_title": "Inception",
-            "matched_year": "2010",
-            "matched_type": "movie",
+            "mode": "search",
+            "query": "Inception 2010",
+            "search_query": "Inception 2010",
         },
     )
     verdict = grounding.review("Sure.", tools_used={"tv_stremio_play"})
-    assert verdict.answer == 'Opening "Inception" (2010) on Stremio.'
+    assert verdict.answer == 'Searching for "Inception 2010" on Stremio.'

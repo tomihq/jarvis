@@ -236,13 +236,14 @@ ui:
 	fi
 
 
-# Go TUI → same daemon core as voice (Python is brain only; requires make start).
+# Go TUI → same daemon core as voice (Python is brain only).
+# Always bring the core up first — chat is useless without it.
 chat-go-build:
 	@mkdir -p bin
 	cd clients/jarvis-chat && go build -o ../../bin/jarvis-chat .
 
-chat-go chat: chat-go-build
-	@echo "→ bin/jarvis-chat  (daemon must be up: make start)"
+chat-go chat: chat-go-build start
+	@echo "→ bin/jarvis-chat"
 	@echo "  Same Agent/InputChannel as mic. One turn at a time."
 	./bin/jarvis-chat
 
