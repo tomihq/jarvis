@@ -38,7 +38,9 @@ _PACKAGE_RE = re.compile(r"^[a-zA-Z][\w]*(\.[a-zA-Z][\w]*)+$")
 _IMDB_RE = re.compile(r"^tt\d+$", re.IGNORECASE)
 
 CINEMETA_BASE = "https://v3-cinemeta.strem.io/catalog"
-_CINEMETA_TIMEOUT_SEC = 8.0
+# Cinemeta is intermittently slow; retries beat a single short timeout.
+_CINEMETA_TIMEOUT_SEC = 12.0
+_CINEMETA_ATTEMPTS = 3
 _MATCH_MIN_SCORE = 0.35
 
 
@@ -277,18 +279,22 @@ def _title_score(query: str, name: str) -> float:
     return overlap * 0.65
 
 
-def _fetch_cinemeta(media_type: str, query: str) -> list[dict]:
-    import urllib.parse
-    import urllib.request
+def _is_transient_http_error(exc: BaseException) -> bool:
+    import socket
+    import urllib.error
 
-    encoded = urllib.parse.quote(query.strip())
-    url = f"{CINEMETA_BASE}/{media_type}/top/search={encoded}.json"
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "jarvis-assistant/1.0"},
-    )
-    with urllib.request.urlopen(req, timeout=_CINEMETA_TIMEOUT_SEC) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    if isinstance(exc, (TimeoutError, socket.timeout)):
+        return True
+    if isinstance(exc, urllib.error.URLError):
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, (TimeoutError, socket.timeout)):
+            return True
+        msg = str(reason or exc).lower()
+        return "timed out" in msg or "temporary failure" in msg
+    return "timed out" in str(exc).lower()
+
+
+def _parse_cinemeta_metas(data: dict, media_type: str) -> list[dict]:
     metas = data.get("metas") or []
     out: list[dict] = []
     for meta in metas:
@@ -309,11 +315,54 @@ def _fetch_cinemeta(media_type: str, query: str) -> list[dict]:
     return out
 
 
+def _fetch_cinemeta(media_type: str, query: str) -> list[dict]:
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    encoded = urllib.parse.quote(query.strip())
+    url = f"{CINEMETA_BASE}/{media_type}/top/search={encoded}.json"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "jarvis-assistant/1.0"},
+    )
+    last_exc: BaseException | None = None
+    for attempt in range(_CINEMETA_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(
+                req, timeout=_CINEMETA_TIMEOUT_SEC
+            ) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            return _parse_cinemeta_metas(data, media_type)
+        except (TimeoutError, urllib.error.URLError, OSError) as exc:
+            last_exc = exc
+            if attempt + 1 >= _CINEMETA_ATTEMPTS or not _is_transient_http_error(
+                exc
+            ):
+                raise
+            time.sleep(0.4 * (attempt + 1))
+    assert last_exc is not None
+    raise last_exc
+
+
+def _catalog_failure_message(errors: list[str]) -> str:
+    joined = "; ".join(errors)
+    if any("timed out" in e.lower() for e in errors):
+        return (
+            "title lookup timed out — Stremio's catalog was slow. "
+            "Try again in a moment."
+        )
+    return f"Stremio catalog search failed: {joined}"
+
+
 def search_stremio_catalog(
     query: str,
     media_type: str | None = None,
 ) -> list[dict]:
     """Search Cinemeta (Stremio catalog) for movies/series by title."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     q = (query or "").strip()
     if not q:
         raise ValueError("Search query is empty.")
@@ -326,16 +375,26 @@ def search_stremio_catalog(
 
     results: list[dict] = []
     errors: list[str] = []
-    for t in types:
+
+    if len(types) == 1:
         try:
-            results.extend(_fetch_cinemeta(t, q))
+            results.extend(_fetch_cinemeta(types[0], q))
         except Exception as exc:  # noqa: BLE001
-            errors.append(f"{t}: {exc}")
+            errors.append(f"{types[0]}: {exc}")
+    else:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = {
+                pool.submit(_fetch_cinemeta, t, q): t for t in types
+            }
+            for fut in as_completed(futures):
+                t = futures[fut]
+                try:
+                    results.extend(fut.result())
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(f"{t}: {exc}")
 
     if not results and errors:
-        raise RuntimeError(
-            "Stremio catalog search failed: " + "; ".join(errors)
-        )
+        raise RuntimeError(_catalog_failure_message(errors))
 
     ranked = sorted(
         results,
@@ -416,7 +475,14 @@ def stremio_play(
         )
         return result
 
-    matches = search_stremio_catalog(q, media_type=media_type)
+    try:
+        matches = search_stremio_catalog(q, media_type=media_type)
+    except RuntimeError as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+            "query": q,
+        }
     if not matches:
         return {
             "ok": False,

@@ -41,6 +41,18 @@ def test_tv_stremio_confirmation():
     assert "Couldn't open" in tv_stremio_confirmation(
         {"ok": False, "error": "No match"}
     )
+    timeout_msg = tv_stremio_confirmation(
+        {
+            "ok": False,
+            "error": (
+                "title lookup timed out — Stremio's catalog was slow. "
+                "Try again in a moment."
+            ),
+        }
+    )
+    assert "Couldn't open that in Stremio" in timeout_msg
+    assert "timed out" in timeout_msg
+    assert "read operation" not in timeout_msg
 
 
 def test_ungrounded_tv_claim_retries():

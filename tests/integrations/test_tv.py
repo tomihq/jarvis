@@ -164,3 +164,66 @@ def test_stremio_play_uses_catalog_and_launches(monkeypatch):
     assert result["matched_id"] == "tt0903747"
     assert "tt0903747" in result["target"]
     assert result["target"].startswith("stremio:///detail/series/")
+
+
+def test_stremio_play_catalog_timeout_returns_friendly_error(monkeypatch):
+    import tools.tv as tv_mod
+
+    def boom(query, media_type=None):
+        raise RuntimeError(
+            "title lookup timed out — Stremio's catalog was slow. "
+            "Try again in a moment."
+        )
+
+    monkeypatch.setattr(tv_mod, "search_stremio_catalog", boom)
+    result = tv_mod.stremio_play("Inception", media_type="movie")
+    assert result["ok"] is False
+    assert "timed out" in result["error"]
+    assert "Try again" in result["error"]
+
+
+def test_fetch_cinemeta_retries_transient_timeout(monkeypatch):
+    import time as time_mod
+    import urllib.error
+    import urllib.request
+
+    import tools.tv as tv_mod
+
+    calls = {"n": 0}
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return (
+                b'{"metas":[{"imdb_id":"tt1375666","type":"movie",'
+                b'"name":"Inception","releaseInfo":"2010"}]}'
+            )
+
+    def fake_urlopen(req, timeout=None):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise urllib.error.URLError(TimeoutError("timed out"))
+        return _Resp()
+
+    monkeypatch.setattr(time_mod, "sleep", lambda *_: None)
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    metas = tv_mod._fetch_cinemeta("movie", "Inception")
+    assert calls["n"] == 3
+    assert metas[0]["id"] == "tt1375666"
+
+
+def test_catalog_failure_message_softens_timeout():
+    import tools.tv as tv_mod
+
+    msg = tv_mod._catalog_failure_message(
+        ["movie: The read operation timed out"]
+    )
+    assert "timed out" in msg.lower()
+    assert "Try again" in msg
+    assert "read operation" not in msg
