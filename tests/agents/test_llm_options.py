@@ -15,7 +15,6 @@ from agents.llm_client import FakeLLMClient
 from agents.specialist import run_specialist
 from config import CTX_LENGTH, MODEL_KEEP_ALIVE
 from state.jarvis_state import JarvisState
-from tools import reminder_tools, task_tools
 
 
 def _msg(content: str, tool_calls=None):
@@ -82,24 +81,19 @@ def test_extractor_turn_shares_num_ctx(tmp_path):
 
 
 def test_store_turn_extractor_and_narrator_share_num_ctx(tmp_path):
-    """extractor → backend → narrator: both LLM calls share CTX_LENGTH."""
-    state = _state(tmp_path)
-    task_tools.tasks_propose_deadline(
-        title="Talk to Claude",
-        due_type="absolute",
-        local_datetime="2026-10-07T17:00:00",
-    )
-    assert task_tools.tasks_confirm_pending()["ok"] is True
-    assert reminder_tools.reminders_list()["count"] == 1
+    """extractor → backend → narrator: both LLM calls share CTX_LENGTH.
 
+    Inventory lists (tasks/reminders/day) are host-spoken; memory lists
+    still go through the narrator.
+    """
     fake = FakeLLMClient(
         responses=[
-            _msg('{"intent": "list_reminders"}'),
-            _msg('You have "Talk to Claude" at 17:00.'),
+            _msg('{"intent": "list_memory"}'),
+            _msg("I don't have any stored memories matching that."),
         ]
     )
-    agent = Agent(_cfg(), state, llm=fake, model="t")
-    agent.ask("Show my reminders")
+    agent = Agent(_cfg(), _state(tmp_path), llm=fake, model="t")
+    agent.ask("what do you remember about me")
     assert len(fake.calls) == 2
     assert fake.calls[0]["format"] == "json"
     _assert_single_runner(fake.calls)

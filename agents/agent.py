@@ -36,7 +36,7 @@ from agents.screen_safety import (
     format_inspect_observation,
     tools_after_inspect,
 )
-from agents.store_extractor import extract_store_intent
+from agents.store_extractor import StorePlan, extract_store_intent
 from agents.store_gate import StoreGate
 from agents.store_narrator import narrate_store_result
 from agents.tool_grounding import default_grounding
@@ -849,6 +849,28 @@ class Agent:
             stats=inference_stats(last_chunk),
         )
 
+    def _inherited_list_plan(self, text: str) -> StorePlan | None:
+        """Reuse the last inventory when the user says 'list those'."""
+        last = self.state.session.last_store_list
+        if last is None:
+            return None
+        from state.store_intent_policy import overlay_list_plan
+
+        overlay = overlay_list_plan(
+            intent="general",
+            local_date=None,
+            user_text=text,
+            last_intent=last[0],
+            last_local_date=last[1],
+        )
+        if not overlay.inherited:
+            return None
+        print(
+            f"[store] inherit {overlay.intent} "
+            f"date={overlay.local_date!r} from prior list"
+        )
+        return StorePlan(intent=overlay.intent, local_date=overlay.local_date)
+
     def ask(
         self,
         text: str,
@@ -883,60 +905,75 @@ class Agent:
 
             # The extractor is a full 8B inference; only pay for it when the
             # utterance could plausibly be a store query (see StoreGate).
-            if not pending and self._store_gate.might_be_store_query(text):
+            # "List those" inherits the last list scope — no re-extraction.
+            plan = None if pending else self._inherited_list_plan(text)
+            if (
+                plan is None
+                and not pending
+                and self._store_gate.might_be_store_query(text)
+            ):
                 plan = extract_store_intent(
                     self._llm,
                     text,
                     model=self._model,
                 )
-                if plan.is_store:
-                    result = execute_store_plan(
-                        intent=plan.intent,
-                        keep_title=plan.keep_title,
-                        query=plan.query,
-                        local_date=plan.local_date,
-                        user_text=text,
-                        keep_today=plan.keep_today,
+            if plan is not None and plan.is_store:
+                result = execute_store_plan(
+                    intent=plan.intent,
+                    keep_title=plan.keep_title,
+                    query=plan.query,
+                    local_date=plan.local_date,
+                    user_text=text,
+                    keep_today=plan.keep_today,
+                )
+                print(
+                    f"[store] action={result.get('action')} "
+                    f"ok={result.get('ok')} "
+                    f"proposed={result.get('proposed')}"
+                )
+                turn.remember_tool(
+                    plan.intent,
+                    detail=str(
+                        result.get("code")
+                        or result.get("error")
+                        or result.get("deleted_count")
+                        or result.get("count")
+                        or ""
                     )
-                    print(
-                        f"[store] action={result.get('action')} "
-                        f"ok={result.get('ok')} "
-                        f"proposed={result.get('proposed')}"
-                    )
-                    turn.remember_tool(
-                        plan.intent,
-                        detail=str(
-                            result.get("code")
-                            or result.get("error")
-                            or result.get("deleted_count")
-                            or result.get("count")
-                            or ""
-                        )
-                        or None,
-                    )
-                    if result.get("proposed") is True or str(
-                        result.get("action") or ""
-                    ).startswith("delete_"):
-                        from agents.store_narrator import host_store_speech
+                    or None,
+                )
+                from state.store_intent_policy import list_scope_from_result
 
-                        speech = (
-                            (result.get("ask") or "").strip()
-                            or host_store_speech(plan, result)
-                        )
-                        if on_delta is not None and speech:
-                            on_delta(speech)
-                        turn.remember_assistant(speech)
-                        return speech
-                    speech = narrate_store_result(
-                        self._llm,
-                        user_text=text,
-                        plan=plan,
-                        result=result,
-                        model=self._model,
-                        on_delta=on_delta,
+                scope = list_scope_from_result(
+                    plan_intent=plan.intent,
+                    plan_local_date=plan.local_date,
+                    result=result,
+                )
+                if scope is not None:
+                    self.state.session.remember_store_list(*scope)
+                if result.get("proposed") is True or str(
+                    result.get("action") or ""
+                ).startswith("delete_"):
+                    from agents.store_narrator import host_store_speech
+
+                    speech = (
+                        (result.get("ask") or "").strip()
+                        or host_store_speech(plan, result)
                     )
+                    if on_delta is not None and speech:
+                        on_delta(speech)
                     turn.remember_assistant(speech)
                     return speech
+                speech = narrate_store_result(
+                    self._llm,
+                    user_text=text,
+                    plan=plan,
+                    result=result,
+                    model=self._model,
+                    on_delta=on_delta,
+                )
+                turn.remember_assistant(speech)
+                return speech
 
             bundle = turn.select_for_utterance(text)
             print(

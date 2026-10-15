@@ -31,7 +31,9 @@ _NARRATOR_SYSTEM = (
     "You have NO tools. Use ONLY the backend JSON. "
     "Do not invent reminders, tasks, memories, titles, or dates. "
     "If a title is not in the JSON, do not mention it. "
-    "Confirm what actually changed and what remains."
+    "Confirm what actually changed and what remains. "
+    "For deletes after confirmation, name only what remains — "
+    "do not re-list every removed title."
 )
 
 _QUOTED = re.compile(r'"([^"]+)"')
@@ -163,10 +165,10 @@ def narrate_store_result(
     on_delta: Callable[[str], None] | None = None,
 ) -> str:
     fallback = host_store_speech(plan, result)
-    if result.get("action") == "list_day":
-        # An agenda answer must be exact (titles, clocks, "nothing today").
-        # The host sentence already is; the narrator only adds ~3s and has
-        # drifted ("You have 28 open tasks") on exactly this question.
+    if result.get("action") in {"list_day", "list_tasks", "list_reminders"}:
+        # Inventory answers must be the actual titles (or an empty day).
+        # The narrator has drifted to count-only ("still 28 tasks, no
+        # change") when the user asked to hear the list.
         if on_delta is not None and fallback:
             on_delta(fallback)
         return fallback

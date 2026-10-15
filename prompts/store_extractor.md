@@ -34,6 +34,8 @@ Rules:
   YYYY-MM-DD using the "Today is …" line of the message. Otherwise null.
   "What do I have to do today?" → list_tasks + local_date = today's date.
   "Show my reminders" → list_reminders + local_date null.
+  "List those" / "show them" do not name a day — local_date stays null.
+  Never guess today's date for a pronoun.
 
 JSON shape:
 

@@ -59,12 +59,60 @@ _DELETE_INTENTS = frozenset(
     }
 )
 
+_LIST_INTENTS = frozenset({"list_tasks", "list_reminders", "list_memory"})
+
+# "List those" / "what are they" after a store list — pronouns, not a new day.
+_LIST_FOLLOWUP = re.compile(
+    r"(?ix)^\s*"
+    r"(?:(?:please|just|por\s+favor)\s+)*"
+    r"(?:"
+    r"(?:list|show|tell(?:\s+me)?|name|read|repeat|enumerate)"
+    r"(?:\s+me)?"
+    r"\s+(?:those|them|these|that)"
+    r"(?:\s+(?:all|every))?"
+    r"(?:\s+(?:pending|open|my))?"
+    r"(?:\s+(?:tasks?|tareas?|reminders?|recordatorios?))?"
+    r"|"
+    r"(?:what|which)\s+(?:are|is)\s+(?:they|those|these|them)"
+    r"|"
+    r"(?:cu[aá]les?\s+son(?:\s+(?:esas?|esos?|ellas?|ellos))?)"
+    r"|"
+    r"(?:mostr(?:ame|[aá])|list[aá]|n[oó]mbr[aá]|dec(?:ime|[ií]))"
+    r"(?:\s+)?"
+    r"(?:las?|los|esas?|esos?|ellas?|ellos)"
+    r"(?:\s+(?:todas?|todos?))?"
+    r"(?:\s+(?:tareas?|recordatorios?))?"
+    r"|"
+    r"(?:listal[oa]s|mostramel[oa]s|n[oó]mbral[oa]s)"
+    r")"
+    r"(?:\s+(?:please|por\s+favor))?"
+    r"\s*[.!?]*\s*$"
+)
+
+# An explicit new day means this is not "same list as last turn".
+_LIST_NEW_DAY = re.compile(
+    r"(?ix)\b("
+    r"today|tomorrow|yesterday|tonight|"
+    r"hoy|ma[nñ]ana|ayer|"
+    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+    r"lunes|martes|mi[eé]rcoles|jueves|viernes|s[áa]bado|domingo"
+    r")\b"
+    r"|\b\d{4}-\d{2}-\d{2}\b"
+)
+
 
 @dataclass(frozen=True)
 class DeleteOverlay:
     intent: str
     keep_title: str | None
     keep_today: bool
+
+
+@dataclass(frozen=True)
+class ListOverlay:
+    intent: str
+    local_date: str | None
+    inherited: bool = False
 
 
 def store_domain_from_utterance(user_text: str) -> str | None:
@@ -146,3 +194,58 @@ def overlay_delete_plan(
             keep_today=keep_today,
         )
     return DeleteOverlay(intent=intent, keep_title=keep_title, keep_today=False)
+
+
+def looks_like_list_followup(user_text: str) -> bool:
+    """True when the utterance points at the previous inventory, not a new query."""
+    text = (user_text or "").strip()
+    if not text or _LIST_NEW_DAY.search(text):
+        return False
+    return bool(_LIST_FOLLOWUP.match(text))
+
+
+def overlay_list_plan(
+    *,
+    intent: str,
+    local_date: str | None,
+    user_text: str,
+    last_intent: str | None,
+    last_local_date: str | None,
+) -> ListOverlay:
+    """Reuse the last list scope for 'list those' — never guess today's date."""
+    if not looks_like_list_followup(user_text):
+        return ListOverlay(intent=intent, local_date=local_date, inherited=False)
+    if last_intent not in _LIST_INTENTS:
+        return ListOverlay(intent=intent, local_date=local_date, inherited=False)
+    inherited_intent = last_intent
+    domain = store_domain_from_utterance(user_text)
+    if domain == "tasks":
+        inherited_intent = "list_tasks"
+    elif domain == "reminders":
+        inherited_intent = "list_reminders"
+    return ListOverlay(
+        intent=inherited_intent,
+        local_date=last_local_date,
+        inherited=True,
+    )
+
+
+def list_scope_from_result(
+    *,
+    plan_intent: str,
+    plan_local_date: str | None,
+    result: dict,
+) -> tuple[str, str | None] | None:
+    """Scope to reuse on the next anaphoric list follow-up."""
+    if result.get("ok") is False:
+        return None
+    action = str(result.get("action") or "")
+    if action == "list_day":
+        intent = str(result.get("requested") or plan_intent)
+        if intent not in _LIST_INTENTS:
+            intent = "list_tasks"
+        day = str(result.get("local_date") or plan_local_date or "").strip()
+        return intent, day or None
+    if action in _LIST_INTENTS:
+        return action, plan_local_date
+    return None

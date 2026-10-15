@@ -3,7 +3,9 @@
 from agents.store_extractor import parse_store_plan
 from state.store_intent_policy import (
     except_keep_is_today,
+    looks_like_list_followup,
     overlay_delete_plan,
+    overlay_list_plan,
     store_domain_from_utterance,
 )
 
@@ -56,3 +58,61 @@ def test_parse_plan_tasks_except_today():
     assert plan.intent == "delete_tasks_except"
     assert plan.keep_today is True
     assert plan.keep_title is None
+
+
+def test_list_those_is_a_followup():
+    for text in (
+        "List those",
+        "list them",
+        "Show them.",
+        "What are they?",
+        "list those tasks",
+        "mostramelas",
+        "cuáles son",
+    ):
+        assert looks_like_list_followup(text), text
+    for text in (
+        "List those today",
+        "show my pending tasks",
+        "What I've to do today?",
+        "tell me a joke",
+        "list my reminders",
+    ):
+        assert not looks_like_list_followup(text), text
+
+
+def test_list_those_inherits_lifetime_not_today():
+    overlay = overlay_list_plan(
+        intent="list_tasks",
+        local_date="2026-10-14",
+        user_text="List those",
+        last_intent="list_tasks",
+        last_local_date=None,
+    )
+    assert overlay.inherited is True
+    assert overlay.intent == "list_tasks"
+    assert overlay.local_date is None
+
+
+def test_list_those_after_today_keeps_the_day():
+    overlay = overlay_list_plan(
+        intent="list_tasks",
+        local_date=None,
+        user_text="List those",
+        last_intent="list_tasks",
+        last_local_date="2026-10-14",
+    )
+    assert overlay.inherited is True
+    assert overlay.local_date == "2026-10-14"
+
+
+def test_list_those_without_prior_list_does_not_invent_scope():
+    overlay = overlay_list_plan(
+        intent="list_tasks",
+        local_date="2026-10-14",
+        user_text="List those",
+        last_intent=None,
+        last_local_date=None,
+    )
+    assert overlay.inherited is False
+    assert overlay.local_date == "2026-10-14"

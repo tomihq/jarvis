@@ -206,7 +206,8 @@ def test_bare_yes_skips_llm(tmp_path):
     agent = Agent(_cfg(), state, llm=fake, model="t")
     answer = agent.ask("Yes")
     assert fake.calls == []
-    assert "Go to class" in answer
+    assert "Go to class" not in answer
+    assert "don't have any pending" in answer.lower()
     assert reminder_tools.reminders_list()["count"] == 0
     assert state.session.pending_confirmation is None
 
@@ -243,7 +244,9 @@ def test_agent_delete_except_lists_then_confirms(tmp_path):
     assert "Go to class" in ask
     assert reminder_tools.reminders_list()["count"] == 2
     done = agent.ask("Yes")
-    assert "Go to class" in done
+    assert "Go to class" not in done
+    assert "Talk to Claude" in done
+    assert "Still pending" in done
     listed = reminder_tools.reminders_list()
     assert listed["count"] == 1
     assert listed["jobs"][0]["title"] == "Talk to Claude"

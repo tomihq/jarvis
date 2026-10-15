@@ -14,3 +14,11 @@ def test_events_include_actor():
     ctx = mem.events_context()
     assert "actor=intent_router" in ctx
     assert "actor=general" in ctx
+
+
+def test_store_list_scope_clears_on_reset():
+    mem = SessionMemory()
+    mem.remember_store_list("list_tasks", None)
+    assert mem.last_store_list == ("list_tasks", None)
+    mem.reset()
+    assert mem.last_store_list is None

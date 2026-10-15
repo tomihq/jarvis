@@ -23,6 +23,8 @@ class SessionMemory:
     messages: list[dict] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
     actions: ActionCoordinator = field(default_factory=ActionCoordinator)
+    # Last successful list_* / list_day scope for "list those" follow-ups.
+    last_store_list: tuple[str, str | None] | None = None
     _pending_store: PendingConfirmStore | None = field(
         default=None, repr=False
     )
@@ -176,6 +178,13 @@ class SessionMemory:
             actor=actor,
         )
 
+    def remember_store_list(
+        self,
+        intent: str,
+        local_date: str | None,
+    ) -> None:
+        self.last_store_list = (intent, local_date)
+
     # ─────────────────────────────────────────
     # Read
     # ─────────────────────────────────────────
@@ -214,6 +223,7 @@ class SessionMemory:
         had_pending = self.actions.has_pending_confirmation()
         self.messages.clear()
         self.events.clear()
+        self.last_store_list = None
         self.actions.reset()
         if self._pending_store is not None:
             self._pending_store.clear()

@@ -6,6 +6,7 @@ from agents.agent import Agent
 from agents.llm_client import FakeLLMClient
 from agents.store_extractor import EXTRACTOR_TEMPERATURE, StorePlan
 from agents.store_narrator import host_store_speech
+from agents.tool_grounding import reminders_cancel_confirmation
 from state.jarvis_state import JarvisState
 from state.store_ops import execute_store_plan
 from tools import reminder_tools, task_tools
@@ -121,7 +122,10 @@ def test_screenshot_agent_path(tmp_path):
     assert "Is that correct?" in answer
     assert reminder_tools.reminders_list()["count"] == 3
     done = agent.ask("Yes")
-    assert "Go to class" in done
+    # Success speech lists remaining only (deleted titles were in the ask).
+    assert "Go to class" not in done
+    assert "Talk to Claude" in done
+    assert "Still pending" in done
     listed = reminder_tools.reminders_list()
     assert listed["count"] == 1
     assert listed["jobs"][0]["title"] == "Talk to Claude"
@@ -322,6 +326,71 @@ def test_job_ids_batch_cancel(tmp_path):
     assert listed["jobs"][0]["title"] == "Talk to Claude"
 
 
+def test_lifetime_pending_lists_titles_not_a_count(tmp_path):
+    """Live bug: 'Tell my pending tasks' → 'still 28, no change' with no titles."""
+    _bind(tmp_path)
+    _confirm("Call Natalia", "2026-09-28T09:00:00")
+    _confirm("Write the report", "2026-09-15T10:00:00")
+    fake = FakeLLMClient(
+        responses=[
+            _msg('{"intent": "list_tasks"}'),
+            _msg(
+                "Your pending tasks remain the same, there is no change. "
+                "There are still 28 tasks."
+            ),
+        ]
+    )
+    agent = _agent(tmp_path, fake)
+    answer = agent.ask("Tell my pending tasks (lifetime)")
+    assert "Call Natalia" in answer
+    assert "Write the report" in answer
+    assert "no change" not in answer
+    assert "still 28" not in answer
+    assert "2 open tasks" in answer
+    assert len(fake.calls) == 1
+
+
+def test_list_those_after_lifetime_pending_is_not_today(tmp_path):
+    """Live bug: 28 pending (lifetime) → 'List those' → 'Nothing scheduled for today.'"""
+    _bind(tmp_path)
+    _confirm("Call Natalia", "2026-09-28T09:00:00")
+    _confirm("Write the report", "2026-09-15T10:00:00")
+    fake = FakeLLMClient(
+        responses=[
+            _msg('{"intent": "list_tasks"}'),
+            _msg('{"intent": "list_tasks", "local_date": "2026-10-14"}'),
+        ]
+    )
+    agent = _agent(tmp_path, fake)
+    first = agent.ask("Tell my pending tasks (lifetime)")
+    assert "Call Natalia" in first
+    answer = agent.ask("List those")
+    assert "Nothing scheduled" not in answer
+    assert "Call Natalia" in answer
+    assert "Write the report" in answer
+    # Follow-up inherits scope — no second extractor round.
+    assert len(fake.calls) == 1
+
+
+def test_list_those_after_today_stays_on_today(tmp_path):
+    """Inheriting must not dump the whole store after a day-scoped list."""
+    _bind(tmp_path)
+    _seed_two_days()
+    fake = FakeLLMClient(
+        responses=[
+            _msg('{"intent": "list_tasks", "local_date": "2026-10-14"}'),
+            _msg('{"intent": "list_tasks"}'),
+        ]
+    )
+    agent = _agent(tmp_path, fake)
+    agent.ask("What I've to do today?")
+    answer = agent.ask("List those")
+    assert "prepare to go to college" in answer
+    assert "Natalia" not in answer
+    assert "Resident Evil" not in answer
+    assert len(fake.calls) == 1
+
+
 def test_host_speech_uses_remaining(tmp_path):
     _bind(tmp_path)
     _confirm("Go to class", "2026-10-08T17:00:00")
@@ -343,3 +412,32 @@ def test_host_speech_uses_remaining(tmp_path):
         assert reminder_tools.reminders_list()["count"] == 2
     finally:
         clear_turn_user_text()
+
+
+def test_delete_success_speech_lists_remaining_only():
+    """Ask already named deletions — confirm reply must not re-list them."""
+    spoken = reminders_cancel_confirmation(
+        {
+            "ok": True,
+            "kind": "delete_tasks",
+            "deleted_titles": [f"Task {i}" for i in range(27)],
+            "cancelled_jobs": [],
+            "remaining": [],
+            "remaining_tasks": [{"title": "call mom today at 9pm"}],
+        }
+    )
+    assert spoken == 'Done. Still pending: "call mom today at 9pm".'
+    assert "Task 0" not in spoken
+
+    cleared = reminders_cancel_confirmation(
+        {
+            "ok": True,
+            "kind": "delete_reminders",
+            "deleted_titles": ["Go to class", "Buy gifts"],
+            "cancelled_jobs": [{"title": "Go to class"}],
+            "remaining": [],
+        }
+    )
+    assert cleared == "Done. You don't have any pending reminders now."
+    assert "Go to class" not in cleared
+    assert "Buy gifts" not in cleared

@@ -1018,8 +1018,35 @@ def _reminder_label(job: dict) -> str:
     )
 
 
+def _delete_remaining_titles(result: dict) -> list[str]:
+    """Titles still open after a delete — tasks use remaining_tasks."""
+    kind = str(result.get("kind") or "")
+    task_titles = [
+        str(t.get("title") or "").strip()
+        for t in (result.get("remaining_tasks") or [])
+        if str(t.get("title") or "").strip()
+    ]
+    if kind == "delete_tasks":
+        return task_titles
+    remaining = result.get("remaining")
+    if remaining is None:
+        remaining = []
+    kept = [_reminder_label(j) for j in remaining]
+    return kept or task_titles
+
+
+def _delete_noun(result: dict) -> str:
+    if str(result.get("kind") or "") == "delete_tasks":
+        return "tasks"
+    return "reminders"
+
+
+# After confirm, do not re-list deleted titles (already spoken in the ask).
+_MAX_REMAINING_LISTED = 5
+
+
 def reminders_cancel_confirmation(result: dict) -> str | None:
-    """Speak only cancelled + remaining from the store snapshot."""
+    """Ask lists deletions; success speech lists only what remains."""
     if result.get("proposed") is True:
         ask = (result.get("ask") or "").strip()
         if ask:
@@ -1034,39 +1061,23 @@ def reminders_cancel_confirmation(result: dict) -> str | None:
             return f"Couldn't cancel that ({err}). Still pending: {kept}."
         return f"Couldn't cancel that: {err}"
     cancelled = result.get("cancelled_jobs") or []
-    remaining = result.get("remaining")
-    if remaining is None:
-        remaining = []
     removed = [
         str(t).strip()
         for t in (result.get("deleted_titles") or [])
         if str(t).strip()
     ] or [_reminder_label(j) for j in cancelled]
-    kept = [_reminder_label(j) for j in remaining]
-    if not kept:
-        kept = [
-            str(t.get("title") or "").strip()
-            for t in (result.get("remaining_tasks") or [])
-            if str(t.get("title") or "").strip()
-        ]
+    kept = _delete_remaining_titles(result)
+    noun = _delete_noun(result)
     if not removed and not kept:
-        return "You don't have any pending reminders."
-    parts: list[str] = []
-    if removed:
-        if len(removed) == 1:
-            parts.append(f'I removed "{removed[0]}"')
-        else:
-            body = ", ".join(f'"{t}"' for t in removed)
-            parts.append(f"I removed {body}")
-    if kept:
-        if len(kept) == 1:
-            parts.append(f'"{kept[0]}" is still pending')
-        else:
-            body = ", ".join(f'"{t}"' for t in kept)
-            parts.append(f"still pending: {body}")
-    elif removed:
-        parts.append("You don't have any pending reminders now")
-    return ". ".join(parts) + "."
+        return f"You don't have any pending {noun}."
+    if not kept:
+        return f"Done. You don't have any pending {noun} now."
+    if len(kept) == 1:
+        return f'Done. Still pending: "{kept[0]}".'
+    if len(kept) <= _MAX_REMAINING_LISTED:
+        body = ", ".join(f'"{t}"' for t in kept)
+        return f"Done. Still pending: {body}."
+    return f"Done. You still have {len(kept)} pending {noun}."
 
 
 def reminders_list_confirmation(result: dict) -> str | None:
