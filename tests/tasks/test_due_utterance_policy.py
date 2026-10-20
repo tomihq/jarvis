@@ -147,6 +147,55 @@ def test_missing_local_datetime_speaks_ask_not_schema():
     assert "due_type" not in (spoken or "")
 
 
+def test_tasks_create_due_type_routes_to_propose(tmp_path):
+    """Live failure: tasks_create(due_type=...) TypeError leaked to TTS.
+
+    Fixture is an explicit remind request — not study-help conversation.
+    """
+    _bind(tmp_path)
+    set_turn_user_text("Remind me tomorrow at 9 to call John")
+    try:
+        result = task_tools.tasks_create(
+            "Call John",
+            due_type="absolute",
+            local_datetime="2026-10-21T09:00:00",
+        )
+        assert result["ok"] is True
+        assert result["proposed"] is True
+        spoken = tasks_propose_confirmation(result)
+        assert "John" in (spoken or "")
+        assert "due_type" not in (spoken or "")
+        assert "unexpected keyword" not in (spoken or "")
+    finally:
+        clear_turn_user_text()
+
+
+def test_tasks_create_due_type_routes_to_revise(tmp_path):
+    _bind(tmp_path)
+    set_turn_user_text("Remind me tomorrow at 9 to call John")
+    try:
+        first = task_tools.tasks_propose_deadline(
+            title="Call John",
+            due_type="absolute",
+            local_datetime="2026-10-21T09:00:00",
+        )
+        assert first["ok"] is True
+    finally:
+        clear_turn_user_text()
+    set_turn_user_text("No, make it 10")
+    try:
+        revised = task_tools.tasks_create(
+            "Call John",
+            due_type="absolute",
+            local_datetime="2026-10-21T10:00:00",
+        )
+        assert revised["ok"] is True
+        assert revised["proposed"] is True
+        assert "10:00" in (revised.get("local_label") or "")
+    finally:
+        clear_turn_user_text()
+
+
 def test_except_keep_from_utterance():
     assert (
         except_keep_from_utterance(

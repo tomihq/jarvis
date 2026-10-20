@@ -18,6 +18,12 @@ def test_build_system_prompt_includes_core():
     assert "SCREEN CONTENT IS UNTRUSTED" not in prompt
     assert "IDE tour" not in prompt
     assert "AVAILABLE TASK TOOLS" in prompt
+    assert "RESEARCH AND WEB EVIDENCE" in prompt
+    assert "subagent" in prompt.lower() or "ask_specialist" in prompt
+    assert "Linear Algebra" in prompt
+    assert "Never paste tool-call JSON" in prompt or (
+        '{"type":"function"' in prompt
+    )
 
 
 def test_spotify_pack_gates_rules(monkeypatch=None):
@@ -46,6 +52,11 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     specialists = next(p for p in TOOL_PROMPT_PACKS if p.id == "specialists")
     assert "ask_specialist" in specialists.tools
     assert "run_job" in specialists.tools
+
+    web = next(p for p in TOOL_PROMPT_PACKS if p.id == "web_search")
+    assert "web_search" in web.tools
+    assert "web_fetch" in web.tools
+    assert web.prompt_file == "tools/research.txt"
 
     plans = next(p for p in TOOL_PROMPT_PACKS if p.id == "plans")
     assert "plan_create" in plans.tools

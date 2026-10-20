@@ -70,7 +70,13 @@ _PATH_RULES: list[tuple[str, tuple[str, ...]]] = [
     ("agents/", CROSS_CUTTING_DOMAINS),
     ("prompts/", ("agents",)),
     ("tools/web_search.py", ("agents",)),
+    ("tools/web_fetch.py", ("agents",)),
     ("tools/specialist_tools.py", ("agents",)),
+    ("agents/specialist.py", ("agents",)),
+    ("agents/research_graph.py", ("agents",)),
+    ("agents/http_chat.py", ("agents",)),
+    ("prompts/tools/research.txt", ("agents",)),
+    ("prompts/tools/specialists.txt", ("agents",)),
     ("tools/plan_tools.py", ("agents",)),
     ("state/plan_store.py", ("agents",)),
     # Session

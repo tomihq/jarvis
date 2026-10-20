@@ -21,8 +21,6 @@ def main() -> int:
     os.environ["JARVIS_DATA_ROOT"] = str(tmp / "data")
     os.environ["JARVIS_CONFIG_ROOT"] = str(tmp / "config")
     os.environ["JARVIS_PROFILE"] = "smoke4"
-    os.environ.pop("ANTHROPIC_API_KEY", None)
-
     import config
 
     config.apply_profile("smoke4")
@@ -52,9 +50,9 @@ def main() -> int:
         "models": {
             "coordinator": {"provider": "ollama", "model": config.MODEL},
             "specialists": {
-                "code": {"provider": "fake", "model": "opus-fake"},
+                "code": {"provider": "fake", "model": "code-fake"},
                 "research": {"provider": "ollama", "model": config.MODEL},
-                "write": {"provider": "anthropic", "model": "claude-opus"},
+                "write": {"provider": "ollama", "model": config.MODEL},
             },
         },
     }
@@ -63,10 +61,20 @@ def main() -> int:
     )
     router = ModelRouter(cfg, fake_clients={"code": fake_code})
 
-    # anthropic without key → fallback note
-    _ref, _client, note = router.resolve_client("write")
-    assert note and "ANTHROPIC" in note
-    print("anthropic no-key fallback OK")
+    # http_chat without base_url → ollama fallback note
+    cfg_http = {
+        "models": {
+            "specialists": {
+                "research": {
+                    "provider": "http_chat",
+                    "model": "local-big",
+                }
+            }
+        }
+    }
+    _ref, _client, note = ModelRouter(cfg_http).resolve_client("research")
+    assert note and "base_url" in note
+    print("http_chat missing base_url fallback OK")
 
     state = JarvisState.create(bind_session_history=False)
     specialist_tools.bind(
@@ -79,7 +87,7 @@ def main() -> int:
 
     out = specialist_tools.ask_specialist("code", "How do I wrap Go errors?")
     assert out["ok"] is True
-    assert fake_code.calls[0]["model"] == "opus-fake"
+    assert fake_code.calls[0]["model"] == "code-fake"
     assert "fmt.Errorf" in out["summary"]
     print("ask_specialist code→fake OK")
 

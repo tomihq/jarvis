@@ -98,19 +98,29 @@ def convert_function_to_tool(func: Callable[..., Any]) -> Tool:
     except Exception:
         resolved = {}
     annotations = {}
+    # Hide *args/**kwargs from the model schema so undated tools can
+    # swallow misaimed dated fields without advertising them.
+    kept: list[inspect.Parameter] = []
     for name, param in sig.parameters.items():
+        if param.kind in (
+            inspect.Parameter.VAR_KEYWORD,
+            inspect.Parameter.VAR_POSITIONAL,
+        ):
+            continue
+        kept.append(param)
         if name in resolved:
             annotations[name] = resolved[name]
         elif param.annotation != inspect._empty:
             annotations[name] = param.annotation
         else:
             annotations[name] = str
+    clean_sig = sig.replace(parameters=kept)
     model = type(
         func.__name__,
         (pydantic.BaseModel,),
         {
             "__annotations__": annotations,
-            "__signature__": sig,
+            "__signature__": clean_sig,
             "__doc__": parsed.get(doc_hash, "") or (doc or ""),
         },
     )

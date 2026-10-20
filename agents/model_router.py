@@ -45,19 +45,6 @@ def secret(name: str) -> str | None:
         return None
 
 
-class AnthropicStubClient:
-    """Placeholder until a real Anthropic client is wired.
-
-    Always raises so ModelRouter can fall back to Ollama.
-    """
-
-    def chat(self, *args: Any, **kwargs: Any) -> Any:
-        raise RuntimeError(
-            "Anthropic provider is not fully wired; configure a key and "
-            "client, or use ollama/fake for this role."
-        )
-
-
 def specialist_model_ref(
     cfg: dict | None,
     role: str,
@@ -101,7 +88,6 @@ class ModelRouter:
     ) -> tuple[LLMClient, str | None]:
         """Return (client, fallback_note). Note set when degraded to Ollama."""
         provider = (ref.provider or "ollama").strip().lower()
-        model = ref.model
 
         if provider == "fake":
             key = (role or "").strip().lower() or "_default"
@@ -111,28 +97,19 @@ class ModelRouter:
                 self._fakes[key] = fake
             return fake, None
 
-        if provider == "anthropic":
-            if not secret("ANTHROPIC_API_KEY"):
+        if provider == "http_chat":
+            base = (ref.base_url or "").strip()
+            if not base:
                 return (
                     OllamaClient(),
-                    "no ANTHROPIC_API_KEY; fell back to ollama",
+                    "http_chat missing base_url; fell back to ollama",
                 )
-            # Stub until real SDK wiring — still fall back so voice path works.
-            return (
-                OllamaClient(),
-                "anthropic stub; using ollama until client is wired",
-            )
+            from agents.http_chat import HttpChatClient
 
-        if provider == "openai":
-            if not secret("OPENAI_API_KEY"):
-                return (
-                    OllamaClient(),
-                    "no OPENAI_API_KEY; fell back to ollama",
-                )
-            return (
-                OllamaClient(),
-                "openai stub; using ollama until client is wired",
-            )
+            api_key: str | None = None
+            if ref.api_key_env:
+                api_key = secret(ref.api_key_env)
+            return HttpChatClient(base_url=base, api_key=api_key), None
 
         client = default_client_for_provider(provider)
         return client, None
@@ -144,6 +121,8 @@ class ModelRouter:
         ref = self.resolve(role)
         client, note = self.client_for(ref, role=role)
         if note and "ollama" in note:
-            # Keep declared model name when falling back unless empty.
-            ref = ModelRef(provider="ollama", model=ref.model or self.fallback_model)
+            ref = ModelRef(
+                provider="ollama",
+                model=ref.model or self.fallback_model,
+            )
         return ref, client, note

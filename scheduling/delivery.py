@@ -119,10 +119,23 @@ def _specialist_speech(
     if result.get("ok"):
         summary = str(result.get("summary") or "").strip()
         if not summary:
-            summary = "the specialist finished, but had nothing to say."
-        return f"Hey {name}, your {role} agent says: {summary}"
+            summary = "I finished looking, but had nothing solid to say."
+        open_q = result.get("open_questions") or []
+        gap = ""
+        if isinstance(open_q, list):
+            for item in open_q:
+                text = str(item or "").strip()
+                if text:
+                    gap = text
+                    break
+        if gap:
+            return (
+                f"Hey {name}, here's what I found: {summary} "
+                f"One thing still open: {gap}"
+            )
+        return f"Hey {name}, here's what I found: {summary}"
     err = str(result.get("error") or "unknown error")
-    return f"Hey {name}, I couldn't finish the {role} job: {err}"
+    return f"Hey {name}, I couldn't finish looking into that: {err}"
 
 
 def try_deliver_reminder(

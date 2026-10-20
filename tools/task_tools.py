@@ -956,13 +956,45 @@ def tasks_create(
     due_in_minutes: int | None = None,
     due_at_local: str | None = None,
     tags: str | None = None,
+    **kwargs,
 ) -> dict:
     """
     Create one open undated task (no deadline).
 
     Dated work must use tasks_propose_deadline then tasks_confirm_pending.
-    Do not pass due / due_in_minutes / due_at_local here.
+    Do not pass due / due_in_minutes / due_at_local / due_type here.
+    Extra kwargs are swallowed so a dated due_type call cannot crash.
     """
+    due_type = kwargs.get("due_type")
+    local_datetime = kwargs.get("local_datetime")
+    relative_amount = kwargs.get("relative_amount")
+    relative_unit = kwargs.get("relative_unit")
+    if _due_args_provided(
+        due_type, local_datetime, relative_amount, relative_unit
+    ):
+        # Live failure: model called tasks_create(due_type=...) and the
+        # TypeError was spoken. Route to the dated tool instead.
+        pending = None
+        try:
+            pending = _session_mem().pending_confirmation
+        except RuntimeError:
+            pending = None
+        if pending:
+            return tasks_revise_pending(
+                title=title or None,
+                due_type=due_type,
+                local_datetime=local_datetime,
+                relative_amount=relative_amount,
+                relative_unit=relative_unit,
+            )
+        return tasks_propose_deadline(
+            title=title,
+            due_type=due_type,
+            local_datetime=local_datetime,
+            relative_amount=relative_amount,
+            relative_unit=relative_unit,
+            tags=tags,
+        )
     if any(
         x is not None and x != ""
         for x in (due, due_in_minutes, due_at_local)

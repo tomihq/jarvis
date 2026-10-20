@@ -12,13 +12,19 @@ from typing import Any, Protocol
 class ModelRef:
     provider: str
     model: str
+    base_url: str | None = None
+    api_key_env: str | None = None
 
     @classmethod
     def from_mapping(cls, data: dict | None, *, fallback_model: str) -> ModelRef:
         data = data or {}
+        base = data.get("base_url")
+        key_env = data.get("api_key_env")
         return cls(
             provider=str(data.get("provider") or "ollama"),
             model=str(data.get("model") or fallback_model),
+            base_url=str(base).strip() if base else None,
+            api_key_env=str(key_env).strip() if key_env else None,
         )
 
 
@@ -327,5 +333,5 @@ def default_client_for_provider(provider: str) -> LLMClient:
         return OllamaClient()
     if provider == "fake":
         return FakeLLMClient()
-    # Unknown providers fall back to Ollama until Phase 4 wires Anthropic/etc.
+    # Unknown / unfinished providers fall back to Ollama.
     return OllamaClient()

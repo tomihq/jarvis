@@ -22,6 +22,24 @@ def test_with_web_search_no_retry():
     assert v.retry is False
 
 
+def test_with_web_fetch_counts_as_evidence():
+    g = default_grounding({"web_search", "web_fetch"})
+    v = g.review(
+        "According to the official docs it is fine",
+        tools_used={"web_fetch"},
+    )
+    assert v.retry is False
+
+
+def test_ask_specialist_counts_as_evidence():
+    g = default_grounding({"web_search", "ask_specialist"})
+    v = g.review(
+        "According to the official docs it is fine",
+        tools_used={"ask_specialist"},
+    )
+    assert v.retry is False
+
+
 def test_plain_answer_no_retry():
     g = default_grounding({"web_search"})
     v = g.review("Sure, I can help with that.", tools_used=set())

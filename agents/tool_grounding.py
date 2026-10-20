@@ -16,18 +16,27 @@ from tools.memory_tools import is_vague_remember_utterance
 ConfirmFn = Callable[[dict], str | None]
 
 # Model sometimes "calls" tools as chat text: `.spotify_play("…")` /
-# `tasks_create_with_reminder(\n  title=…\n)` mixed into the spoken reply.
-# That must never reach TTS — only real response.message.tool_calls execute.
+# `tasks_create_with_reminder(\n  title=…\n)` or JSON wire forms mixed
+# into the reply — `{"name":…,"parameters":…}` or
+# `{"type":"function","name":…,"parameters":…}`. That must never reach
+# TTS — only real response.message.tool_calls execute.
 _PROSE_TOOL_CALL = re.compile(
     r"(?:^|[\s.])([a-z][a-z0-9_]*)\s*\(",
     re.IGNORECASE | re.MULTILINE,
 )
+_PROSE_JSON_TOOL_CALL = re.compile(
+    r'\{\s*(?:"type"\s*:\s*"function"\s*,\s*)?'
+    r'"name"\s*:\s*"([a-z][a-z0-9_]*)"\s*,\s*'
+    r'"(?:parameters|arguments)"\s*:',
+    re.IGNORECASE,
+)
 
 _PROSE_TOOL_NUDGE = (
-    '[Jarvis runtime] You wrote a tool call as plain text ({name}(...)). '
+    "[Jarvis runtime] You wrote a tool call as plain text ({name}). "
     "That does not run. Use the real tool-calling API for `{name}` now "
     "(structured tool_calls), then reply with a short confirmation based "
-    "only on the tool result. Do not print function-call syntax."
+    "only on the tool result. Do not print function-call syntax or JSON "
+    'like {{"name":..., "parameters":...}}.'
 )
 
 _PROSE_TOOL_FALLBACK = (
@@ -35,13 +44,19 @@ _PROSE_TOOL_FALLBACK = (
     "Say it again and I'll do it."
 )
 
+INTERNAL_TOOL_FALLBACK = (
+    "I couldn't complete that action. Say it again and I'll retry."
+)
+
 # Confident open-world claims without search evidence → one retry nudge.
 _EVIDENCE_TOOLS = frozenset(
     {
         "web_search",
+        "web_fetch",
         "calendar_events",
         "memory_recall",
         "session_search",
+        "ask_specialist",
     }
 )
 _CONFIDENT_FACT = re.compile(
@@ -56,10 +71,10 @@ _CONFIDENT_FACT = re.compile(
 )
 _KNOWLEDGE_NUDGE = (
     "[Jarvis runtime] You stated a confident factual claim without "
-    "web_search (or other evidence tools) this turn. "
-    "Either call web_search now and answer from the result, or reply "
-    "briefly that you are not sure and offer to look it up. "
-    "Do not invent dates, names, or facts."
+    "web_search, web_fetch, or another evidence tool this turn. "
+    "Either call web_search / web_fetch / ask_specialist now and answer "
+    "from the result, or reply briefly that you are not sure and offer "
+    "to look it up. Do not invent dates, names, or facts."
 )
 
 
@@ -225,7 +240,12 @@ class ToolGrounding:
 
     def _prose_tool_name(self, answer: str) -> str | None:
         """Detect tool-call syntax embedded in prose (not whole-answer-only)."""
-        for match in _PROSE_TOOL_CALL.finditer(answer or ""):
+        text = answer or ""
+        for match in _PROSE_JSON_TOOL_CALL.finditer(text):
+            name = match.group(1)
+            if name in self._tool_names:
+                return name
+        for match in _PROSE_TOOL_CALL.finditer(text):
             name = match.group(1)
             if name in self._tool_names:
                 return name
@@ -237,7 +257,7 @@ class ToolGrounding:
         tools_used: set[str],
     ) -> GroundingVerdict | None:
         """Soft guard: confident facts need web_search (etc.) once."""
-        if "web_search" not in self._tool_names:
+        if not ({"web_search", "web_fetch"} & self._tool_names):
             return None
         if tools_used & _EVIDENCE_TOOLS:
             return None
@@ -778,6 +798,15 @@ def _is_discard(text: str) -> bool:
     return False
 
 
+def _is_internal_tool_error(error: str | None) -> bool:
+    err = (error or "").lower()
+    return (
+        "unexpected keyword" in err
+        or "got an unexpected" in err
+        or "required positional argument" in err
+    )
+
+
 def _fire_clock(fire_at: str) -> str:
     from tools.datetime_convert import local_clock_hhmm
     from tools import task_tools
@@ -942,7 +971,12 @@ def tasks_propose_confirmation(result: dict) -> str | None:
         if result.get("code") == CODE_CLOCK_GIVEN:
             # Model-facing contract error; never read it to the user.
             return CLOCK_SHAPE_FALLBACK
-        return f"Couldn't prepare that: {result.get('error', 'error')}"
+        error = str(result.get("error") or "error")
+        if _is_internal_tool_error(error):
+            # Live failure: tasks_create() got an unexpected keyword
+            # argument 'due_type' was spoken verbatim.
+            return INTERNAL_TOOL_FALLBACK
+        return f"Couldn't prepare that: {error}"
     ask = (result.get("ask") or "").strip()
     if ask:
         return ask

@@ -240,8 +240,8 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
     ),
     ToolPromptPack(
         id="web_search",
-        tools=("web_search",),
-        prompt_file=None,
+        tools=("web_search", "web_fetch"),
+        prompt_file="tools/research.txt",
         enabled=lambda: True,
     ),
     ToolPromptPack(

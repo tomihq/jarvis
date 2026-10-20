@@ -67,9 +67,35 @@ Accuracy comes from **system design**, not parameter count:
    `models.specialists.{code,research,write}` via `ask_specialist` /
    `run_job`, sandboxed (no PC/Spotify/TV). Missing cloud keys fall back
    to Ollama; specialists never own the mic.
+9. **Research dig = LangGraph** — `role=research` runs
+   `agents/research_graph.py` (StateGraph: model ↔ sandboxed tools →
+   structured report). Code/write still use the classic specialist loop.
+   The coordinator, confirms, and TTS stay host-owned outside the graph.
+10. **Self-hosted providers** — prefer models you host:
+    - `provider: ollama` (default native client)
+    - `provider: http_chat` + `base_url` (any server exposing
+      `/chat/completions`; optional `api_key_env` naming a secret in
+      env / `secrets.env` — never a vendor-specific key name in code)
 
-With that, a small local model is enough for the slow path. The goal is not to
-beat a cloud frontier model; it is to **decide well with little compute**.
+Example profile snippet for a stronger local research model:
+
+```json
+"models": {
+  "coordinator": {"provider": "ollama", "model": "qwen3:4b-instruct"},
+  "specialists": {
+    "research": {
+      "provider": "http_chat",
+      "model": "qwen2.5:14b",
+      "base_url": "http://127.0.0.1:11434/v1"
+    },
+    "code": {"provider": "ollama", "model": "qwen3:4b-instruct"},
+    "write": {"provider": "ollama", "model": "qwen3:4b-instruct"}
+  }
+}
+```
+
+With that, a small local model is enough for the slow path. Hard digs can
+use a stronger self-hosted model behind Jarvis via `http_chat`.
 
 ## Energy scale (order of magnitude)
 

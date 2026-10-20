@@ -12,6 +12,7 @@ from system.tools import SystemTools
 from tools.registry import weather
 from tools.calendar import _get_service, _parse_datetime
 from tools.web_search import web_search
+from tools.web_fetch import web_fetch
 from tools import scene as scene_api
 from tools import spotify as spotify_api
 from tools import tv as tv_api
@@ -452,6 +453,7 @@ TOOLS = {
     "calendar_events": calendar_events,
     "weather": weather,
     "web_search": web_search,
+    "web_fetch": web_fetch,
     "spotify_now_playing": spotify_now_playing,
     "spotify_pause": spotify_pause,
     "spotify_resume": spotify_resume,
@@ -537,6 +539,21 @@ TOOL_METADATA = {
     "web_search": {
         "summary": "Search the internet",
         "example": "What's Emma Stone doing lately?",
+    },
+    "web_fetch": {
+        "summary": "Fetch and read one web page for a text excerpt",
+        "example": "Open that result URL and confirm the release date",
+    },
+    "ask_specialist": {
+        "summary": (
+            "Dispatch a sandboxed subagent now (code/research/write); "
+            "returns a structured report for you to speak"
+        ),
+        "example": "Research that thoroughly and tell me what you find",
+    },
+    "run_job": {
+        "summary": "Queue a subagent job and report back later",
+        "example": "Look into that in the background and tell me when done",
     },
     "system_info": {
         "summary": "Get the host OS / distribution info",
@@ -665,14 +682,6 @@ TOOL_METADATA = {
     "session_browse": {
         "summary": "List recent past conversation turns",
         "example": "What were the last things we talked about?",
-    },
-    "ask_specialist": {
-        "summary": "Ask a sandboxed specialist (code/research/write) now",
-        "example": "Have the coding agent explain this error",
-    },
-    "run_job": {
-        "summary": "Queue a specialist job and report back later",
-        "example": "Research that topic and tell me when you are done",
     },
     "plan_create": {
         "summary": "Create a plan to group related tasks",

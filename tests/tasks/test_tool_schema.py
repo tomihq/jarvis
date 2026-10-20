@@ -52,6 +52,15 @@ def test_revise_schema_due_type_enum_when_present():
     assert (tool.function.parameters.required or []) == []
 
 
+def test_tasks_create_schema_hides_due_type():
+    """due_type is swallowed as **kwargs, not advertised on the undated tool."""
+    tool = convert_function_to_tool(task_tools.tasks_create)
+    props = tool.function.parameters.properties
+    assert "due_type" not in props
+    assert "kwargs" not in props
+    assert "local_datetime" not in props
+
+
 def test_stock_ollama_convert_drops_enum_regression():
     """Document why we use agents.tool_schema instead of stock ollama."""
     from typing import Literal

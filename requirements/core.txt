@@ -15,6 +15,10 @@ ollama
 
 ddgs
 
+# Research subagent orchestration (self-hosted graphs).
+langgraph>=0.2
+langchain-core>=0.3
+
 # Intent router + ranking (needs CPU torch preinstalled by setup).
 sentence-transformers>=3.0
 

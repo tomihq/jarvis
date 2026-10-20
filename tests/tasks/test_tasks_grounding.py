@@ -1,9 +1,11 @@
 """Grounding for task / reminder claims and embedded prose tool calls."""
 
 from agents.tool_grounding import (
+    INTERNAL_TOOL_FALLBACK,
     TASKS_RULE,
     ToolGrounding,
     default_grounding,
+    tasks_propose_confirmation,
 )
 
 
@@ -387,6 +389,87 @@ def test_affirmative_yes_jarvis_thats_correct():
     first = grounding.review("Sure.", tools_used=set())
     assert first.retry
     assert "tasks_confirm_pending" in (first.nudge or "")
+
+
+def test_unexpected_keyword_is_not_spoken():
+    """Live failure: TypeError text reached TTS via propose confirmer."""
+    spoken = tasks_propose_confirmation(
+        {
+            "ok": False,
+            "error": (
+                "tasks_create() got an unexpected keyword "
+                "argument 'due_type'"
+            ),
+        }
+    )
+    assert spoken == INTERNAL_TOOL_FALLBACK
+    assert "unexpected keyword" not in (spoken or "")
+    assert "due_type" not in (spoken or "")
+
+
+def test_json_prose_ask_specialist_retries():
+    """Live failure: model pasted Ollama JSON tool call into speech."""
+    tools = set(TASKS_RULE.tools) | {"ask_specialist"}
+    grounding = default_grounding(tools)
+    answer = (
+        "I'll try to assist you with a specialist tool. Here's a JSON "
+        'object with the necessary parameters: {"name": "ask_specialist", '
+        '"parameters": {"role": "research", '
+        '"brief": "help with linear algebra problems"}}'
+    )
+    first = grounding.review(answer, tools_used=set())
+    assert first.retry
+    assert "ask_specialist" in (first.nudge or "")
+    second = grounding.review(answer, tools_used=set())
+    assert not second.retry
+    assert "didn't actually run" in second.answer.lower()
+
+
+def test_openai_style_json_prose_tool_call_retries():
+    """Live failure: model pasted {"type":"function","name":…} into speech.
+
+    Detector only matched Ollama {"name":…,"parameters":…}, so the JSON
+    reached the chat UI for utterances like "make restart".
+    """
+    grounding = default_grounding(set(TASKS_RULE.tools))
+    answer = (
+        "Let's start fresh.\n"
+        "To confirm, you want to make a restart in the context of your "
+        "project or task, correct?\n"
+        '{"type":"function","name":"tasks_revise_pending",'
+        '"parameters":{"brief":"Restart the project"}}'
+    )
+    first = grounding.review(answer, tools_used=set())
+    assert first.retry
+    assert "tasks_revise_pending" in (first.nudge or "")
+    assert '{"type"' not in first.nudge
+    second = grounding.review(answer, tools_used=set())
+    assert not second.retry
+    # Domain rule fallback (not the generic prose string).
+    assert "task/reminder store" in second.answer.lower()
+    assert "tasks_revise_pending" not in second.answer
+    assert '{"type"' not in second.answer
+
+
+def test_linear_algebra_ask_specialist_json_never_spoken():
+    """Screenshot failure: study-help turn pasted ask_specialist JSON."""
+    tools = set(TASKS_RULE.tools) | {"ask_specialist"}
+    grounding = default_grounding(tools)
+    answer = (
+        "I'll see if I can find a specialist to help with Linear Algebra."
+        '{"type":"function","name":"ask_specialist","parameters":'
+        '{"role":"research","brief":"Help with Linear Algebra"}}'
+    )
+    first = grounding.review(answer, tools_used=set())
+    assert first.retry
+    assert "ask_specialist" in (first.nudge or "")
+    second = grounding.review(answer, tools_used=set())
+    assert not second.retry
+    assert "didn't actually run" in second.answer.lower()
+    assert "ask_specialist" not in second.answer
+    assert '{"type"' not in second.answer
+    assert "Linear Algebra" not in second.answer or "didn't" in second.answer.lower()
+    assert '"type"' not in second.answer
 
 
 def test_correction_forces_revise_not_propose():

@@ -39,14 +39,16 @@ def _require_bound() -> None:
 
 def ask_specialist(role: str, brief: str) -> dict:
     """
-    Ask a sandboxed specialist now (sync). Returns a summary for you to speak.
+    Dispatch a sandboxed subagent now (sync). Returns a structured report.
 
-    Roles: code | research | write. Specialists cannot control the PC,
-    Spotify, TV, or create tasks. They may web_search and read memory.
+    Roles: code | research | write. Subagents cannot control the PC,
+    Spotify, TV, or create tasks. They may web_search, web_fetch, and
+    read memory. Speak from summary / findings / open_questions — do not
+    invent beyond the report.
 
     Args:
         role: code, research, or write.
-        brief: Clear instructions / question for the specialist.
+        brief: User ask, goal, constraints, and what to return to you.
     """
     _require_bound()
     result = run_specialist(
@@ -61,14 +63,14 @@ def ask_specialist(role: str, brief: str) -> dict:
 
 def run_job(role: str, brief: str, delay_seconds: float = 0) -> dict:
     """
-    Schedule a specialist job asynchronously. Jarvis will speak the result later.
+    Queue a subagent job asynchronously. Jarvis will speak the report later.
 
     Use for longer work so the voice loop is not blocked.
-    Roles: code | research | write.
+    Roles: code | research | write. Tell the user you are looking into it.
 
     Args:
         role: code, research, or write.
-        brief: Instructions for the specialist.
+        brief: User ask, goal, constraints, and what to return.
         delay_seconds: Optional delay before starting (default 0 = ASAP).
     """
     _require_bound()
@@ -113,7 +115,8 @@ def run_job(role: str, brief: str, delay_seconds: float = 0) -> dict:
         "role": role_norm,
         "fire_at": fire_at,
         "ask": (
-            f"I'll pass that to your {role_norm} agent and let you know."
+            "I'm looking into that and I'll let you know when I have "
+            "something."
         ),
     }
 
