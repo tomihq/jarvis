@@ -361,8 +361,52 @@ class UiServer:
             print(f"[ui] input mode → {mode}")
             return
 
+        if msg_type == "stop":
+            from state.turn_gate import turn_gate
+
+            stopped = turn_gate.request_stop()
+            if stopped:
+                bus.set_state("cancelling")
+            await websocket.send(
+                json.dumps({"type": "stop_ack", "ok": stopped})
+            )
+            return
+
         if msg_type == "user_text":
-            result = channel.submit_text(str(data.get("text") or ""))
+            from state.turn_gate import turn_gate
+
+            raw = str(data.get("text") or "")
+            phase = turn_gate.phase
+            if phase in {"thinking", "speaking"} and raw.strip():
+                turn_gate.request_stop()
+                turn_gate.queue_send(raw)
+                bus.set_state("cancelling")
+                await websocket.send(
+                    json.dumps(
+                        {"type": "user_text_ack", "ok": True, "queued": True}
+                    )
+                )
+                return
+            if phase == "cancelling":
+                queued = turn_gate.queue_send(raw) if raw.strip() else False
+                await websocket.send(
+                    json.dumps(
+                        {
+                            "type": "user_text_ack",
+                            "ok": queued,
+                            "queued": queued,
+                        }
+                    )
+                )
+                return
+            if not raw.strip():
+                await websocket.send(
+                    json.dumps(
+                        {"type": "user_text_ack", "ok": False, "error": "empty"}
+                    )
+                )
+                return
+            result = channel.submit_text(raw)
             await websocket.send(
                 json.dumps({"type": "user_text_ack", **result})
             )

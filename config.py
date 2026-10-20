@@ -53,16 +53,28 @@ DEFAULT_HOME_CITY = "Buenos Aires"
 DEFAULT_HOME_COUNTRY = "Argentina"
 DEFAULT_TIMEZONE = "America/Argentina/Buenos_Aires"
 
-DEFAULT_TTS_VOICE = "en_US-ryan-medium"
+# British English clone of the film voice (jgkawell/jarvis, Piper).
+# Medium matches the old voice's latency. High is the same speaker, much slower.
+DEFAULT_TTS_VOICE = "en_GB-jarvis-medium"
 
 # Piper voice ids from https://github.com/rhasspy/piper/blob/master/VOICES.md
+# Values are the path under PIPER_BASE_URL. Custom URLs live in PIPER_VOICE_URLS.
 PIPER_VOICES = {
+    "en_GB-jarvis-medium": "en/en_GB/jarvis/medium",
     "en_US-ryan-medium": "en/en_US/ryan/medium",
     "en_US-joe-medium": "en/en_US/joe/medium",
     "en_US-john-medium": "en/en_US/john/medium",
     "en_US-bryce-medium": "en/en_US/bryce/medium",
     "en_US-lessac-medium": "en/en_US/lessac/medium",
     "en_US-amy-medium": "en/en_US/amy/medium",
+}
+
+# Remote stem when the published filename is not "<voice_id>".
+PIPER_VOICE_URLS = {
+    "en_GB-jarvis-medium": (
+        "https://huggingface.co/jgkawell/jarvis/resolve/main/"
+        "en/en_GB/jarvis/medium/jarvis-medium"
+    ),
 }
 
 PIPER_BASE_URL = (
@@ -190,8 +202,8 @@ def default_config() -> dict:
         "wake_threshold": 0.50,
         "command_seconds": 20.0,
         "cooldown_seconds": 1.0,
-        "language": "en",
-        "whisper_model": "medium.en",
+        "language": "auto",
+        "whisper_model": "medium",
         "endpointing_enabled": True,
         "soft_silence_seconds": 0.9,
         "hard_silence_seconds": 2.2,
@@ -345,10 +357,10 @@ def _bundled_personality_seed() -> str:
         return seed.read_text(encoding="utf-8")
     return (
         "PERSONALITY\n\n"
-        "You are Jarvis, a personal AI assistant.\n"
-        "- Be casual, warm and concise.\n"
-        "- Speak naturally.\n"
-        "- Call the user by their configured name when appropriate.\n"
+        "You are Jarvis, a dry, loyal copilot.\n"
+        "- Answer first. Be brief enough to be spoken aloud.\n"
+        "- If they are joking, show you noticed — once. Do not perform it.\n"
+        "- One specific objection when it is earned, then stop.\n"
     )
 
 

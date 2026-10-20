@@ -21,6 +21,7 @@ def test_build_system_prompt_includes_core():
     assert "RESEARCH AND WEB EVIDENCE" in prompt
     assert "subagent" in prompt.lower() or "ask_specialist" in prompt
     assert "Linear Algebra" in prompt
+    assert "Do not invent an example" in prompt
     assert "Never paste tool-call JSON" in prompt or (
         '{"type":"function"' in prompt
     )
@@ -144,6 +145,20 @@ def test_context_builder_warms_from_prior_user_utterance():
     )
     assert "spotify" in bundle.pack_ids
     assert "spotify_play" in bundle.tool_names
+
+
+def test_personality_notices_humor_and_pushes_back_once():
+    """Voice is dry recognition and one objection, not a butler costume."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    personality = (root / "prompts" / "personality.txt").read_text(encoding="utf-8")
+    system = (root / "prompts" / "system.txt").read_text(encoding="utf-8")
+    lowered = personality.lower()
+    assert "if you are unsure it is a joke, take it literally" in lowered
+    assert "one specific objection per turn" in lowered
+    assert 'no "sir"' in lowered
+    assert "personality never replaces a tool call" in system.lower()
 
 
 def test_filter_tools_all_packs_when_no_ids():

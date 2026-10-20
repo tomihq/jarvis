@@ -201,7 +201,7 @@ Known app aliases include `stremio`, `youtube`, `netflix`, `spotify`, `disney`, 
 | Stage | Stack |
 |---|---|
 | Wake word | **openWakeWord 0.4.0** — “Hey Jarvis”; pretrained models ship in-package |
-| STT | **faster-whisper** locally (`base.en` by default) |
+| STT | **faster-whisper** locally (`medium`, auto English/Spanish) |
 | Identity | ECAPA speaker embedding + cosine threshold + auth session |
 | Fast path | MiniLM semantic router → allowlisted actions |
 | Slow path | Ollama `qwen3:4b-instruct` + tools |

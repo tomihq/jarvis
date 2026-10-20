@@ -171,6 +171,16 @@ def record_command_adaptive(
     partial_text = ""
     close_reason = "max_seconds"
 
+    from features.audio.barge import take_preroll
+
+    seeded = take_preroll()
+    if seeded:
+        seed_audio = np.asarray(seeded, dtype=np.int16).astype(np.float32)
+        seed_audio = seed_audio / 32768.0
+        chunks.append(seed_audio)
+        speech_started = True
+        speech_blocks = 1
+
     idle_deadline = None
     if idle_timeout_seconds is not None:
         idle_deadline = time.monotonic() + max(

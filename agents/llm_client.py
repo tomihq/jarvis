@@ -14,17 +14,26 @@ class ModelRef:
     model: str
     base_url: str | None = None
     api_key_env: str | None = None
+    num_ctx: int | None = None
 
     @classmethod
     def from_mapping(cls, data: dict | None, *, fallback_model: str) -> ModelRef:
         data = data or {}
         base = data.get("base_url")
         key_env = data.get("api_key_env")
+        raw_ctx = data.get("num_ctx")
+        num_ctx = None
+        if raw_ctx is not None:
+            try:
+                num_ctx = int(raw_ctx)
+            except (TypeError, ValueError):
+                num_ctx = None
         return cls(
             provider=str(data.get("provider") or "ollama"),
             model=str(data.get("model") or fallback_model),
             base_url=str(base).strip() if base else None,
             api_key_env=str(key_env).strip() if key_env else None,
+            num_ctx=num_ctx,
         )
 
 

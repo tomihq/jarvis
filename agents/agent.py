@@ -822,16 +822,33 @@ class Agent:
             keep_alive=MODEL_KEEP_ALIVE,
         )
         if on_delta is None or not hasattr(self._llm, "chat_stream"):
+            from state.turn_gate import turn_gate
+
+            if turn_gate.cancelled:
+                return SimpleNamespace(
+                    message=coerce_chat_message(
+                        {"role": "assistant", "content": ""}
+                    ),
+                    stats=None,
+                    interrupted=True,
+                )
             response = self._llm.chat(**kwargs)
             return SimpleNamespace(
                 message=getattr(response, "message", response),
                 stats=inference_stats(response),
+                interrupted=False,
             )
+
+        from state.turn_gate import turn_gate
 
         content_parts: list[str] = []
         tool_calls = None
         last_chunk = None
+        interrupted = False
         for chunk in self._llm.chat_stream(**kwargs):
+            if turn_gate.cancelled:
+                interrupted = True
+                break
             last_chunk = chunk
             message = getattr(chunk, "message", chunk)
             if message is None:
@@ -844,6 +861,9 @@ class Agent:
             calls = getattr(message, "tool_calls", None)
             if calls:
                 tool_calls = calls
+        if interrupted:
+            # A cut JSON tool call is dropped. Never invent a result.
+            tool_calls = None
 
         # Always a role-bearing dict so the next round can serialize.
         return SimpleNamespace(
@@ -856,6 +876,7 @@ class Agent:
             ),
             # Ollama puts the timing counters on the final (done) chunk.
             stats=inference_stats(last_chunk),
+            interrupted=interrupted,
         )
 
     def _inherited_list_plan(self, text: str) -> StorePlan | None:
@@ -899,6 +920,9 @@ class Agent:
         from tools.turn_context import clear_turn_user_text, set_turn_user_text
 
         set_turn_user_text(text)
+        from state.turn_gate import turn_gate
+
+        turn_id = turn_gate.start()
         try:
             # Bare yes/no on frozen args — never a model round.
             if pending:
@@ -1006,6 +1030,7 @@ class Agent:
                 on_clear_stream=on_clear_stream,
             )
         finally:
+            turn_gate.finish(turn_id)
             clear_turn_user_text()
 
     def _ask_loop(
@@ -1018,8 +1043,19 @@ class Agent:
         on_delta: Callable[[str], None] | None,
         on_clear_stream: Callable[[], None] | None,
     ) -> str:
-        messages = turn.build_messages()
+        from agents.tool_cancel import (
+            CancelToken,
+            EffectLedger,
+            effect_key,
+            gate_before_launch,
+            policy_for,
+            settle_tool_result,
+        )
+        from state.turn_gate import turn_gate
 
+        messages = turn.build_messages()
+        token = CancelToken()
+        ledger = EffectLedger()
         tools_used: set[str] = set()
 
         while True:
@@ -1036,11 +1072,27 @@ class Agent:
                 if tools_for_model
                 else None
             )
+            if turn_gate.cancelled:
+                token.cancel()
+                self.state.session.interrupt_last_assistant("")
+                return ""
+
             response = self._complete_round(
                 messages,
                 tools_payload=tools_payload,
                 on_delta=on_delta,
             )
+            if getattr(response, "interrupted", False):
+                token.cancel()
+                msg = coerce_chat_message(
+                    getattr(response, "message", response),
+                    default_role="assistant",
+                )
+                answer = (msg.get("content") or "").strip()
+                if answer:
+                    turn.remember_assistant(answer)
+                self.state.session.interrupt_last_assistant(answer)
+                return answer
 
             print(
                 "[agent:timing] "
@@ -1103,6 +1155,20 @@ class Agent:
 
                 tool = active_tools.get(name)
 
+                if turn_gate.cancelled:
+                    token.cancel()
+                held = gate_before_launch(token, name)
+                if held is not None:
+                    fact = {
+                        "role": "tool",
+                        "tool_name": name,
+                        "content": str(held),
+                    }
+                    messages.append(fact)
+                    self.session.messages.append(dict(fact))
+                    turn.remember_tool(name, detail="not_started")
+                    continue
+
                 if tool is None:
                     messages.append({
                         "role": "tool",
@@ -1134,16 +1200,28 @@ class Agent:
                     f"args={arguments}"
                 )
 
+                policy = policy_for(name)
+                args = arguments if isinstance(arguments, dict) else {}
+                key = (
+                    effect_key(name, args)
+                    if policy.effect == "side_effect"
+                    else None
+                )
+                started = time.perf_counter()
                 try:
-                    if is_dangerous_tool(name):
-                        args = arguments if isinstance(arguments, dict) else {}
+                    cached = ledger.already(key) if key else None
+                    if cached is not None:
+                        result = cached
+                    elif is_dangerous_tool(name):
                         result = propose_tool_call(
                             name,
                             args,
                             user_text=text,
                         )
                     else:
-                        result = tool(**arguments)
+                        result = tool(**args)
+                    if key and cached is None:
+                        ledger.remember(key, result)
 
                 except Exception as exc:
                     print(f"[agent:tool:error] {exc}")
@@ -1153,6 +1231,13 @@ class Agent:
                         "error": str(exc),
                     }
 
+                result = settle_tool_result(
+                    policy,
+                    name,
+                    result,
+                    token,
+                    elapsed=time.perf_counter() - started,
+                )
                 print(f"[agent:tool-result] {result}")
                 tools_used.add(name)
                 grounding.observe(name, result)
@@ -1193,11 +1278,21 @@ class Agent:
                         detail = str(task["title"])
                 turn.remember_tool(name, detail=detail)
 
-                messages.append({
+                fact = {
                     "role": "tool",
                     "tool_name": name,
                     "content": str(result),
-                })
+                }
+                messages.append(fact)
+                if token.cancelled:
+                    self.session.messages.append(dict(fact))
+
+            if token.cancelled:
+                answer = (assistant_msg.get("content") or "").strip()
+                if answer:
+                    turn.remember_assistant(answer)
+                self.state.session.interrupt_last_assistant(answer)
+                return answer
 
             if proposed_ask:
                 print("[agent] proposed — host speaks ask, LLM skipped")

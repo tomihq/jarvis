@@ -6,6 +6,18 @@ from state.jarvis_state import JarvisState
 from tools import task_tools
 
 
+def test_playback_samples_stay_inside_full_scale():
+    import numpy as np
+
+    from features.audio.tts import pcm16_to_float
+
+    pcm = np.array([0, 32767, -32768, 16000], dtype=np.int16).tobytes()
+    out = pcm16_to_float(pcm)
+    assert float(out.max()) <= 1.0
+    assert float(out.min()) >= -1.0
+    assert abs(float(out[1]) - (32767 / 32768)) < 1e-5
+
+
 def test_strip_bold_asterisks():
     assert strip_markdown("**Estudiar Álgebra**") == "Estudiar Álgebra"
     assert strip_markdown("Got it — **run** at 19:00") == (

@@ -40,7 +40,9 @@ _PATH_RULES: list[tuple[str, tuple[str, ...]]] = [
     *[(f"tests/{d}", (d,)) for d in DOMAINS],
     # Memory
     ("state/long_term_memory.py", ("memory",)),
-    ("state/session_memory.py", ("memory",)),
+    ("state/session_memory.py", ("memory", "session")),
+    ("state/turn_gate.py", ("session", "audio")),
+    ("state/barge_config.py", ("session", "audio")),
     ("state/session_history.py", ("memory",)),
     ("state/models.py", ("memory", "tasks")),
     ("tools/memory_tools.py", ("memory",)),

@@ -77,10 +77,12 @@ def build_research_graph(
     system: str,
     provider: str,
     fallback: str | None,
+    num_ctx: int | None = None,
 ) -> Any:
     """Compile a research StateGraph bound to one LLM client + sandbox."""
 
     tool_payload = tools_for_ollama(safe_tools) if safe_tools else None
+    ctx = num_ctx if num_ctx and num_ctx > 0 else CTX_LENGTH
 
     def call_model(state: ResearchState) -> dict[str, Any]:
         messages = list(state.get("messages") or [])
@@ -90,7 +92,7 @@ def build_research_graph(
                 messages,
                 tools=tool_payload,
                 model=model,
-                options={"num_ctx": CTX_LENGTH},
+                options={"num_ctx": ctx},
                 keep_alive=MODEL_KEEP_ALIVE,
             )
         except Exception as exc:
@@ -217,6 +219,7 @@ def run_research_graph(
         system=system,
         provider=provider,
         fallback=note,
+        num_ctx=ref.num_ctx,
     )
     initial: ResearchState = {
         "brief": text,

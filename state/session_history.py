@@ -61,6 +61,32 @@ class SessionHistoryStore:
             )
             self._conn.commit()
 
+    def replace_latest_content(self, role: str, old: str, new: str) -> None:
+        """Drop unspoken text from search. The feed and the index stay aligned."""
+        previous = (old or "").strip()
+        if not previous:
+            return
+        updated = (new or "").strip()
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT id FROM turns
+                WHERE role = ? AND content = ?
+                ORDER BY id DESC LIMIT 1
+                """,
+                (role, previous),
+            ).fetchone()
+            if row is None:
+                return
+            self._conn.execute("DELETE FROM turns WHERE id = ?", (row["id"],))
+            if updated:
+                now = datetime.now(timezone.utc).isoformat()
+                self._conn.execute(
+                    "INSERT INTO turns (role, content, created_at) VALUES (?, ?, ?)",
+                    (role, updated, now),
+                )
+            self._conn.commit()
+
     def search(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
         q = (query or "").strip()
         if not q:

@@ -171,8 +171,12 @@ func renderPrompt(width int, inputView string) string {
 	return design.PromptBox.Width(width).Render(head + "\n" + inputView)
 }
 
-func renderFooter(width int) string {
-	return design.RenderFooterHint(width, "enter send · / commands · tab complete · esc quit")
+func renderFooter(width int, stoppable bool) string {
+	hint := "enter send · / commands · tab complete · esc quit"
+	if stoppable {
+		hint = "STOP ctrl+s / ctrl+x · click the footer · enter sends the line · esc quit"
+	}
+	return design.RenderFooterHint(width, hint)
 }
 
 type pulseMsg time.Time

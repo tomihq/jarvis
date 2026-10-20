@@ -94,8 +94,16 @@ def _deliver_assistant(
         bus.add_transcript("assistant", text)
     if speak_enabled:
         speak(text, enabled=True)
+        from features.audio import tts as tts_mod
+
+        heard = (tts_mod.last_spoken_text or "").strip()
+        if heard != (text or "").strip():
+            if stream_id is not None:
+                bus.truncate_transcript_stream(stream_id, heard)
+            return heard
     elif not already_mirrored:
         _mirror_terminal(text, speak_enabled=False)
+    return None
 
 
 def handle_user_text(
@@ -206,6 +214,9 @@ def handle_user_text(
             stream_id = None
         bus.set_state("thinking")
 
+    from features.audio.barge import begin_listening, end_listening
+
+    listening = begin_listening() if speak_enabled else False
     try:
         response = agent.ask(
             text,
@@ -220,6 +231,8 @@ def handle_user_text(
             fallback, speak_enabled=speak_enabled, stream_id=None
         )
         bus.set_state("listening")
+        if listening:
+            end_listening()
         return 2, greeted
 
     if printed:
@@ -233,13 +246,21 @@ def handle_user_text(
             unknown, speak_enabled=speak_enabled, stream_id=None
         )
         bus.set_state("listening")
+        if listening:
+            end_listening()
         return 2, greeted
 
-    _deliver_assistant(
+    # A cut during generation already kept the shown prefix. Don't speak it.
+    voice = speak_enabled and not state.session.has_interrupt_line()
+    heard = _deliver_assistant(
         response,
-        speak_enabled=speak_enabled,
+        speak_enabled=voice,
         stream_id=stream_id if stream else None,
         already_mirrored=printed,
     )
+    if heard is not None:
+        state.session.interrupt_last_assistant(heard)
+    if listening:
+        end_listening()
     bus.set_state("listening")
     return 0, greeted

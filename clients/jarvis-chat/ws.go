@@ -91,6 +91,10 @@ func (c *wsClient) submitText(text string) error {
 	return c.send(map[string]any{"type": "user_text", "text": text})
 }
 
+func (c *wsClient) stop() error {
+	return c.send(map[string]any{"type": "stop"})
+}
+
 func strField(ev Event, key string) string {
 	v, ok := ev[key]
 	if !ok || v == nil {

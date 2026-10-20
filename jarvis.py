@@ -235,25 +235,117 @@ def action_requires_admin_voice(action: str) -> bool:
     return bool(COMMANDS[action].get("dangerous"))
 
 
-def transcribe(whisper, wav_path: str, language: str) -> str:
-    segments, _ = whisper.transcribe(
-        wav_path,
-        language=language,
-        beam_size=1,
-        vad_filter=True,
-        initial_prompt=command_prompt(),
-        condition_on_previous_text=False,
-    )
+def _join_segments(segments) -> str:
     return " ".join(seg.text.strip() for seg in segments).strip()
 
 
-def transcribe_audio(whisper, audio: np.ndarray, language: str) -> str:
+def _stt_prompt(language: str) -> str:
+    if language == "es":
+        return (
+            "Asistente Jarvis. El usuario habla español. "
+            "Puede pedir acciones o conversar."
+        )
+    if language == "auto":
+        return (
+            "Jarvis voice assistant. The user speaks English or Spanish. "
+            "Commands or normal conversation."
+        )
+    return command_prompt()
+
+
+def transcribe(
+    whisper,
+    wav_path: str,
+    language: str,
+    *,
+    whisper_model: str = "",
+) -> str:
+    """Transcribe one utterance. ``language=auto`` picks en or es."""
+    from features.audio.stt_language import (
+        AUTO,
+        is_english_only_model,
+        language_for_transcription,
+        normalize_language_setting,
+    )
+
+    setting = normalize_language_setting(language)
+    if is_english_only_model(whisper_model):
+        if setting != "en":
+            print(
+                "[stt] modelo solo-inglés "
+                f"({whisper_model}); no puede detectar español"
+            )
+        forced = "en"
+        segments, _info = whisper.transcribe(
+            wav_path,
+            language=forced,
+            beam_size=1,
+            vad_filter=True,
+            initial_prompt=_stt_prompt(forced),
+            condition_on_previous_text=False,
+        )
+        return _join_segments(segments)
+
+    if setting != AUTO:
+        segments, _info = whisper.transcribe(
+            wav_path,
+            language=setting,
+            beam_size=1,
+            vad_filter=True,
+            initial_prompt=_stt_prompt(setting),
+            condition_on_previous_text=False,
+        )
+        return _join_segments(segments)
+
+    segments, info = whisper.transcribe(
+        wav_path,
+        language=None,
+        beam_size=1,
+        vad_filter=True,
+        initial_prompt=_stt_prompt(AUTO),
+        condition_on_previous_text=False,
+    )
+    detected = getattr(info, "language", None)
+    probs = getattr(info, "all_language_probs", None)
+    chosen = language_for_transcription(
+        AUTO,
+        whisper_model=whisper_model,
+        detected=detected,
+        probs=list(probs) if probs else None,
+    )
+    detected_base = (detected or "").split("-")[0].lower()
+    if chosen == detected_base or not detected_base:
+        text = _join_segments(segments)
+        print(f"[stt] language={chosen}")
+        return text
+
+    print(f"[stt] language={chosen} (retranscribe; detected {detected})")
+    segments, _info = whisper.transcribe(
+        wav_path,
+        language=chosen,
+        beam_size=1,
+        vad_filter=True,
+        initial_prompt=_stt_prompt(chosen),
+        condition_on_previous_text=False,
+    )
+    return _join_segments(segments)
+
+
+def transcribe_audio(
+    whisper,
+    audio: np.ndarray,
+    language: str,
+    *,
+    whisper_model: str = "",
+) -> str:
     if audio is None or len(audio) == 0:
         return ""
 
     wav = write_temp_wav(audio)
     try:
-        return transcribe(whisper, wav, language)
+        return transcribe(
+            whisper, wav, language, whisper_model=whisper_model
+        )
     finally:
         try:
             os.unlink(wav)
@@ -500,6 +592,7 @@ def process_one_command(
                 whisper,
                 normalize_audio(audio_buf),
                 cfg["language"],
+                whisper_model=cfg.get("whisper_model") or "",
             )
 
         audio, partial_text, idle_timed_out, interrupted = (
@@ -556,6 +649,7 @@ def process_one_command(
                 whisper,
                 wav,
                 cfg["language"],
+                whisper_model=cfg.get("whisper_model") or "",
             )
             print(
                 f"[timing] whisper="
@@ -618,6 +712,11 @@ def process_one_command(
             )
         finally:
             input_channel.end_turn()
+            from state.turn_gate import turn_gate
+
+            queued = turn_gate.pop_queued()
+            if queued:
+                input_channel.submit_text(queued)
             bus.set_input(input_channel.snapshot())
 
     finally:
@@ -928,6 +1027,11 @@ def run(args):
                         )
                     finally:
                         channel.end_turn()
+                        from state.turn_gate import turn_gate
+
+                        queued = turn_gate.pop_queued()
+                        if queued:
+                            channel.submit_text(queued)
                         publish_input()
                 elif channel.allows_voice():
                     # Do NOT hold the turn lock while the mic is idle-

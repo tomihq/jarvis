@@ -126,6 +126,14 @@ def test_model_ref_parses_base_url_and_key_env():
     assert ref.api_key_env == "JARVIS_LLM_API_KEY"
 
 
+def test_model_ref_parses_num_ctx():
+    ref = ModelRef.from_mapping(
+        {"provider": "ollama", "model": "big", "num_ctx": 8192},
+        fallback_model="fallback",
+    )
+    assert ref.num_ctx == 8192
+
+
 def test_http_chat_sends_bearer_when_key_env_set(monkeypatch):
     monkeypatch.setenv("JARVIS_LLM_API_KEY", "secret-token")
     captured: dict = {}

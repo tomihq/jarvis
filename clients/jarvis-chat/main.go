@@ -65,13 +65,13 @@ func initialModel(wsURL string) model {
 	ti.Focus()
 
 	return model{
-		wsURL:  wsURL,
-		input:  ti,
+		wsURL:   wsURL,
+		input:   ti,
 		streams: map[int]int{},
-		mode:   "?",
-		state:  "connecting",
-		status: "dialing " + wsURL,
-		addons: addons.Default(),
+		mode:    "?",
+		state:   "connecting",
+		status:  "dialing " + wsURL,
+		addons:  addons.Default(),
 	}
 }
 
@@ -141,6 +141,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.client.close()
 			}
 			return m, tea.Quit
+		case tea.KeyCtrlS, tea.KeyCtrlX:
+			// Stop the reply. The draft stays in the field.
+			if m.client != nil && (m.awaitingReply || m.state == "thinking" || m.state == "speaking" || m.state == "cancelling") {
+				_ = m.client.stop()
+				m.activity = "Stopping…"
+			}
+			return m, nil
 		case tea.KeyEsc:
 			if m.client != nil {
 				m.client.close()
@@ -177,10 +184,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.err = "not connected — run make start"
 				break
 			}
-			if m.hostBusy || m.awaitingReply {
-				m.err = "wait — turn in progress (voice or text shares one core)"
-				break
-			}
 			if err := m.client.submitText(text); err != nil {
 				m.err = err.Error()
 			} else {
@@ -204,6 +207,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.Text != "" {
 				m.lines = append(m.lines, line{role: "system", text: msg.Text})
 				m.rewriteViewport()
+			}
+		}
+
+	case tea.MouseMsg:
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
+			if m.ready && m.height > 0 && msg.Y >= m.height-1 {
+				if m.client != nil && (m.awaitingReply || m.state == "thinking" || m.state == "speaking") {
+					_ = m.client.stop()
+					m.activity = "Stopping…"
+				}
 			}
 		}
 
@@ -392,6 +405,18 @@ func (m *model) applyEvent(ev Event) {
 		m.activity = "Ready for more."
 		m.rewriteViewport()
 
+	case "transcript_truncate":
+		id := intField(ev, "id")
+		text := strField(ev, "text")
+		idx, ok := m.streams[id]
+		if ok && idx >= 0 && idx < len(m.lines) {
+			m.lines[idx].text = text
+			delete(m.streams, id)
+		}
+		m.awaitingReply = false
+		m.activity = "Cut short. Go ahead."
+		m.rewriteViewport()
+
 	case "transcript_abandon":
 		id := intField(ev, "id")
 		idx, ok := m.streams[id]
@@ -471,7 +496,8 @@ func (m model) View() string {
 		menuView = addons.RenderMenu(m.menu, w)
 	}
 	prompt := renderPrompt(w, m.input.View())
-	footer := renderFooter(w)
+	stoppable := m.awaitingReply || m.state == "thinking" || m.state == "speaking" || m.state == "cancelling"
+	footer := renderFooter(w, stoppable)
 
 	parts := []string{brand, "", status, rule, activity, "", feed, ""}
 	if menuView != "" {

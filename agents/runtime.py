@@ -94,13 +94,28 @@ class TurnContext:
         return "\n\n".join(parts)
 
     def build_messages(self) -> list[dict]:
-        return [
+        history = self.session.history()
+        notice = self.session.take_interrupt_line()
+        messages: list[dict] = [
             {
                 "role": "system",
                 "content": self.system_content(),
             },
-            *self.session.history(),
         ]
+        # History first, then the one-shot cut note, then the new request.
+        if (
+            notice
+            and history
+            and history[-1].get("role") == "user"
+        ):
+            messages.extend(history[:-1])
+            messages.append({"role": "system", "content": notice})
+            messages.append(history[-1])
+        else:
+            messages.extend(history)
+            if notice:
+                messages.append({"role": "system", "content": notice})
+        return messages
 
     def remember_user(self, text: str) -> None:
         self.session.remember_user(text)

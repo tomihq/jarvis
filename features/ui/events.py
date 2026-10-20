@@ -8,7 +8,9 @@ from typing import Any
 
 Listener = Callable[[dict[str, Any]], None]
 
-VALID_STATES = frozenset({"idle", "listening", "thinking", "speaking"})
+VALID_STATES = frozenset(
+    {"idle", "listening", "thinking", "speaking", "cancelling"}
+)
 
 
 class EventBus:
@@ -132,6 +134,26 @@ class EventBus:
             return
         self.emit(
             "transcript_end",
+            id=stream_id,
+            role=role,
+            text=final,
+        )
+
+    def truncate_transcript_stream(self, stream_id: int, text: str) -> None:
+        """Shown text only. Same string the session keeps after a cut."""
+        with self._lock:
+            if stream_id < 0 or stream_id >= len(self._messages):
+                return
+            msg = self._messages[stream_id]
+            msg["text"] = text or ""
+            msg.pop("streaming", None)
+            role = msg.get("role") or "assistant"
+            final = msg["text"]
+        if not final:
+            self.abandon_transcript_stream(stream_id)
+            return
+        self.emit(
+            "transcript_truncate",
             id=stream_id,
             role=role,
             text=final,

@@ -30,6 +30,7 @@ class SessionMemory:
     )
     _session_notice: str | None = field(default=None, repr=False)
     _history_hook: Any = field(default=None, repr=False)
+    _interrupt_line: str | None = field(default=None, repr=False)
 
     def attach_pending_store(
         self,
@@ -73,6 +74,42 @@ class SessionMemory:
         self._trim_messages()
         if self._history_hook is not None:
             self._history_hook("assistant", text)
+
+    def interrupt_last_assistant(self, spoken_text: str) -> str:
+        """Keep only what was spoken or shown. Stash a one-shot note.
+
+        The note is not assistant text. Empty spoken text drops the reply.
+        """
+        kept = (spoken_text or "").strip()
+        idx = None
+        previous = ""
+        for i in range(len(self.messages) - 1, -1, -1):
+            if self.messages[i].get("role") == "assistant":
+                idx = i
+                previous = self.messages[i].get("content") or ""
+                break
+        if idx is not None:
+            if kept:
+                self.messages[idx]["content"] = kept
+            else:
+                del self.messages[idx]
+        store = getattr(self, "_history_store", None)
+        if store is not None and previous:
+            store.replace_latest_content("assistant", previous, kept)
+        self._interrupt_line = (
+            "The previous reply was interrupted after these words: "
+            f"{kept or '(nothing was spoken or shown)'}. "
+            "The cut is approximate. Do not resume that reply unless asked."
+        )
+        return kept
+
+    def has_interrupt_line(self) -> bool:
+        return self._interrupt_line is not None
+
+    def take_interrupt_line(self) -> str | None:
+        line = self._interrupt_line
+        self._interrupt_line = None
+        return line
 
     # ─────────────────────────────────────────
     # Pending confirmation (via exclusive resource)
