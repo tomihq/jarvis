@@ -8,7 +8,6 @@ import config
 from config import (
     DEFAULT_TTS_VOICE,
     PIPER_BASE_URL,
-    PIPER_VOICE_URLS,
     PIPER_VOICES,
     ensure_dirs,
     piper_config_path,
@@ -38,40 +37,24 @@ def _configured_voice_id() -> str:
 
 def _download_file(url: str, dest: Path) -> bool:
     try:
-        request = urllib.request.Request(
-            url,
-            headers={"User-Agent": "jarvis-tts"},
-        )
-        with urllib.request.urlopen(request) as response, dest.open("wb") as out:
-            out.write(response.read())
+        urllib.request.urlretrieve(url, dest)
         return dest.exists() and dest.stat().st_size > 0
     except Exception as exc:
         print(f"[tts] No pude descargar {dest.name}: {exc}", file=sys.stderr)
         return False
 
 
-def _voice_download_base(voice_id: str) -> str | None:
-    custom = PIPER_VOICE_URLS.get(voice_id)
-    if custom:
-        return custom
-    locale = PIPER_VOICES.get(voice_id)
-    if not locale:
-        return None
-    return f"{PIPER_BASE_URL}/{locale}/{voice_id}"
-
-
 def ensure_piper_voice(voice_id: str | None = None) -> str | None:
     voice_id = voice_id or _configured_voice_id()
-    if voice_id not in PIPER_VOICES:
+    locale = PIPER_VOICES.get(voice_id)
+    if locale is None:
         return None
 
     model_path = piper_model_path(voice_id)
     config_path = piper_config_path(voice_id)
     ensure_dirs()
 
-    base = _voice_download_base(voice_id)
-    if base is None:
-        return None
+    base = f"{PIPER_BASE_URL}/{locale}/{voice_id}"
     if not model_path.exists():
         print(f"[tts] Descargando voz {voice_id}...")
         if not _download_file(f"{base}.onnx", model_path):
@@ -119,49 +102,12 @@ def sanitize_for_tts(text: str) -> str:
 last_spoken_text = ""
 
 
-# Breath between sentences. The voice already pauses on commas inside a line.
-SENTENCE_PAUSE_S = 0.22
-
-
 def _sentences(text: str) -> list[str]:
     import re
 
     parts = re.split(r"(?<=[.!?])\s+", text.strip())
     chunks = [part.strip() for part in parts if part.strip()]
     return chunks or [text.strip()]
-
-
-def _silence_pcm(samples: int) -> bytes:
-    if samples <= 0:
-        return b""
-    return bytes(samples * 2)
-
-
-def join_spoken_pcm(
-    parts: list[tuple[bytes, str]],
-    rate: int,
-    pause_s: float = SENTENCE_PAUSE_S,
-) -> tuple[bytes, list]:
-    """Concatenate sentence audio with a gap that belongs to no span.
-
-    A barge-in during the breath counts the sentence just finished as heard.
-    """
-    from features.audio.spoken_prefix import AudioSpan
-
-    pcm = b""
-    spans: list[AudioSpan] = []
-    frame = 0
-    gap = _silence_pcm(int(rate * pause_s))
-    last = len(parts) - 1
-    for index, (chunk, text) in enumerate(parts):
-        count = len(chunk) // 2
-        spans.append(AudioSpan(frame, frame + count, text))
-        pcm += chunk
-        frame += count
-        if index < last and gap:
-            pcm += gap
-            frame += len(gap) // 2
-    return pcm, spans
 
 
 def _synth_pcm(voice, sentence: str) -> tuple[bytes, int]:
@@ -259,28 +205,38 @@ def speak(text: str, enabled: bool = True) -> bool:
         last_spoken_text = text
         return False
 
-    from features.audio.barge import begin_listening, end_listening, poll_push_key
+    import threading
+
+    from features.audio.barge import monitor_while_speaking, poll_push_key
+    from features.audio.spoken_prefix import AudioSpan
     from features.ui.events import bus
     from state.turn_gate import turn_gate
 
     bus.begin_speak()
     turn_gate.begin_playback()
-    listening = begin_listening()
+    mic_stop = threading.Event()
+    mic = threading.Thread(
+        target=monitor_while_speaking,
+        args=(mic_stop,),
+        daemon=True,
+    )
+    mic.start()
     try:
         print(f"[jarvis] {text}")
-        pieces: list[tuple[bytes, str]] = []
+        pcm = b""
+        spans: list[AudioSpan] = []
         rate = 22050
+        frame = 0
         for sentence in _sentences(text):
             if turn_gate.cancelled:
                 break
             poll_push_key()
             chunk, rate = _synth_pcm(voice, sentence)
-            pieces.append((chunk, sentence))
-        if turn_gate.cancelled or not pieces:
-            last_spoken_text = ""
-            return True
-        pcm, spans = join_spoken_pcm(pieces, rate)
-        if not pcm:
+            count = len(chunk) // 2
+            spans.append(AudioSpan(frame, frame + count, sentence))
+            pcm += chunk
+            frame += count
+        if turn_gate.cancelled or not pcm:
             last_spoken_text = ""
             return True
         last_spoken_text = _play_pcm(pcm, rate, spans, text)
@@ -290,7 +246,7 @@ def speak(text: str, enabled: bool = True) -> bool:
         last_spoken_text = text
         return False
     finally:
-        if listening:
-            end_listening()
+        mic_stop.set()
+        mic.join(timeout=0.5)
         turn_gate.end_playback()
         bus.end_speak()

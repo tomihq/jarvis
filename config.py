@@ -53,28 +53,16 @@ DEFAULT_HOME_CITY = "Buenos Aires"
 DEFAULT_HOME_COUNTRY = "Argentina"
 DEFAULT_TIMEZONE = "America/Argentina/Buenos_Aires"
 
-# British English clone of the film voice (jgkawell/jarvis, Piper).
-# Medium matches the old voice's latency. High is the same speaker, much slower.
-DEFAULT_TTS_VOICE = "en_GB-jarvis-medium"
+DEFAULT_TTS_VOICE = "en_US-ryan-medium"
 
 # Piper voice ids from https://github.com/rhasspy/piper/blob/master/VOICES.md
-# Values are the path under PIPER_BASE_URL. Custom URLs live in PIPER_VOICE_URLS.
 PIPER_VOICES = {
-    "en_GB-jarvis-medium": "en/en_GB/jarvis/medium",
     "en_US-ryan-medium": "en/en_US/ryan/medium",
     "en_US-joe-medium": "en/en_US/joe/medium",
     "en_US-john-medium": "en/en_US/john/medium",
     "en_US-bryce-medium": "en/en_US/bryce/medium",
     "en_US-lessac-medium": "en/en_US/lessac/medium",
     "en_US-amy-medium": "en/en_US/amy/medium",
-}
-
-# Remote stem when the published filename is not "<voice_id>".
-PIPER_VOICE_URLS = {
-    "en_GB-jarvis-medium": (
-        "https://huggingface.co/jgkawell/jarvis/resolve/main/"
-        "en/en_GB/jarvis/medium/jarvis-medium"
-    ),
 }
 
 PIPER_BASE_URL = (
