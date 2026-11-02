@@ -1,0 +1,343 @@
+:root {
+  --bg: #020814;
+  --cyan: #4fd2ff;
+  --cyan-bright: #9aeeff;
+  --blue: #1a6cff;
+  --ink: #d6efff;
+  --muted: #7aa3c4;
+  --line: rgba(79, 210, 255, 0.35);
+  --panel: rgba(8, 28, 58, 0.55);
+  --err: #ff7a93;
+  --font-ui: "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "Source Code Pro", monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+.shell {
+  position: relative;
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: 1.1rem 1.25rem 1.25rem;
+}
+
+.grid-bg,
+.vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.grid-bg {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(26, 108, 255, 0.18), transparent 42%),
+    radial-gradient(circle at 50% 48%, rgba(79, 210, 255, 0.08), transparent 55%),
+    linear-gradient(rgba(40, 90, 140, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(40, 90, 140, 0.08) 1px, transparent 1px),
+    radial-gradient(ellipse at center, #061428 0%, var(--bg) 72%);
+  background-size: auto, auto, 48px 48px, 48px 48px, auto;
+}
+
+.vignette {
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+.top,
+.stage,
+.dock {
+  position: relative;
+  z-index: 1;
+}
+
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.name {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  font-size: clamp(1.05rem, 2.2vw, 1.45rem);
+  color: var(--cyan-bright);
+  text-shadow: 0 0 18px rgba(79, 210, 255, 0.55);
+}
+
+.sub,
+.link,
+.hint,
+.empty,
+.msg-role {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+}
+
+.top-meta {
+  text-align: right;
+}
+
+.clock {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: clamp(1.15rem, 2.4vw, 1.7rem);
+  letter-spacing: 0.08em;
+  color: var(--cyan-bright);
+  text-shadow: 0 0 18px rgba(79, 210, 255, 0.4);
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  min-height: 0;
+  padding: 0.25rem 0 0.75rem;
+}
+
+.orb {
+  position: relative;
+  width: min(280px, 56vw);
+  max-height: 50%;
+  aspect-ratio: 1;
+  flex: 0 1 auto;
+}
+
+.shell:has(.msg) .orb {
+  width: min(176px, 36vw);
+  max-height: 30%;
+}
+
+.orb-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.orb.is-fallback .orb-canvas {
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 40% 36%, rgba(234, 252, 255, 0.95), rgba(79, 210, 255, 0.45) 24%, rgba(26, 108, 255, 0.28) 52%, transparent 72%);
+  box-shadow: 0 0 48px rgba(79, 210, 255, 0.28);
+}
+
+.orb-label {
+  position: absolute;
+  left: 50%;
+  bottom: 7%;
+  z-index: 1;
+  transform: translateX(-50%);
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 0.68rem;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--cyan);
+  text-shadow:
+    0 0 12px rgba(79, 210, 255, 0.55),
+    0 0 18px rgba(2, 8, 20, 0.85);
+}
+
+.dialogue {
+  width: min(640px, 100%);
+  min-height: 4.5rem;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow:
+    inset 0 0 24px rgba(79, 210, 255, 0.05),
+    0 0 18px rgba(26, 108, 255, 0.12);
+  padding: 0.85rem 1rem 0.7rem;
+}
+
+.feed {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(79, 210, 255, 0.4) transparent;
+}
+
+.empty {
+  text-align: center;
+  margin: auto 0;
+  padding: 0.35rem 0;
+  text-transform: none;
+  letter-spacing: 0.04em;
+  font-size: 0.95rem;
+}
+
+.msg {
+  max-width: 92%;
+}
+
+.msg-user {
+  align-self: flex-end;
+  text-align: right;
+}
+
+.msg-assistant {
+  align-self: flex-start;
+}
+
+.msg-role {
+  margin: 0 0 0.15rem;
+  font-family: var(--font-ui);
+  font-size: 0.62rem;
+  letter-spacing: 0.16em;
+}
+
+.msg-text {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.msg-assistant .msg-text {
+  color: var(--cyan-bright);
+}
+
+.msg.is-streaming .msg-text::after {
+  content: "▍";
+  margin-left: 0.15rem;
+  color: var(--cyan);
+  animation: blink 1s steps(1) infinite;
+}
+
+.activity {
+  margin: 0.7rem 0 0;
+  color: var(--cyan);
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+}
+
+.dock {
+  width: min(640px, 100%);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.modes {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.modes button,
+.composer button {
+  border: 1px solid var(--line);
+  background: transparent;
+  padding: 0.45rem 0.8rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+
+.modes button.is-on,
+.composer button[type="submit"] {
+  background: var(--cyan);
+  color: #021018;
+  border-color: var(--cyan);
+}
+
+.modes button:disabled,
+.composer button:disabled,
+.composer input:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.hint {
+  margin: 0;
+  text-transform: none;
+  letter-spacing: 0.03em;
+  font-size: 0.8rem;
+}
+
+.composer {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.composer input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: rgba(4, 16, 40, 0.72);
+  padding: 0.7rem 0.8rem;
+  outline: none;
+}
+
+.composer input:focus {
+  border-color: var(--cyan);
+}
+
+.composer .stop {
+  border-color: var(--err);
+  color: var(--err);
+}
+
+.notice {
+  margin: 0;
+  color: var(--err);
+  font-size: 0.85rem;
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}
+
+@media (max-width: 640px) {
+  .shell {
+    padding: 0.85rem 0.75rem 1rem;
+  }
+
+  .sub {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg.is-streaming .msg-text::after {
+    animation: none;
+  }
+}
