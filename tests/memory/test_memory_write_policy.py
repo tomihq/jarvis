@@ -156,3 +156,43 @@ def test_policy_reject_does_not_force_memory_ask(tmp_path):
     assert "I'll remember" not in second.answer
     assert second.answer != MEMORY_ASK_FALLBACK
     memory_tools.clear_turn_user_text()
+
+
+def test_yes_does_not_speak_a_rejected_memory_write(tmp_path):
+    """Live failure: agreeing with a goal is not a save, and the rejection stays silent."""
+    from agents.tool_grounding import MEMORY_RULE, default_grounding
+
+    _bind(tmp_path)
+    grounding = default_grounding(set(MEMORY_RULE.tools))
+    grounding.set_pending_context(pending=False, user_text="Yes")
+    memory_tools.set_turn_user_text("Yes")
+    result = memory_tools.memory_remember(
+        "not want a predictable life",
+        kind="preference",
+        scope="user",
+        always_inject=True,
+    )
+    assert result["ok"] is False
+    assert result["code"] == CODE_NOT_AUTHORIZED
+    grounding.observe("memory_remember", result)
+
+    leaked = (
+        "It looks like the memory write was not authorized because there "
+        "was no persistence signal in the user's utterance. Let me try again. "
+        '{"name": "memory_remember", "parameters": {"always_inject":true,'
+        '"content":"not want a predictable life","kind":"preference",'
+        '"scope":"user","tags":""}}'
+    )
+    first = grounding.review(leaked, tools_used={"memory_remember"})
+    assert first.retry
+    assert "did not ask you to save" in (first.nudge or "").lower()
+
+    second = grounding.review(leaked, tools_used={"memory_remember"})
+    assert not second.retry
+    lowered = second.answer.lower()
+    assert "memory_remember" not in lowered
+    assert "authorized" not in lowered
+    assert "persistence" not in lowered
+    assert "{" not in second.answer
+    assert second.answer == "Yes."
+    memory_tools.clear_turn_user_text()

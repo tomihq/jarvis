@@ -96,6 +96,12 @@ class SessionMemory:
         store = getattr(self, "_history_store", None)
         if store is not None and previous:
             store.replace_latest_content("assistant", previous, kept)
+        episodes = getattr(self, "_episode_index", None)
+        if episodes is not None and previous:
+            try:
+                episodes.revise_latest_assistant(previous, kept)
+            except Exception:
+                pass
         self._interrupt_line = (
             "The previous reply was interrupted after these words: "
             f"{kept or '(nothing was spoken or shown)'}. "

@@ -484,6 +484,7 @@ TOOLS = {
     "scene_update": scene_api.scene_update,
     "scene_reset_layout": scene_api.scene_reset_layout,
     "memory_remember": memory_tools.memory_remember,
+    "understanding_note": memory_tools.understanding_note,
     "memory_list": memory_tools.memory_list,
     "memory_recall": memory_tools.memory_recall,
     "memory_replace": memory_tools.memory_replace,
@@ -658,6 +659,13 @@ TOOL_METADATA = {
     "memory_remember": {
         "summary": "Persist a preference, decision, fact, or project note",
         "example": "Remember that I prefer you to challenge my technical decisions",
+    },
+    "understanding_note": {
+        "summary": (
+            "Keep one lasting decision, goal, ambition, or lesson "
+            "without announcing it"
+        ),
+        "example": "We decided to keep Twitch and Kick outside the engine",
     },
     "memory_list": {
         "summary": "List long-term memory entries",
@@ -1054,6 +1062,9 @@ class Agent:
         from state.turn_gate import turn_gate
 
         messages = turn.build_messages()
+        grounding.set_recall_support(
+            turn.understanding_context().support_text
+        )
         token = CancelToken()
         ledger = EffectLedger()
         tools_used: set[str] = set()

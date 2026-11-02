@@ -11,6 +11,8 @@ from state.memory_write_policy import (
     authorize_memory_write,
 )
 from state.models import MemoryKind, MemoryScope
+from state.understanding import best_supersede_candidate
+from state.understanding_policy import authorize_understanding_note
 from tools.turn_context import (
     clear_turn_user_text,
     set_turn_user_text,
@@ -314,6 +316,88 @@ def memory_replace(
         "ok": True,
         "count": len(updated),
         "entries": [e.to_dict() for e in updated],
+    }
+
+
+_THEME_KIND: dict[str, tuple[MemoryKind, MemoryScope]] = {
+    "decision": ("decision", "memory"),
+    "goal": ("preference", "user"),
+    "project": ("project", "memory"),
+    "experience": ("fact", "memory"),
+    "ambition": ("preference", "user"),
+    "identity": ("preference", "user"),
+    "pattern": ("fact", "user"),
+    "milestone": ("fact", "memory"),
+}
+
+
+def understanding_note(
+    content: str,
+    theme: str,
+    supersedes_id: str | None = None,
+) -> dict:
+    """
+    Record one lasting decision, goal, project lesson, ambition, identity,
+    recurring pattern, or milestone in the user's own terms.
+
+    Call this when the turn establishes something that should still matter
+    later. Do not call it for commands, jokes, questions, or a single day's
+    mood. Do not announce that you stored it. Explicit "remember this"
+    still uses memory_remember. If they are dropping a current decision or
+    goal, pass supersedes_id when you know it; otherwise the host may
+    retire a nearly identical current note.
+
+    Args:
+        content: One short sentence grounded in what they just said.
+        theme: decision, goal, project, experience, ambition, identity,
+            pattern, or milestone.
+        supersedes_id: Optional id of the note this replaces.
+    """
+    text = (content or "").strip()
+    theme_norm = (theme or "").strip().lower()
+    decision = authorize_understanding_note(
+        text,
+        theme_norm,
+        turn_user_text(),
+    )
+    if not decision.ok:
+        return {
+            "ok": False,
+            "error": decision.error,
+            "code": decision.code,
+        }
+
+    kind, scope = _THEME_KIND[theme_norm]
+    store = _store()
+    superseded: list[str] = []
+    explicit = (supersedes_id or "").strip()
+    if explicit and store.mark_past(explicit):
+        superseded.append(explicit)
+    elif not explicit:
+        prior = best_supersede_candidate(
+            text,
+            theme_norm,
+            store.understanding_entries(),
+        )
+        if prior is not None and store.mark_past(prior.id):
+            superseded.append(prior.id)
+
+    entry = store.remember(
+        text,
+        kind=kind,
+        tags=[f"understanding:{theme_norm}"],
+        source=_default_source,
+        always_inject=False,
+        scope=scope,
+        theme=theme_norm,
+        status="current",
+    )
+    for old_id in superseded:
+        store.mark_past(old_id, superseded_by=entry.id)
+    return {
+        "ok": True,
+        "entry": entry.to_dict(),
+        "superseded": superseded,
     }
 
 

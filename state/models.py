@@ -33,12 +33,20 @@ class MemoryEntry:
     created_at: str = ""
     always_inject: bool = False
     scope: MemoryScope = "memory"
+    # Understanding notes only. Empty theme = ordinary memory.
+    theme: str = ""
+    status: str = "current"
+    updated_at: str = ""
+    superseded_by: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> MemoryEntry:
+        status = str(data.get("status") or "current")
+        if status not in ("current", "past"):
+            status = "current"
         return cls(
             id=str(data["id"]),
             kind=data["kind"],
@@ -48,6 +56,10 @@ class MemoryEntry:
             created_at=str(data.get("created_at") or ""),
             always_inject=bool(data.get("always_inject", False)),
             scope=migrate_memory_scope(data),
+            theme=str(data.get("theme") or "").strip().lower(),
+            status=status,
+            updated_at=str(data.get("updated_at") or ""),
+            superseded_by=str(data.get("superseded_by") or ""),
         )
 
 

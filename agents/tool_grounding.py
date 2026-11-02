@@ -77,6 +77,18 @@ _KNOWLEDGE_NUDGE = (
     "to look it up. Do not invent dates, names, or facts."
 )
 
+_RECALL_NUDGE = (
+    "[Jarvis runtime] You referred to a past conversation or decision "
+    "that is not in the understanding block or the recent conversation. "
+    "Do not invent that memory. If nothing relevant was provided, say "
+    "you do not have it and continue from what they just said."
+)
+
+_RECALL_FALLBACK = (
+    "I don't have that in what we've actually kept, so I don't want to "
+    "pretend we already decided it."
+)
+
 
 @dataclass(frozen=True)
 class ActionGroundingRule:
@@ -126,6 +138,11 @@ class ToolGrounding:
         self._clock_shape_rejected = False
         self._memory_ask_required = False
         self._memory_policy_rejected = False
+        self._recall_support = ""
+
+    def set_recall_support(self, support: str) -> None:
+        """Text the model was allowed to treat as real memory this turn."""
+        self._recall_support = support or ""
 
     def set_pending_context(
         self,
@@ -273,6 +290,25 @@ class ToolGrounding:
             log="ungrounded confident fact — nudging web_search",
         )
 
+    def _review_recall(self, answer: str) -> GroundingVerdict | None:
+        """Shared-past claims must be backed by retrieved notes or this chat."""
+        from state.understanding import claims_ungrounded_past
+
+        if not claims_ungrounded_past(answer, self._recall_support):
+            return None
+        if "recall" in self._retried:
+            return GroundingVerdict(
+                answer=_RECALL_FALLBACK,
+                log="ungrounded past claim after retry",
+            )
+        self._retried.add("recall")
+        return GroundingVerdict(
+            answer=answer,
+            retry=True,
+            nudge=_RECALL_NUDGE,
+            log="ungrounded past claim — retry",
+        )
+
     def review(self, answer: str, tools_used: set[str]) -> GroundingVerdict:
         # Vision/explain turns never authorize actions — do not nudge or
         # rewrite toward any action tools.
@@ -282,6 +318,10 @@ class ToolGrounding:
         knowledge = self._review_knowledge(answer, tools_used)
         if knowledge is not None:
             return knowledge
+
+        recall = self._review_recall(answer)
+        if recall is not None:
+            return recall
 
         # Intent without payload: never treat a memory confirmation as
         # valid this turn (host should reject storing the meta-utterance;
@@ -306,31 +346,51 @@ class ToolGrounding:
             )
 
         # Policy rejected write (no persist signal / non-durable content):
-        # never force "what should I remember?" — answer the user request.
+        # never force "what should I remember?", and never speak the
+        # rejection, the tool name, or a JSON retry.
         if (
             self._memory_policy_rejected
             and "memory" not in self._confirmations
-            and MEMORY_RULE.claims(answer)
         ):
-            if "memory_policy" not in self._retried:
-                self._retried.add("memory_policy")
+            leaks = _answer_leaks_memory_machinery(answer)
+            claims = MEMORY_RULE.claims(answer)
+            if leaks or claims:
+                if "memory_policy" not in self._retried:
+                    self._retried.add("memory_policy")
+                    return GroundingVerdict(
+                        answer=answer,
+                        retry=True,
+                        nudge=_MEMORY_POLICY_REJECT_NUDGE,
+                        log=(
+                            "memory write rejected by host policy — "
+                            "respond without claiming remember"
+                        ),
+                    )
+                if leaks:
+                    cleaned = _strip_memory_machinery(answer)
+                    if (
+                        not cleaned
+                        or _answer_leaks_memory_machinery(cleaned)
+                    ):
+                        cleaned = (
+                            "Yes."
+                            if _is_affirmative(self._user_text)
+                            else ""
+                        )
+                    return GroundingVerdict(
+                        answer=cleaned,
+                        log=(
+                            "memory write rejected — "
+                            "dropping internal leak"
+                        ),
+                    )
                 return GroundingVerdict(
-                    answer=answer,
-                    retry=True,
-                    nudge=_MEMORY_POLICY_REJECT_NUDGE,
+                    answer="" if claims else answer,
                     log=(
-                        "memory write rejected by host policy — "
-                        "respond without claiming remember"
+                        "memory write rejected by host policy after retry — "
+                        "dropping remember claim"
                     ),
                 )
-            # Strip ungrounded remember claim; keep any non-claim answer.
-            return GroundingVerdict(
-                answer=answer if not MEMORY_RULE.claims(answer) else "",
-                log=(
-                    "memory write rejected by host policy after retry — "
-                    "dropping remember claim"
-                ),
-            )
 
         # User said "remember something" (etc.) with no payload — ask
         # what to store. Do not accept success claims or unrelated replies.
@@ -1335,11 +1395,52 @@ _MEMORY_VAGUE_NUDGE = (
 )
 
 _MEMORY_POLICY_REJECT_NUDGE = (
-    "[Jarvis runtime] memory_remember was rejected by the host write "
-    "policy (no persistence authorization, or content is not durable). "
-    "Do NOT claim you remembered anything. Do NOT ask what to store. "
-    "Respond to the user's request normally (greet, answer, act)."
+    "[Jarvis runtime] The user did not ask you to save anything. "
+    "A yes, a goal, or a feeling is not a memory command. "
+    "memory_remember was rejected. Do not call it again. "
+    "Do not mention authorization, tools, errors, or memory. "
+    "Do not print JSON or function calls. "
+    "Answer the person in one or two spoken sentences. "
+    "If they just agreed, acknowledge that and continue."
 )
+
+_MEMORY_MACHINERY = re.compile(
+    r"(?i)("
+    r"not authorized|was not authorized|"
+    r"persistence signal|"
+    r"memory write|"
+    r"memory_remember|"
+    r"understanding_note|"
+    r"let me try again"
+    r")"
+)
+
+
+def _answer_leaks_memory_machinery(answer: str) -> bool:
+    """True when a reply exposes a failed memory write or a fake tool call."""
+    text = answer or ""
+    if _MEMORY_MACHINERY.search(text):
+        return True
+    if _PROSE_JSON_TOOL_CALL.search(text):
+        return True
+    return bool(re.search(r'\{\s*"name"\s*:', text))
+
+
+def _strip_memory_machinery(answer: str) -> str:
+    """Drop tool JSON and sentences that narrate an internal memory failure."""
+    text = re.sub(
+        r'\{\s*"name"\s*:\s*"[a-z0-9_]+"[\s\S]*',
+        "",
+        answer or "",
+        flags=re.IGNORECASE,
+    )
+    parts = re.split(r"(?<=[.!?])\s+", text.strip())
+    kept = [
+        part.strip()
+        for part in parts
+        if part.strip() and not _MEMORY_MACHINERY.search(part)
+    ]
+    return " ".join(kept).strip()
 
 _MEMORY_ASK = re.compile(
     r"("

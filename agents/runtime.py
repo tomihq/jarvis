@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from agents.prompt_builder import ContextBuilder, TurnContextBundle
 from config import DEFAULT_TIMEZONE, DEFAULT_USER_NAME
 from state.jarvis_state import JarvisState
+from state.understanding import UnderstandingContext, assemble_understanding
 from tools.datetime_convert import get_current_datetime_payload
 
 
@@ -18,6 +20,7 @@ class TurnContext:
     cfg: dict
     actor: str = "general"
     bundle: TurnContextBundle | None = None
+    _understanding: UnderstandingContext | None = field(default=None, repr=False)
 
     @property
     def session(self):
@@ -75,6 +78,12 @@ class TurnContext:
         if learn:
             parts.append(learn)
 
+        understood = self.understanding_context()
+        # Standing notes change only when memory changes — keep them in the
+        # cacheable prefix. Per-turn hits and care notes stay at the end.
+        if understood.current:
+            parts.append(understood.current)
+
         # 3) Changes every turn: keep last so the prefix above stays cached.
         parts.append(f"Current datetime (local): {clock['local']}")
         parts.append(f"Current datetime (UTC): {clock['utc']}")
@@ -91,7 +100,47 @@ class TurnContext:
             )
             parts.append(active_line)
 
+        if understood.past:
+            parts.append(understood.past)
+        if understood.crisis:
+            parts.append(understood.crisis)
+
         return "\n\n".join(parts)
+
+    def understanding_context(self) -> UnderstandingContext:
+        """Current portrait plus past that is relevant to the latest user turn."""
+        if self._understanding is not None:
+            return self._understanding
+
+        history = self.session.history()
+        utterance = ""
+        for message in reversed(history):
+            if message.get("role") == "user":
+                utterance = message.get("content") or ""
+                break
+        recent = "\n".join(
+            (message.get("content") or "")
+            for message in history
+            if message.get("content")
+        )
+        notes = self.state.long_term.understanding_entries()
+        episodes: list[Any] = []
+        index = getattr(self.session, "_episode_index", None)
+        if index is not None:
+            from state.understanding_policy import continuity_applies
+
+            if continuity_applies(utterance):
+                try:
+                    episodes = index.search(utterance)
+                except Exception:
+                    episodes = []
+        self._understanding = assemble_understanding(
+            utterance,
+            notes,
+            episodes,
+            recent_text=recent,
+        )
+        return self._understanding
 
     def build_messages(self) -> list[dict]:
         history = self.session.history()

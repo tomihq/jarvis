@@ -157,8 +157,10 @@ def test_personality_notices_humor_and_pushes_back_once():
     lowered = personality.lower()
     assert "if you are unsure it is a joke, take it literally" in lowered
     assert "one specific objection per turn" in lowered
-    assert 'no "sir"' in lowered
+    assert 'do not force "sir"' in lowered
     assert "personality never replaces a tool call" in system.lower()
+    assert "understanding over time" in system.lower()
+    assert "understanding_note" in system.lower()
 
 
 def test_filter_tools_all_packs_when_no_ids():

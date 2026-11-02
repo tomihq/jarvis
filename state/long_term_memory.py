@@ -33,9 +33,14 @@ class LongTermMemory:
         source: str = "unknown",
         always_inject: bool = False,
         scope: MemoryScope | None = None,
+        theme: str = "",
+        status: str = "current",
+        superseded_by: str = "",
     ) -> MemoryEntry:
         resolved = scope or ("user" if kind == "preference" else "memory")
         now = datetime.now().astimezone().isoformat()
+        theme_norm = (theme or "").strip().lower()
+        status_norm = status if status in ("current", "past") else "current"
         entry = MemoryEntry(
             id=str(uuid.uuid4()),
             kind=kind,
@@ -45,6 +50,10 @@ class LongTermMemory:
             created_at=now,
             always_inject=always_inject,
             scope=resolved,
+            theme=theme_norm,
+            status=status_norm,
+            updated_at=now if theme_norm else "",
+            superseded_by=superseded_by or "",
         )
         with self._lock:
             self._entries.append(entry)
@@ -198,6 +207,26 @@ class LongTermMemory:
             "content. Personality tone lives in personality.md — do not "
             "confuse that file with USER memory entries."
         )
+
+    def understanding_entries(self) -> list[MemoryEntry]:
+        """Notes written as evolving personal/project understanding."""
+        with self._lock:
+            return [e for e in self._entries if (e.theme or "").strip()]
+
+    def mark_past(self, entry_id: str, *, superseded_by: str = "") -> bool:
+        """A newer decision or goal replaces this one. The row stays."""
+        now = datetime.now().astimezone().isoformat()
+        with self._lock:
+            for entry in self._entries:
+                if entry.id != entry_id:
+                    continue
+                entry.status = "past"
+                entry.updated_at = now
+                if superseded_by:
+                    entry.superseded_by = superseded_by
+                self._save()
+                return True
+        return False
 
     def get(self, entry_id: str) -> MemoryEntry | None:
         with self._lock:

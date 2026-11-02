@@ -84,13 +84,27 @@ class JarvisState:
         sessions_db_path: Path | None,
     ) -> None:
         try:
+            from state.episode_index import EpisodeIndex
             from state.session_history import SessionHistoryStore
 
             db = sessions_db_path or (_config.SESSIONS_DIR / "history.db")
             hist = SessionHistoryStore(db)
-            mem.attach_history_hook(hist.append)
-            # Stash for tools.bind
+            episodes = EpisodeIndex(db.with_name("episodes.sqlite"), hist)
+
+            def _remember(role: str, text: str) -> None:
+                saved = hist.append(role, text)
+                if not saved:
+                    return
+                turn_id, created_at = saved
+                try:
+                    episodes.observe(turn_id, role, text, created_at)
+                except Exception:
+                    pass
+
+            mem.attach_history_hook(_remember)
+            # Stash for tools.bind and retrieval.
             mem._history_store = hist  # type: ignore[attr-defined]
+            mem._episode_index = episodes  # type: ignore[attr-defined]
         except Exception:
             pass
 

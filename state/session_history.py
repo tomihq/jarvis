@@ -49,17 +49,38 @@ class SessionHistoryStore:
             )
             self._conn.commit()
 
-    def append(self, role: str, text: str) -> None:
+    def append(self, role: str, text: str) -> tuple[int, str] | None:
         content = (text or "").strip()
         if not content:
-            return
+            return None
         now = datetime.now(timezone.utc).isoformat()
         with self._lock:
-            self._conn.execute(
+            cur = self._conn.execute(
                 "INSERT INTO turns (role, content, created_at) VALUES (?, ?, ?)",
                 (role, content, now),
             )
             self._conn.commit()
+            return int(cur.lastrowid), now
+
+    def turns_after(
+        self,
+        after_id: int,
+        *,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """Oldest-first turns with id greater than after_id."""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT id, role, content, created_at
+                FROM turns
+                WHERE id > ?
+                ORDER BY id ASC
+                LIMIT ?
+                """,
+                (int(after_id), int(limit)),
+            ).fetchall()
+            return [dict(row) for row in rows]
 
     def replace_latest_content(self, role: str, old: str, new: str) -> None:
         """Drop unspoken text from search. The feed and the index stay aligned."""

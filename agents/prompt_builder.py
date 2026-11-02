@@ -278,6 +278,7 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
         id="memory",
         tools=(
             "memory_remember",
+            "understanding_note",
             "memory_list",
             "memory_recall",
             "memory_replace",
