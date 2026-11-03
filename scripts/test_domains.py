@@ -89,6 +89,7 @@ _PATH_RULES: list[tuple[str, tuple[str, ...]]] = [
     ("features/ui/", ("session",)),
     ("scripts/wait_core.py", ("session",)),
     # Integrations
+    ("tools/browser.py", ("system", "agents")),
     ("tools/spotify.py", ("integrations",)),
     ("tools/tv.py", ("integrations",)),
     ("tools/scene.py", ("integrations",)),

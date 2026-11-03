@@ -11,6 +11,8 @@ from __future__ import annotations
 SIDE_EFFECT_TOOLS: frozenset[str] = frozenset(
     {
         "execute",
+        "browser_open",
+        "browser_use",
         "execute_readonly",
         "processes",
         "computer_find",

@@ -47,7 +47,10 @@ def test_command_does_not_pull_biography_or_architecture(tmp_path):
     state.session.remember_user("Abrí Firefox")
     text = TurnContext(state=state, cfg={}).system_content()
     assert "[current/" not in text
-    assert "Twitch" not in text
+    # "Twitch" also appears in browser instructions. The stored decision
+    # and the biography must still stay out of a plain open-app command.
+    assert _DECISION not in text
+    assert "Live Engine" not in text
     assert "build meaningful things" not in text
 
 

@@ -40,6 +40,8 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     system = next(p for p in TOOL_PROMPT_PACKS if p.id == "system")
     assert "execute" in system.tools
     assert "execute_readonly" in system.tools
+    assert "browser_open" in system.tools
+    assert "browser_use" in system.tools
     assert system.prompt_file == "tools/system.txt"
 
     scene = next(p for p in TOOL_PROMPT_PACKS if p.id == "scene")

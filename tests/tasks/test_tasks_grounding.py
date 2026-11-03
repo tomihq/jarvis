@@ -296,6 +296,30 @@ def test_relative_due_for_stated_clock_retries_then_falls_back():
     assert "relative" not in final.answer
 
 
+def test_tool_call_confirm_failure_is_not_a_reminder():
+    """Live bug: confirming execute(brave) was spoken as a reminder."""
+    grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
+    grounding.observe(
+        "tasks_confirm_pending",
+        {
+            "ok": False,
+            "kind": "tool_call",
+            "error": "Executable not found on PATH: brave",
+            "args": {
+                "tool": "execute",
+                "arguments": {"command": "brave"},
+            },
+        },
+    )
+    verdict = grounding.review(
+        "Done.",
+        tools_used={"tasks_confirm_pending"},
+    )
+    assert "reminder" not in verdict.answer.lower()
+    assert "isn't available" in verdict.answer
+    assert "PATH" not in verdict.answer
+
+
 def test_confirm_failure_no_done():
     grounding = ToolGrounding([TASKS_RULE], set(TASKS_RULE.tools))
     grounding.observe(

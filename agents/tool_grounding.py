@@ -876,6 +876,17 @@ def _fire_clock(fire_at: str) -> str:
     )
 
 
+def browser_action_confirmation(result: dict) -> str | None:
+    speech = str(result.get("speech") or "").strip()
+    if speech:
+        return speech
+    if result.get("ok") is not True:
+        return "I couldn't do that in the browser."
+    if result.get("mode") == "app":
+        return "Opened the browser."
+    return "Done."
+
+
 def spotify_play_confirmation(result: dict) -> str:
     if result.get("error"):
         return f"Couldn't play that: {result['error']}"
@@ -911,6 +922,40 @@ def tv_stremio_confirmation(result: dict) -> str:
 
 
 _APOS = r"['\u2019]?"
+
+
+BROWSER_RULE = ActionGroundingRule(
+    name="browser",
+    tools=frozenset({"browser_open", "browser_use"}),
+    claim_pattern=re.compile(
+        r"("
+        r"\b(opened|opening|abr[ií])\b.{0,50}\b"
+        r"(brave|firefox|chrome|browser|navegador|twitch)\b|"
+        r"\b(on|en)\s+twitch\b|"
+        r"\blive stream\b|"
+        r"\bstream en vivo\b|"
+        r"\bI(" + _APOS + r"ll| will)\s+run\s+brave\b"
+        r")",
+        re.IGNORECASE,
+    ),
+    nudge=(
+        "[Jarvis runtime] You claimed a browser action without the "
+        "matching tool. Opening the browser app is browser_open "
+        "(no page). Doing something in the browser is browser_use: "
+        "action=twitch target=<username> for a live stream, "
+        "action=search for a web search, action=page for a URL. "
+        "Do not use execute, reminders, or memory. Then confirm "
+        "from the tool result only."
+    ),
+    fallback=(
+        "I didn't do that in the browser yet. Tell me the page or "
+        "the streamer and I'll do it."
+    ),
+    confirmers={
+        "browser_open": browser_action_confirmation,
+        "browser_use": browser_action_confirmation,
+    },
+)
 
 
 SPOTIFY_RULE = ActionGroundingRule(
@@ -1048,6 +1093,10 @@ def tasks_propose_confirmation(result: dict) -> str | None:
 
 def tasks_confirm_pending_confirmation(result: dict) -> str | None:
     kind = str(result.get("kind") or "")
+    if kind == "tool_call":
+        from state.confirmation import tool_call_result_speech
+
+        return tool_call_result_speech(result)
     if kind in {"delete_reminders", "delete_tasks"}:
         return reminders_cancel_confirmation(result)
     if kind == "complete_task":
@@ -1523,6 +1572,7 @@ MEMORY_RULE = ActionGroundingRule(
 DEFAULT_RULES: list[ActionGroundingRule] = [
     SPOTIFY_RULE,
     TV_RULE,
+    BROWSER_RULE,
     TASKS_RULE,
     MEMORY_RULE,
 ]

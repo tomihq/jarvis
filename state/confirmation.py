@@ -427,16 +427,40 @@ def _ensure_tool_call_handler() -> None:
         )
 
 
+def _friendly_action_error(error: str) -> str:
+    low = (error or "").lower()
+    if (
+        "executable not found" in low
+        or "not found on path" in low
+        or "command not found" in low
+    ):
+        return "I couldn't open that — it isn't available right now."
+    if (
+        "unexpected keyword" in low
+        or "got an unexpected" in low
+        or "required positional argument" in low
+    ):
+        return "Something went wrong on my side. Try again."
+    return f"Couldn't do that: {error or 'error'}"
+
+
+def tool_call_result_speech(result: dict[str, Any]) -> str:
+    """What to say after a confirmed non-reminder tool call."""
+    args = result.get("args") if isinstance(result.get("args"), dict) else {}
+    name = str(args.get("tool") or "")
+    if result.get("ok") is not True:
+        return _friendly_action_error(str(result.get("error") or "error"))
+    if name == "execute":
+        return "Done."
+    label = (name or "that").replace("_", " ")
+    return f"Done — {label}."
+
+
 def _tool_call_speech_ok(
     snapshot: dict[str, Any],
     result: dict[str, Any],
 ) -> str | None:
-    if result.get("ok") is False:
-        return f"Couldn't do that: {result.get('error', 'error')}"
-    name = str(
-        (snapshot.get("args") or {}).get("tool")
-        or snapshot.get("tool")
-        or "that"
-    )
-    label = name.replace("_", " ")
-    return f"Done — {label}."
+    payload = dict(result)
+    if not isinstance(payload.get("args"), dict):
+        payload["args"] = snapshot.get("args") or {}
+    return tool_call_result_speech(payload)

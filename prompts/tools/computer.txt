@@ -72,8 +72,11 @@ OPENING APPLICATIONS
 To open / launch / start an application by name, prefer the system
 tools (system_info, execute_readonly, execute, processes) — not
 computer_click_visual. "Open X" means launch a new instance via
-execute even if X is already running. Use computer tools for UI
-inside apps (new tab, click, type) — not for launching the app.
+execute even if X is already running. Opening the browser app is
+browser_open. Doing something in the browser (a page, a search,
+a Twitch stream) is browser_use, not execute and not a click on
+a dock icon. Use computer tools for other UI inside apps (click,
+type) — not for launching the browser or for those browser tasks.
 
 VISUAL ACTIONS
 
