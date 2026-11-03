@@ -13,7 +13,7 @@ from tools.registry import weather
 from tools.calendar import _get_service, _parse_datetime
 from tools.web_search import web_search
 from tools.web_fetch import web_fetch
-from tools.browser import browser_open, browser_use
+from tools.browser import browser_open, browser_use, twitch_watch
 from tools import scene as scene_api
 from tools import spotify as spotify_api
 from tools import tv as tv_api
@@ -473,6 +473,7 @@ TOOLS = {
     "processes": processes,
     "browser_open": browser_open,
     "browser_use": browser_use,
+    "twitch_watch": twitch_watch,
     "computer_find": computer_find,
     "computer_click": computer_click,
     "computer_type": computer_type,
@@ -577,9 +578,13 @@ TOOL_METADATA = {
     },
     "browser_use": {
         "summary": (
-            "Do something in the browser: open a page, search, "
-            "or look up a live Twitch stream"
+            "Open a page or a search the person will look at. "
+            "Not for answering a question."
         ),
+        "example": "Open the YouTube page",
+    },
+    "twitch_watch": {
+        "summary": "Open Twitch search for a channel or live stream",
         "example": "Put MattGael on Twitch",
     },
     "processes": {

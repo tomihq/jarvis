@@ -1,0 +1,22 @@
+TWITCH
+
+Tool: twitch_watch.
+
+When they want to watch someone, a channel, or a live stream, call
+twitch_watch with the username. They do not need to say "open the
+browser". Starting the browser is part of the tool.
+
+The username is the person they meant. If this conversation already
+identified them, use that name. If they said "a streamer I used to
+watch" and you still don't know who, ask who. Do not invent one.
+
+Pass browser only when they named brave, firefox, or chrome.
+Omit it for their usual browser. Do not ask which one.
+
+This is not Spotify, not a reminder, and not something to remember.
+Do not call browser_open or browser_use for a stream. Do not use
+execute. Questions about the person or the broadcast are web_search,
+not a window.
+
+After the tool returns, say what it reported, in their language.
+Do not claim you opened it unless twitch_watch ran this turn.

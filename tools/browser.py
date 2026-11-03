@@ -1,9 +1,11 @@
-"""Two different browser intents.
+"""Launch a browser window.
 
-Opening the browser launches the application and stops.
-Using the browser does something in it (a page, a search, a Twitch
-stream). Starting the app, when needed, is part of that action —
-it is not the thing the user asked for.
+This is infrastructure. Search, reading, and the decision to
+investigate live in other tools. Callers here have already decided
+the person should see a window: the browser itself, a page, a search
+in front of them, or a Twitch lookup. This module does not keep a
+catalog of sites and does not read the utterance. It opens the https
+URL, query, or username the caller already resolved.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ _LABELS = {
     "chrome": "Chrome",
 }
 
+# Binary names on this machine. Not a guess about the user's sentence.
 _ALIASES = {
     "brave": "brave",
     "brave browser": "brave",
@@ -52,15 +55,16 @@ _ACTIONS = {
     "stream": "twitch",
 }
 
-_SPANISH = re.compile(
-    r"[áéíóúñ¿¡]|\b("
-    r"pon[eé]|abr[ií]|abre|abrir|busca|busc[aá]|navegador|"
-    r"en\s+twitch|el\s+stream"
-    r")\b",
-    re.IGNORECASE,
-)
+# twitch/stream still launch a lookup if a caller sends them.
+# The tool the model should use for a stream is twitch_watch.
+BrowserAction = Literal["page", "search"]
 
-BrowserAction = Literal["page", "search", "twitch"]
+_NEEDS_URL = (
+    "target must be an https URL you already resolved. "
+    "Decide the address yourself, or web_search, then call "
+    "browser_use again with that URL. Do not ask the user "
+    "which site or which browser."
+)
 
 
 def _which(name: str) -> str | None:
@@ -98,14 +102,8 @@ def _present(pid: int, argv: list[str], before_ids: set[int]) -> dict:
         return {"ok": False, "error": str(exc)}
 
 
-def _spanish(text: str) -> bool:
-    return bool(_SPANISH.search(text or ""))
-
-
-def _normalize_browser(name: str | None) -> str | None:
-    if name is None:
-        return None
-    key = re.sub(r"\s+", " ", str(name).strip().lower().replace("_", " "))
+def _family(name: str | None) -> str | None:
+    key = re.sub(r"\s+", " ", str(name or "").strip().lower().replace("_", " "))
     if not key:
         return None
     return _ALIASES.get(key)
@@ -117,10 +115,10 @@ def _normalize_action(action: str | None) -> str | None:
 
 
 def twitch_search(name: str) -> tuple[str, str]:
-    """Twitch search URL for a username, plus the name as the user said it."""
+    """Search URL for a username the model already identified."""
     raw = str(name or "").strip().lstrip("@")
     if not raw:
-        raise ValueError("empty")
+        raise ValueError("needs_target")
     return f"https://www.twitch.tv/search?term={quote(raw)}", raw
 
 
@@ -128,10 +126,20 @@ def _http_url(url: str) -> str:
     raw = str(url or "").strip()
     parsed = urlparse(raw)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError("not a web page")
+        raise ValueError("needs_url")
     if any(ch in raw for ch in ("\n", "\r", "\x00")):
-        raise ValueError("not a web page")
+        raise ValueError("needs_url")
     return raw
+
+
+def _as_http_url(target: str) -> str:
+    """Accept an https URL, or a host the model already wrote (with a dot)."""
+    raw = str(target or "").strip()
+    if raw.startswith("http://") or raw.startswith("https://"):
+        return _http_url(raw)
+    if " " not in raw and "." in raw and not raw.startswith(("/", ".")):
+        return _http_url("https://" + raw)
+    raise ValueError("needs_url")
 
 
 def _first_binary(names: tuple[str, ...]) -> str | None:
@@ -146,11 +154,12 @@ def _resolve_argv(
     browser: str | None,
     url: str | None,
 ) -> tuple[list[str], str]:
-    """Argv that opens ``url`` (or just the app) and a short label."""
-    named = _normalize_browser(browser)
-    if browser and str(browser).strip() and named is None:
-        raise ValueError("unknown browser")
+    """Argv that opens ``url`` (or just the app) and a short label.
 
+    A name that is not Brave, Firefox, or Chrome means their usual
+    browser. It is never executed as a program, and it is not a question.
+    """
+    named = _family(browser)
     if named:
         binary = _first_binary(_CANDIDATES[named])
         if not binary:
@@ -175,58 +184,29 @@ def _resolve_argv(
     raise FileNotFoundError("browser")
 
 
-def _speech(
-    *,
-    spanish: bool,
-    ok: bool,
-    label: str,
-    mode: str,
-    display: str,
-    error: str = "",
-) -> str:
-    browser = label if label not in {"", "the browser"} else ""
-    if not ok:
-        if error == "unknown browser":
-            if spanish:
-                return "No sé cuál navegador."
-            return "I couldn't tell which browser you meant."
-        if error == "unknown action":
-            if spanish:
-                return "No sé qué hacer en el navegador."
-            return "I don't know what to do in the browser."
-        if error == "empty":
-            if mode == "twitch":
-                if spanish:
-                    return "¿A quién busco en Twitch?"
-                return "Who should I look up on Twitch?"
-            if spanish:
-                return "¿Qué busco?"
-            return "What should I look up?"
-        if error == "not a web page":
-            if spanish:
-                return "Esa no es una página que pueda abrir."
-            return "That isn't a page I can open."
-        if spanish:
-            if browser:
-                return f"No pude abrir {browser}. No está disponible ahora."
-            return "No pude usar el navegador."
-        if browser:
-            return f"I couldn't open {browser} — it isn't available right now."
-        return "I couldn't use the browser."
+def _unavailable(label: str) -> str:
+    if label and label != "the browser":
+        return f"I couldn't open {label} — it isn't available right now."
+    return "I couldn't use the browser."
 
-    if mode == "twitch":
-        if spanish:
-            return f"Busqué el stream en vivo de {display} en Twitch."
-        return f"Searching Twitch for {display}'s live stream."
-    if mode == "web_search":
-        if spanish:
-            return f'Busqué "{display}" en el navegador.'
-        return f'Searching for "{display}" in the browser.'
-    if mode == "url":
-        return "Abrí esa página." if spanish else "Opened that page."
-    if spanish:
-        return f"Abrí {browser}." if browser else "Abrí el navegador."
-    return f"Opened {browser}." if browser else "Opened the browser."
+
+def _model_fix(code: str, *, tool: str = "browser_use") -> dict:
+    if code == "needs_target":
+        if tool == "twitch_watch":
+            error = (
+                "username is empty. Pass the person they meant and "
+                "call twitch_watch again. Do not ask them to rephrase "
+                "it as a URL."
+            )
+        else:
+            error = (
+                "target is empty. Pass the query they meant, then "
+                "call browser_use again. Do not ask them to rephrase "
+                "it as a URL."
+            )
+    else:
+        error = _NEEDS_URL
+    return {"ok": False, "code": code, "error": error}
 
 
 def _launch(
@@ -234,21 +214,14 @@ def _launch(
     browser: str | None,
     url: str | None,
     mode: str,
-    display: str,
-    spanish: bool,
+    detail: str = "",
 ) -> dict:
     try:
         argv, label = _resolve_argv(browser, url)
     except FileNotFoundError as exc:
         missing = str(exc).strip() or "browser"
         label = _LABELS.get(missing, "")
-        speech = _speech(
-            spanish=spanish,
-            ok=False,
-            label=label,
-            mode=mode,
-            display=display,
-        )
+        speech = _unavailable(label)
         return {
             "ok": False,
             "error": speech,
@@ -256,29 +229,12 @@ def _launch(
             "browser": label or missing,
             "mode": mode,
         }
-    except ValueError as exc:
-        code = str(exc) or "not a web page"
-        speech = _speech(
-            spanish=spanish,
-            ok=False,
-            label="",
-            mode=mode,
-            display=display,
-            error=code,
-        )
-        return {"ok": False, "error": speech, "speech": speech, "mode": mode}
 
     before = _window_ids()
     try:
         pid = _spawn(argv)
     except OSError:
-        speech = _speech(
-            spanish=spanish,
-            ok=False,
-            label=label if label != "the browser" else "",
-            mode=mode,
-            display=display,
-        )
+        speech = _unavailable(label if label != "the browser" else "")
         return {
             "ok": False,
             "error": speech,
@@ -288,19 +244,14 @@ def _launch(
         }
 
     presented = _present(pid, argv, before)
-    speech = _speech(
-        spanish=spanish,
-        ok=True,
-        label=label,
-        mode=mode,
-        display=display,
-    )
     return {
         "ok": True,
-        "speech": speech,
         "url": url or "",
         "mode": mode,
         "browser": label,
+        "detail": detail,
+        "twitch": detail if mode == "twitch" else "",
+        "query": detail if mode == "web_search" else "",
         "argv": argv,
         "pid": pid,
         "presented": presented,
@@ -311,26 +262,19 @@ def browser_open(browser: str | None = None) -> dict:
     """
     Launch the browser application and stop.
 
-    Use only when the user asked to open the browser itself
-    ("open Brave", "abrí el navegador") and did not ask for a page,
-    a search, or a stream. This does not navigate.
+    Use when they want the browser itself and did not ask for a page,
+    a search to look at, or a stream. Answering a question is
+    web_search and web_fetch, not this tool.
 
-    To do something in the browser, call browser_use instead.
-    Do not use execute for the browser, and do not set a reminder.
+    To show a page or a search, call browser_use. To watch a channel,
+    call twitch_watch. Do not use execute, and do not set a reminder.
 
     Args:
-        browser: brave, firefox, or chrome when they named one.
-            Omit to open the usual browser.
+        browser: brave, firefox, or chrome when they named that brand.
+            Omit it for their usual browser. Anything else is also
+            their usual browser — do not ask which one.
     """
-    from tools.turn_context import turn_user_text
-
-    return _launch(
-        browser=browser,
-        url=None,
-        mode="app",
-        display="",
-        spanish=_spanish(turn_user_text()),
-    )
+    return _launch(browser=browser, url=None, mode="app")
 
 
 def browser_use(
@@ -339,73 +283,68 @@ def browser_use(
     browser: str | None = None,
 ) -> dict:
     """
-    Do something in the browser. This is not "open the browser".
+    Open a page or a search the person will look at.
 
-    The host starts the browser if it has to, then does the action.
-    Do not also call browser_open. Do not use execute, computer
-    clicks, reminders, or memory.
+    This is a window, not an answer. A question is web_search and
+    web_fetch. A live stream is twitch_watch. Do not also call
+    browser_open.
 
-    Twitch means: go to Twitch and search that person's live stream.
-    Pass the username they said (example: target="MattGael").
+    page: target is an https URL you already resolved. If you do not
+    know it, web_search, then call browser_use with that URL.
+    search: target is the query to show in the browser, when they
+    want the results in front of them.
+
+    Do not use execute, computer clicks, reminders, or memory.
 
     Args:
-        action: page, search, or twitch.
-        target: The page URL, the search text, or the Twitch username.
-        browser: brave, firefox, or chrome only when they named one.
+        action: page or search. page opens a URL. search shows a query.
+        target: The https URL, or the search query they will look at.
+        browser: brave, firefox, or chrome only when they named that
+            brand. Omit it for their usual browser.
     """
-    from tools.turn_context import turn_user_text
-
-    spanish = _spanish(turn_user_text())
     kind = _normalize_action(str(action))
     if kind is None:
-        speech = _speech(
-            spanish=spanish,
-            ok=False,
-            label="",
-            mode="app",
-            display="",
-            error="unknown action",
-        )
-        return {"ok": False, "error": speech, "speech": speech}
+        return _model_fix("needs_url")
 
     raw = str(target or "").strip()
     try:
         if kind == "twitch":
-            url, display = twitch_search(raw)
+            url, detail = twitch_search(raw)
             mode = "twitch"
         elif kind == "page":
-            url = _http_url(raw)
-            display = ""
+            url = _as_http_url(raw)
+            detail = ""
             mode = "url"
         else:
             if not raw:
-                raise ValueError("empty")
+                raise ValueError("needs_target")
             if len(raw) > 200:
                 raw = raw[:200]
             url = "https://duckduckgo.com/?q=" + quote(raw)
-            display = raw
+            detail = raw
             mode = "web_search"
     except ValueError as exc:
-        code = str(exc) or "not a web page"
-        speech = _speech(
-            spanish=spanish,
-            ok=False,
-            label="",
-            mode="twitch" if kind == "twitch" else "web_search",
-            display="",
-            error=code,
-        )
-        return {"ok": False, "error": speech, "speech": speech, "mode": kind}
+        return _model_fix(str(exc) or "needs_url")
 
-    result = _launch(
-        browser=browser,
-        url=url,
-        mode=mode,
-        display=display,
-        spanish=spanish,
-    )
-    if kind == "twitch":
-        result["twitch"] = display
-    elif kind == "search":
-        result["query"] = display
-    return result
+    return _launch(browser=browser, url=url, mode=mode, detail=detail)
+
+
+def twitch_watch(username: str, browser: str | None = None) -> dict:
+    """
+    Open Twitch search for a person so they can watch.
+
+    Use when they want a channel or a live stream, even if they never
+    said "browser". The username is someone this conversation already
+    identified. This does not answer questions about them — that is
+    web_search. Do not also call browser_open.
+
+    Args:
+        username: The Twitch username, without @.
+        browser: brave, firefox, or chrome only when they named that
+            brand. Omit it for their usual browser.
+    """
+    try:
+        url, detail = twitch_search(username)
+    except ValueError as exc:
+        return _model_fix(str(exc) or "needs_target", tool="twitch_watch")
+    return _launch(browser=browser, url=url, mode="twitch", detail=detail)

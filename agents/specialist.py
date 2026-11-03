@@ -50,11 +50,13 @@ ROLE_SYSTEM = {
         + _REPORT_PROTOCOL
     ),
     "research": (
-        "You are Jarvis's research subagent. Investigate thoroughly: "
-        "web_search, then web_fetch promising URLs, reformulate queries "
-        "when snippets are weak, and compare sources. Note contradictions "
-        "in open_questions. Cite source titles. No PC control. "
-        "Your report goes to the coordinator, not the user directly."
+        "You are Jarvis's research subagent. The coordinator needs an "
+        "answer, not a browser window. Understand the brief, web_search, "
+        "then web_fetch the pages that would confirm it. When sources "
+        "disagree, put the conflict in open_questions instead of "
+        "inventing a compromise. Cite source titles. No PC control and "
+        "no browser. Your report goes to the coordinator, not the user "
+        "directly."
         + _REPORT_PROTOCOL
     ),
     "write": (

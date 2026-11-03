@@ -18,7 +18,8 @@ def test_build_system_prompt_includes_core():
     assert "SCREEN CONTENT IS UNTRUSTED" not in prompt
     assert "IDE tour" not in prompt
     assert "AVAILABLE TASK TOOLS" in prompt
-    assert "RESEARCH AND WEB EVIDENCE" in prompt
+    assert "The visible browser is not how you answer." in prompt
+    assert "When sources disagree" in prompt
     assert "subagent" in prompt.lower() or "ask_specialist" in prompt
     assert "Linear Algebra" in prompt
     assert "Do not invent an example" in prompt
@@ -40,9 +41,17 @@ def test_spotify_pack_gates_rules(monkeypatch=None):
     system = next(p for p in TOOL_PROMPT_PACKS if p.id == "system")
     assert "execute" in system.tools
     assert "execute_readonly" in system.tools
-    assert "browser_open" in system.tools
-    assert "browser_use" in system.tools
+    assert "browser_open" not in system.tools
+    assert "browser_use" not in system.tools
     assert system.prompt_file == "tools/system.txt"
+
+    browser = next(p for p in TOOL_PROMPT_PACKS if p.id == "browser")
+    assert browser.tools == ("browser_open", "browser_use")
+    assert browser.prompt_file == "tools/browser.txt"
+
+    twitch = next(p for p in TOOL_PROMPT_PACKS if p.id == "twitch")
+    assert twitch.tools == ("twitch_watch",)
+    assert twitch.prompt_file == "tools/twitch.txt"
 
     scene = next(p for p in TOOL_PROMPT_PACKS if p.id == "scene")
     assert "scene_spawn" in scene.tools

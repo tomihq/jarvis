@@ -13,6 +13,7 @@ SIDE_EFFECT_TOOLS: frozenset[str] = frozenset(
         "execute",
         "browser_open",
         "browser_use",
+        "twitch_watch",
         "execute_readonly",
         "processes",
         "computer_find",

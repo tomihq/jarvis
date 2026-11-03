@@ -139,6 +139,9 @@ class ToolGrounding:
         self._memory_ask_required = False
         self._memory_policy_rejected = False
         self._recall_support = ""
+        self._browser_fix: str | None = None
+        self._browser_fix_tool: str | None = None
+        self._browser_fact: str | None = None
 
     def set_recall_support(self, support: str) -> None:
         """Text the model was allowed to treat as real memory this turn."""
@@ -184,6 +187,16 @@ class ToolGrounding:
             elif code in ("not_authorized", "not_durable"):
                 self._memory_policy_rejected = True
                 self._confirmations.pop("memory", None)
+        if tool_name in ("browser_open", "browser_use", "twitch_watch"):
+            code = str(result.get("code") or "")
+            if result.get("ok") is True:
+                self._browser_fix = None
+                self._browser_fix_tool = None
+                self._browser_fact = _browser_fact(result)
+            elif code in {"needs_url", "needs_target"}:
+                self._browser_fact = None
+                self._browser_fix = code
+                self._browser_fix_tool = tool_name
         for rule in self._rules:
             confirmer = rule.confirmers.get(tool_name)
             if confirmer is None:
@@ -488,6 +501,31 @@ class ToolGrounding:
                     ),
                 )
 
+        # The model handed the browser a name instead of an address it
+        # had already resolved. Send it back to decide, or to look it up.
+        if (
+            self._browser_fix
+            and "browser_fix" not in self._retried
+            and (
+                "browser_use" in self._tool_names
+                or "browser_open" in self._tool_names
+                or "twitch_watch" in self._tool_names
+            )
+        ):
+            self._retried.add("browser_fix")
+            if self._browser_fix_tool == "twitch_watch":
+                nudge = _TWITCH_NEEDS_TARGET_NUDGE
+            elif self._browser_fix == "needs_url":
+                nudge = _BROWSER_NEEDS_URL_NUDGE
+            else:
+                nudge = _BROWSER_NEEDS_TARGET_NUDGE
+            return GroundingVerdict(
+                answer=answer,
+                retry=True,
+                nudge=nudge,
+                log="browser target unresolved — model must decide the address",
+            )
+
         # User said a clock ("9pm") but the model sent a relative due; the
         # host rejected the shape. One retry to resend it as absolute.
         if (
@@ -617,6 +655,16 @@ class ToolGrounding:
                     ),
                 )
 
+        if self._browser_fact and re.search(
+            r"\b(reminder|recordatorio)\b",
+            answer or "",
+            re.IGNORECASE,
+        ):
+            return GroundingVerdict(
+                answer=self._browser_fact,
+                log="browser result replaced a reminder-shaped reply",
+            )
+
         return GroundingVerdict(answer=answer)
 
 
@@ -672,6 +720,27 @@ _NEXT_ITEM_FAILED = (
 CLOCK_SHAPE_FALLBACK = (
     "I couldn't pin down that time. Say it with the day, "
     "like \"tomorrow at 9pm\"."
+)
+
+_BROWSER_NEEDS_URL_NUDGE = (
+    "[Jarvis runtime] browser_use got a name, not an https URL. "
+    "You decide the address. If you know it, call browser_use again "
+    "with that URL. If you do not, web_search, then call browser_use "
+    "with the URL. Omit browser unless they named Brave, Firefox, or "
+    "Chrome. Do not ask which browser. A question is web_search, not "
+    "a window. Do not answer the user until that call succeeds."
+)
+
+_BROWSER_NEEDS_TARGET_NUDGE = (
+    "[Jarvis runtime] browser_use target was empty. Pass the query "
+    "they meant and call browser_use again. Do not ask them to "
+    "rephrase it. Do not answer until it succeeds."
+)
+
+_TWITCH_NEEDS_TARGET_NUDGE = (
+    "[Jarvis runtime] twitch_watch username was empty. Pass the "
+    "person they meant and call twitch_watch again. Do not ask them "
+    "to rephrase it. Do not answer until it succeeds."
 )
 
 _CLOCK_SHAPE_NUDGE = (
@@ -876,15 +945,38 @@ def _fire_clock(fire_at: str) -> str:
     )
 
 
-def browser_action_confirmation(result: dict) -> str | None:
-    speech = str(result.get("speech") or "").strip()
-    if speech:
-        return speech
-    if result.get("ok") is not True:
-        return "I couldn't do that in the browser."
-    if result.get("mode") == "app":
+def _browser_fact(result: dict) -> str | None:
+    """A plain account of what the tool did, from fields the model set."""
+    mode = str(result.get("mode") or "")
+    if mode == "twitch":
+        name = str(result.get("twitch") or result.get("detail") or "").strip()
+        if name:
+            return f"Searching Twitch for {name}."
+    if mode == "web_search":
+        query = str(result.get("query") or result.get("detail") or "").strip()
+        if query:
+            return f"Searching for {query}."
+    if mode == "url":
+        url = str(result.get("url") or "").strip()
+        if url:
+            return f"Opened {url}."
+    if mode == "app":
+        label = str(result.get("browser") or "").strip()
+        if label and label != "the browser":
+            return f"Opened {label}."
         return "Opened the browser."
-    return "Done."
+    return None
+
+
+def browser_action_confirmation(result: dict) -> str | None:
+    # A missing URL is the model's to fix. Do not ask the user.
+    if str(result.get("code") or "") in {"needs_url", "needs_target"}:
+        return None
+    if result.get("ok") is True:
+        # The model says it, in the user's language, from url / mode.
+        return None
+    speech = str(result.get("speech") or result.get("error") or "").strip()
+    return speech or "I couldn't use the browser."
 
 
 def spotify_play_confirmation(result: dict) -> str:
@@ -926,7 +1018,7 @@ _APOS = r"['\u2019]?"
 
 BROWSER_RULE = ActionGroundingRule(
     name="browser",
-    tools=frozenset({"browser_open", "browser_use"}),
+    tools=frozenset({"browser_open", "browser_use", "twitch_watch"}),
     claim_pattern=re.compile(
         r"("
         r"\b(opened|opening|abr[ií])\b.{0,50}\b"
@@ -941,11 +1033,13 @@ BROWSER_RULE = ActionGroundingRule(
     nudge=(
         "[Jarvis runtime] You claimed a browser action without the "
         "matching tool. Opening the browser app is browser_open "
-        "(no page). Doing something in the browser is browser_use: "
-        "action=twitch target=<username> for a live stream, "
-        "action=search for a web search, action=page for a URL. "
-        "Do not use execute, reminders, or memory. Then confirm "
-        "from the tool result only."
+        "(no page). A page or a search they will look at is "
+        "browser_use: action=page with the https URL you resolved "
+        "(web_search first if you do not know it), or action=search "
+        "for a query to show them. A live stream is twitch_watch "
+        "with the username. Answering a question is web_search, not "
+        "a window. Do not use execute, reminders, or memory. Then "
+        "tell the user what the tool result says, in their language."
     ),
     fallback=(
         "I didn't do that in the browser yet. Tell me the page or "
@@ -954,6 +1048,7 @@ BROWSER_RULE = ActionGroundingRule(
     confirmers={
         "browser_open": browser_action_confirmation,
         "browser_use": browser_action_confirmation,
+        "twitch_watch": browser_action_confirmation,
     },
 )
 

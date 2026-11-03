@@ -34,6 +34,13 @@ CORE_PACK_IDS: frozenset[str] = frozenset(
 
 # Heavy / domain packs: included only when the utterance (or recent
 # session tool use) suggests them. Substrings are casefold-matched.
+#
+# Search and page reading stay in the core web pack: answering a
+# question must not wait for the user to name a tool. The visible
+# browser and Twitch are means, loaded only when this turn is about
+# looking at a page or watching someone. "open" / "abrí" load both
+# the app launcher and the browser so the model can choose a window
+# versus an installed application without a catalog of sites.
 PACK_TRIGGERS: dict[str, tuple[str, ...]] = {
     "system": (
         "open ",
@@ -50,14 +57,6 @@ PACK_TRIGGERS: dict[str, tuple[str, ...]] = {
         "application",
         "aplicación",
         "aplicacion",
-        "browser",
-        "navegador",
-        "brave",
-        "firefox",
-        "chrome",
-        "twitch",
-        "streamer",
-        "stream",
         "process",
         "proceso",
         "system info",
@@ -146,6 +145,37 @@ PACK_TRIGGERS: dict[str, tuple[str, ...]] = {
         "qué tengo",
         "que tengo",
     ),
+    "browser": (
+        "browser",
+        "navegador",
+        "brave",
+        "firefox",
+        "chrome",
+        "chromium",
+        "página",
+        "pagina",
+        "website",
+        "sitio web",
+        "open ",
+        "open\t",
+        "launch",
+        "start ",
+        "abrí",
+        "abri ",
+        "abre ",
+        "abrir",
+        "andá a",
+        "anda a",
+        "go to ",
+        "llevame",
+    ),
+    "twitch": (
+        "twitch",
+        "streamer",
+        "stream",
+        "en vivo",
+        "en directo",
+    ),
 }
 
 
@@ -186,10 +216,23 @@ TOOL_PROMPT_PACKS: tuple[ToolPromptPack, ...] = (
             "execute_readonly",
             "execute",
             "processes",
+        ),
+        prompt_file="tools/system.txt",
+        enabled=lambda: True,
+    ),
+    ToolPromptPack(
+        id="browser",
+        tools=(
             "browser_open",
             "browser_use",
         ),
-        prompt_file="tools/system.txt",
+        prompt_file="tools/browser.txt",
+        enabled=lambda: True,
+    ),
+    ToolPromptPack(
+        id="twitch",
+        tools=("twitch_watch",),
+        prompt_file="tools/twitch.txt",
         enabled=lambda: True,
     ),
     ToolPromptPack(

@@ -12,52 +12,26 @@ Also available as fallback when local discovery fails:
 PURPOSE
 
 Use these tools when the user asks to open, launch, or start an
-application by name (for example Spotify, Brave, Firefox, VS Code,
-Discord).
+installed application by name (for example Spotify, VS Code, Discord).
+The browser application, a page they want to see, and a stream are
+not this list.
 
 Do NOT invent per-app tools. Discover how to launch the app on this
 machine, then launch it, then verify.
 
-Do NOT claim you opened an application unless execute ran in THIS turn
-and processes (or an equivalent check) supports that claim.
+Do NOT claim you opened an application unless the matching tool ran
+in THIS turn and its result supports that claim.
 
 If a tool fails, report the failure accurately.
 
-BROWSER — TWO DIFFERENT REQUESTS
+WEBSITES AND STREAMS
 
-Opening the browser and using the browser are not the same thing.
-Neither one is a reminder, and neither one is something to remember.
-
-1. Open the browser.
-   "Open Brave", "abrí el navegador", "launch Firefox".
-   Call browser_open. Pass browser only when they named one
-   (brave, firefox, chrome). Then stop. Do not pick a page,
-   do not search, and do not go to Twitch.
-   Do not use execute, and do not ask "I'll run brave".
-
-2. Do something in the browser.
-   A page, a web search, or a stream. Call browser_use.
-   Do not also call browser_open — starting the browser is
-   part of doing the thing, not a separate request.
-   Do not use execute or computer clicks for this.
-
-   page — target is an http(s) URL.
-   search — target is what to look up in the browser.
-   twitch — target is the username they said. This means go to
-   Twitch and search that person's live stream.
-   Example: "poné a MattGael en twitch" →
-   browser_use(action="twitch", target="MattGael").
-
-If they did not name anyone ("a streamer I used to watch"), recall
-who that is first. If you still don't know, ask who. Do not invent
-a username.
-
-"Open Brave and search for X" is a use, not an open: browser_use
-with browser="brave". browser_open only when opening the app is
-the whole request.
-
-After either tool returns, say what it reported. Do not claim you
-opened the app or did the search unless that tool ran this turn.
+A question they want answered is web_search and web_fetch, not a
+window and not execute. A page they want to see, or the browser
+application itself, is browser_open / browser_use. A live stream is
+twitch_watch. Those tools are present only on turns where looking
+or watching is the request. Do not invent a shell command for a
+website, and do not ask which browser.
 
 OPEN POLICY
 
