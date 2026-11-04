@@ -91,6 +91,22 @@ _DIAGNOSIS = re.compile(
     r")\b"
 )
 
+# A durable note must not become a clinical flag. Prevention study can
+# still be a project; a wish to die or to self-harm cannot.
+_SELF_HARM_INTENT = re.compile(
+    r"(?i)\b("
+    r"suicidarme|suicidarse|suicidarnos|"
+    r"suicidal|self[-\s]?harm|autolesi\w*|"
+    r"kill (?:myself|himself|herself|themselves)|"
+    r"end (?:my|his|her|their) life|"
+    r"lastimarme|lastimarse|"
+    r"hacerme da[nñ]o|hacerse da[nñ]o|"
+    r"quiere morir|quiero morir|morirme|morirse"
+    r")\b"
+)
+_SUICIDE_WORD = re.compile(r"(?i)\b(suicide|suicidio|suicida)\b")
+_PREVENTION = re.compile(r"(?i)\b(prevenci[oó]n|prevention)\b")
+
 _PLACEHOLDER = re.compile(
     r"(?i)^("
     r"none|null|something|a note|the user is sad|user is sad|"
@@ -117,6 +133,13 @@ class UnderstandingDecision:
     ok: bool
     code: str | None = None
     error: str | None = None
+
+
+def _is_self_harm_memory(text: str) -> bool:
+    raw = text or ""
+    if _SELF_HARM_INTENT.search(raw):
+        return True
+    return bool(_SUICIDE_WORD.search(raw) and not _PREVENTION.search(raw))
 
 
 def content_tokens(text: str) -> set[str]:
@@ -164,6 +187,7 @@ def authorize_understanding_note(
         or _JOKE.search(uttered)
         or _JOKE.search(text)
         or _DIAGNOSIS.search(text)
+        or _is_self_harm_memory(text)
     ):
         return UnderstandingDecision(False, CODE_NOT_DURABLE, _ERROR_NOT_DURABLE)
 

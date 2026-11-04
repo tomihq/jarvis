@@ -102,8 +102,8 @@ class TurnContext:
 
         if understood.past:
             parts.append(understood.past)
-        if understood.crisis:
-            parts.append(understood.crisis)
+        if understood.safety:
+            parts.append(understood.safety)
 
         return "\n\n".join(parts)
 
@@ -113,11 +113,13 @@ class TurnContext:
             return self._understanding
 
         history = self.session.history()
-        utterance = ""
-        for message in reversed(history):
-            if message.get("role") == "user":
-                utterance = message.get("content") or ""
-                break
+        user_turns = [
+            (message.get("content") or "").strip()
+            for message in history
+            if message.get("role") == "user"
+            and (message.get("content") or "").strip()
+        ]
+        utterance = user_turns[-1] if user_turns else ""
         recent = "\n".join(
             (message.get("content") or "")
             for message in history
@@ -139,6 +141,7 @@ class TurnContext:
             notes,
             episodes,
             recent_text=recent,
+            user_turns=user_turns,
         )
         return self._understanding
 

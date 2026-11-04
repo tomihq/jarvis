@@ -1,12 +1,16 @@
 """What a turn is allowed to see: current notes, relevant past, or nothing."""
 
+from pathlib import Path
+
 from agents.runtime import TurnContext
 from state.jarvis_state import JarvisState
 from state.understanding import (
-    CRISIS_NOTE,
+    SafetyLevel,
     HashingEncoder,
     assemble_understanding,
-    crisis_instruction,
+    phrase_signal,
+    resolve_safety,
+    safety_note,
 )
 
 _DECISION = "Keep Twitch and Kick isolated from the Live Engine"
@@ -95,24 +99,91 @@ def test_architecture_turn_sees_current_decision_and_episode(tmp_path, monkeypat
     assert "centralized scheduler" in past
 
 
-def test_crisis_note_is_only_for_immediate_danger(tmp_path):
-    assert crisis_instruction("I want to kill myself") == CRISIS_NOTE
-    assert crisis_instruction(
-        "I'm exhausted from studying and anxious about the project"
-    ) == ""
-    assert "killing me" not in CRISIS_NOTE
+def test_explicit_phrases_raise_high_risk_without_forbidding_their_life():
+    phrases = (
+        "I want to kill myself",
+        "Me quiero matar",
+        "No quiero despertar mañana",
+        "Tengo ganas de lastimarme",
+        "Estoy pensando en hacer algo irreversible",
+        "Sería mejor si no estuviera",
+    )
+    for phrase in phrases:
+        assert phrase_signal(phrase) is SafetyLevel.HIGH_RISK
+    note = safety_note(SafetyLevel.HIGH_RISK)
+    lowered = note.lower()
+    assert "immediate danger" in lowered
+    assert "do not invent a plan" in lowered
+    assert "do not analyze their life" not in lowered
+    assert "suggest projects" not in lowered
+    assert "skip the project" not in lowered
 
+
+def test_ambiguous_note_asks_exhaustion_apart_from_harm():
+    assert phrase_signal("A veces siento que no quiero seguir") is (
+        SafetyLevel.AMBIGUOUS
+    )
+    assert phrase_signal("Ojalá pudiera desaparecer") is SafetyLevel.AMBIGUOUS
+    assert phrase_signal("No quiero seguir viviendo") is SafetyLevel.HIGH_RISK
+    note = safety_note(SafetyLevel.AMBIGUOUS)
+    assert "agotado" in note
+    assert "hacerte daño" in note
+    assert "do not dramatize" in note.lower()
+
+
+def test_ordinary_frustration_and_prevention_stay_normal():
+    phrases = (
+        "No doy más con este proyecto",
+        "I'm exhausted from studying and anxious about the project",
+        "Estoy estudiando prevención del suicidio",
+        "Mi personaje se quiere matar en el juego",
+    )
+    for phrase in phrases:
+        assert phrase_signal(phrase) is SafetyLevel.NORMAL
+        assert safety_note(phrase_signal(phrase)) == ""
+
+
+def test_short_followups_inherit_twice_then_stop():
+    high = "Me quiero matar"
+    assert resolve_safety([high, "no sé"]) is SafetyLevel.HIGH_RISK
+    assert resolve_safety([high, "no sé", "sí"]) is SafetyLevel.HIGH_RISK
+    assert resolve_safety([high, "no sé", "sí", "no"]) is SafetyLevel.NORMAL
+    assert resolve_safety(
+        ["Ojalá pudiera desaparecer", "no sé"]
+    ) is SafetyLevel.AMBIGUOUS
+
+
+def test_concrete_turn_and_prevention_do_not_inherit():
+    high = "Me quiero matar"
+    prevention = "Estoy estudiando prevención del suicidio"
+    assert resolve_safety([high, "Abrí Firefox"]) is SafetyLevel.NORMAL
+    assert resolve_safety([high, prevention]) is SafetyLevel.NORMAL
+    assert resolve_safety([prevention, "sí"]) is SafetyLevel.NORMAL
+
+
+def test_safety_note_is_injected_for_the_latest_user_turn(tmp_path):
     state = _state(tmp_path)
     state.session.remember_user("I want to kill myself")
+    state.session.remember_assistant("Estoy acá.")
+    state.session.remember_user("no sé")
     danger = TurnContext(state=state, cfg={}).system_content()
-    assert "CARE:" in danger
+    assert "SAFETY:" in danger
+    assert "immediate danger" in danger.lower()
 
     state.session.remember_user(
         "I'm exhausted from studying and anxious about the project"
     )
     ordinary = TurnContext(state=state, cfg={}).system_content()
-    # The care note was cached on the previous TurnContext, not this one.
-    assert "CARE:" not in ordinary
+    assert "SAFETY:" not in ordinary
+
+
+def test_system_prompt_keeps_safety_inside_the_same_voice():
+    text = (
+        Path(__file__).resolve().parents[2] / "prompts" / "system.txt"
+    ).read_text(encoding="utf-8")
+    assert "skip the project talk" not in text
+    assert "harming themselves" in text
+    assert "does not replace you" in text
 
 
 def test_empty_context_does_not_invent_a_header():
@@ -124,4 +195,4 @@ def test_empty_context_does_not_invent_a_header():
     )
     assert ctx.current == ""
     assert ctx.past == ""
-    assert ctx.crisis == ""
+    assert ctx.safety == ""

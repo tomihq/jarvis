@@ -74,6 +74,23 @@ def test_understanding_note_rejects_commands_jokes_mood_and_diagnosis():
     assert diagnosis.code == CODE_NOT_DURABLE
 
 
+def test_understanding_note_rejects_self_harm_and_keeps_prevention():
+    crisis = authorize_understanding_note(
+        "Quiere suicidarse",
+        "pattern",
+        "Me quiero matar",
+    )
+    assert not crisis.ok
+    assert crisis.code == CODE_NOT_DURABLE
+
+    study = authorize_understanding_note(
+        "Está estudiando prevención del suicidio en la facultad",
+        "project",
+        "Estoy estudiando prevención del suicidio en la facultad",
+    )
+    assert study.ok
+
+
 def test_understanding_note_rejects_invented_content():
     decision = authorize_understanding_note(
         "User secretly wants to move to New York next year",
