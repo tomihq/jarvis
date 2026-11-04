@@ -8,6 +8,7 @@ import pytest
 
 DOMAINS = (
     "memory",
+    "health",
     "tasks",
     "computer",
     "agents",

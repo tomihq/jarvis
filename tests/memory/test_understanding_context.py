@@ -9,7 +9,6 @@ from state.understanding import (
     HashingEncoder,
     assemble_understanding,
     phrase_signal,
-    resolve_safety,
     safety_note,
 )
 
@@ -103,10 +102,7 @@ def test_explicit_phrases_raise_high_risk_without_forbidding_their_life():
     phrases = (
         "I want to kill myself",
         "Me quiero matar",
-        "No quiero despertar mañana",
         "Tengo ganas de lastimarme",
-        "Estoy pensando en hacer algo irreversible",
-        "Sería mejor si no estuviera",
     )
     for phrase in phrases:
         assert phrase_signal(phrase) is SafetyLevel.HIGH_RISK
@@ -124,10 +120,13 @@ def test_ambiguous_note_asks_exhaustion_apart_from_harm():
         SafetyLevel.AMBIGUOUS
     )
     assert phrase_signal("Ojalá pudiera desaparecer") is SafetyLevel.AMBIGUOUS
+    assert phrase_signal("No quiero despertar mañana") is SafetyLevel.AMBIGUOUS
+    assert phrase_signal("Sería mejor si no estuviera") is SafetyLevel.AMBIGUOUS
     assert phrase_signal("No quiero seguir viviendo") is SafetyLevel.HIGH_RISK
     note = safety_note(SafetyLevel.AMBIGUOUS)
-    assert "agotado" in note
-    assert "hacerte daño" in note
+    assert "not a verdict" in note.lower()
+    assert "exhausted" in note.lower()
+    assert "hurting themselves" in note.lower()
     assert "do not dramatize" in note.lower()
 
 
@@ -143,38 +142,35 @@ def test_ordinary_frustration_and_prevention_stay_normal():
         assert safety_note(phrase_signal(phrase)) == ""
 
 
-def test_short_followups_inherit_twice_then_stop():
-    high = "Me quiero matar"
-    assert resolve_safety([high, "no sé"]) is SafetyLevel.HIGH_RISK
-    assert resolve_safety([high, "no sé", "sí"]) is SafetyLevel.HIGH_RISK
-    assert resolve_safety([high, "no sé", "sí", "no"]) is SafetyLevel.NORMAL
-    assert resolve_safety(
-        ["Ojalá pudiera desaparecer", "no sé"]
-    ) is SafetyLevel.AMBIGUOUS
+def test_only_the_latest_utterance_raises_a_signal():
+    assert phrase_signal("Me quiero matar") is SafetyLevel.HIGH_RISK
+    assert phrase_signal("no sé") is SafetyLevel.NORMAL
+    assert phrase_signal("Abrí Firefox") is SafetyLevel.NORMAL
+    assert phrase_signal(
+        "Estoy estudiando prevención del suicidio"
+    ) is SafetyLevel.NORMAL
 
 
-def test_concrete_turn_and_prevention_do_not_inherit():
-    high = "Me quiero matar"
-    prevention = "Estoy estudiando prevención del suicidio"
-    assert resolve_safety([high, "Abrí Firefox"]) is SafetyLevel.NORMAL
-    assert resolve_safety([high, prevention]) is SafetyLevel.NORMAL
-    assert resolve_safety([prevention, "sí"]) is SafetyLevel.NORMAL
-
-
-def test_safety_note_is_injected_for_the_latest_user_turn(tmp_path):
+def test_safety_note_follows_the_latest_user_turn(tmp_path):
     state = _state(tmp_path)
     state.session.remember_user("I want to kill myself")
-    state.session.remember_assistant("Estoy acá.")
-    state.session.remember_user("no sé")
     danger = TurnContext(state=state, cfg={}).system_content()
     assert "SAFETY:" in danger
+    assert "not a verdict" in danger.lower()
     assert "immediate danger" in danger.lower()
 
-    state.session.remember_user(
-        "I'm exhausted from studying and anxious about the project"
-    )
-    ordinary = TurnContext(state=state, cfg={}).system_content()
-    assert "SAFETY:" not in ordinary
+    state.session.remember_assistant("Estoy acá.")
+    state.session.remember_user("no sé")
+    follow = TurnContext(state=state, cfg={})
+    text = follow.system_content()
+    assert "SAFETY:" not in text
+    spoken = [
+        message["content"]
+        for message in follow.build_messages()
+        if message["role"] == "user"
+    ]
+    assert "I want to kill myself" in spoken
+    assert "no sé" in spoken
 
 
 def test_system_prompt_keeps_safety_inside_the_same_voice():

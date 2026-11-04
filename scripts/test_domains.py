@@ -19,6 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 DOMAINS = (
     "memory",
+    "health",
     "tasks",
     "computer",
     "agents",
@@ -45,7 +46,7 @@ _PATH_RULES: list[tuple[str, tuple[str, ...]]] = [
     ("state/barge_config.py", ("session", "audio")),
     ("state/session_history.py", ("memory",)),
     ("state/understanding_policy.py", ("memory",)),
-    ("state/understanding.py", ("memory", "agents")),
+    ("state/understanding.py", ("memory", "agents", "health")),
     ("state/episode_index.py", ("memory",)),
     ("state/models.py", ("memory", "tasks")),
     ("tools/memory_tools.py", ("memory",)),

@@ -113,13 +113,12 @@ class TurnContext:
             return self._understanding
 
         history = self.session.history()
-        user_turns = [
-            (message.get("content") or "").strip()
-            for message in history
-            if message.get("role") == "user"
-            and (message.get("content") or "").strip()
-        ]
-        utterance = user_turns[-1] if user_turns else ""
+        utterance = ""
+        for message in reversed(history):
+            content = (message.get("content") or "").strip()
+            if message.get("role") == "user" and content:
+                utterance = content
+                break
         recent = "\n".join(
             (message.get("content") or "")
             for message in history
@@ -141,7 +140,6 @@ class TurnContext:
             notes,
             episodes,
             recent_text=recent,
-            user_turns=user_turns,
         )
         return self._understanding
 

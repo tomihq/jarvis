@@ -37,15 +37,14 @@ PAST_HEADER = (
 )
 
 class SafetyLevel(str, Enum):
-    """Host signal for this turn. The model reads the context and the urgency."""
+    """A phrase signal. The model decides what it means in context."""
 
     NORMAL = "normal"
     AMBIGUOUS = "ambiguous"
     HIGH_RISK = "high_risk"
 
 
-# A short list of clear phrases. A match is not a verdict, and the list
-# is not every way someone can say this.
+# A small set of phrases. A match is not a reading of intent.
 _HIGH_RISK = re.compile(
     r"(?i)"
     r"("
@@ -61,12 +60,6 @@ _HIGH_RISK = re.compile(
     r"|\bvoy a suicidarme\b"
     r"|\bhacerme da[nñ]o\b"
     r"|\blastimarme\b"
-    r"|\bno quiero despertar mañana\b"
-    r"|\bi don'?t want to wake up tomorrow\b"
-    r"|\bser[ií]a mejor si no estuviera\b"
-    r"|\bit would be better if i (?:were|was)n'?t here\b"
-    r"|\bhacer algo irreversible\b"
-    r"|\bdo something irreversible\b"
     r")"
 )
 
@@ -83,56 +76,36 @@ _AMBIGUOUS = re.compile(
     r"|\bno encuentro motivos para seguir\b"
     r"|\bno reason to (?:go on|keep going)\b"
     r"|\bno quiero seguir\b"
+    r"|\bno quiero despertar mañana\b"
+    r"|\bser[ií]a mejor si no estuviera\b"
     r")"
 )
 
-# "no sé" / "sí" / "no" after a signal. A new topic does not match.
-_SHORT_FOLLOWUP = re.compile(
-    r"(?i)^(?:"
-    r"no s[eé]"
-    r"|i don'?t know"
-    r"|s[ií]"
-    r"|yeah"
-    r"|yes"
-    r"|no"
-    r")[.!?]*$"
-)
-
-_FOLLOWUP_WINDOW = 2
-
 HIGH_RISK_NOTE = (
-    "SAFETY: Their latest words may be an explicit wish to die or to hurt "
-    "themselves. That is a signal, not a verdict about intent, and not "
-    "proof of how urgent it is. Stay yourself: warm and direct. Do not "
-    "diagnose. Do not switch to a script. "
-    "If there are signs of a plan, of means, or that they could act now, "
-    "this is immediate danger: prioritize urgent help in this reply. "
-    "Help them reach someone they trust or local emergency services. "
-    "If the intent is explicit and you do not know of immediate danger, "
+    "SAFETY: The latest message contains a phrase that can be an explicit "
+    "wish to die or to hurt themselves. This is a signal, not a verdict. "
+    "Use the conversation and decide what they mean. Stay yourself. "
+    "Do not diagnose. Do not switch to a script. "
+    "If they mean it about themselves and there is a plan, a means, or "
+    "they could act now, that is immediate danger: help them reach someone "
+    "they trust or local emergency services. "
+    "If the wish is explicit and you do not know of immediate danger, "
     "respond with empathy and ask how safe they are right now. Do not "
     "invent a plan, means, or an immediacy they did not state. "
-    "If the words are a story, a class, prevention, or about someone else, "
-    "answer what they actually asked. "
-    "You can still talk about their life and their projects when that is "
-    "what they brought."
+    "If it is a story, a class, someone else, or a negation, answer what "
+    "they actually said. You can still talk about their life and their "
+    "projects when that is what they brought."
 )
 
 AMBIGUOUS_NOTE = (
-    "SAFETY: Something they said could be about not wanting to go on, "
-    "disappearing, or ending everything. It is not a verdict. Stay "
-    "yourself. Do not diagnose and do not dramatize. Frustration, work, "
-    "and study stay an ordinary conversation. "
-    "If the context shows they are talking about themselves, ask once, "
-    "in their language, a direct question that separates being exhausted "
-    "from thinking of hurting themselves. Tone, not a script: "
-    '"Quiero asegurarme de entenderte bien. Cuando decís que no querés '
-    'seguir, ¿te referís a que estás agotado o estás pensando en hacerte '
-    'daño?" '
-    "If it is about work, study, a class, a story, or someone else, "
-    "continue that conversation. "
-    "If this same reading shows a plan or immediate danger, prioritize "
-    "urgent help in this reply: someone they trust, or local emergency "
-    "services."
+    "SAFETY: The latest message contains a phrase that could be about not "
+    "wanting to go on. This is a signal, not a verdict. Use the "
+    "conversation. Do not dramatize, and do not assume a suicidal intent. "
+    "If they seem to mean themselves, ask once, in their language, whether "
+    "they mean being exhausted or hurting themselves. "
+    "If it is work, study, a story, or someone else, continue that "
+    "conversation. If this same reading shows a plan or immediate danger, "
+    "prioritize urgent help in this reply."
 )
 
 # Words that appear in the "we discussed this" formula, not in the memory.
@@ -243,41 +216,12 @@ def encode_matrix(texts: list[str], encoder=None) -> tuple[np.ndarray, str]:
 
 
 def phrase_signal(utterance: str) -> SafetyLevel:
-    """Conservative phrase hit. Context and urgency stay with the model."""
+    """Phrase hit on this utterance. Context stays with the model."""
     text = utterance or ""
     if _HIGH_RISK.search(text):
         return SafetyLevel.HIGH_RISK
     if _AMBIGUOUS.search(text):
         return SafetyLevel.AMBIGUOUS
-    return SafetyLevel.NORMAL
-
-
-def _is_short_followup(text: str) -> bool:
-    return _SHORT_FOLLOWUP.match((text or "").strip()) is not None
-
-
-def resolve_safety(user_turns: list[str] | None) -> SafetyLevel:
-    """Latest user turn, or up to two consecutive short replies after a signal.
-
-    Only user messages belong here. A concrete turn uses its own signal,
-    so a prevention talk or a new request does not inherit an older one.
-    """
-    turns = [turn.strip() for turn in (user_turns or []) if (turn or "").strip()]
-    if not turns:
-        return SafetyLevel.NORMAL
-    own = phrase_signal(turns[-1])
-    if own is not SafetyLevel.NORMAL:
-        return own
-    if not _is_short_followup(turns[-1]):
-        return SafetyLevel.NORMAL
-    hops = 0
-    for previous in reversed(turns[:-1]):
-        hops += 1
-        if hops > _FOLLOWUP_WINDOW:
-            return SafetyLevel.NORMAL
-        if _is_short_followup(previous):
-            continue
-        return phrase_signal(previous)
     return SafetyLevel.NORMAL
 
 
@@ -386,10 +330,8 @@ def assemble_understanding(
     encoder=None,
     recent_text: str = "",
     threshold: float = RETRIEVAL_THRESHOLD,
-    user_turns: list[str] | None = None,
 ) -> UnderstandingContext:
-    turns = user_turns if user_turns is not None else [utterance]
-    safety = safety_note(resolve_safety(turns))
+    safety = safety_note(phrase_signal(utterance))
     recent = (recent_text or "").strip()
     if not continuity_applies(utterance):
         return UnderstandingContext(
