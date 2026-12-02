@@ -12,7 +12,7 @@ import warnings
 from http.client import HTTPException
 from urllib.parse import urlsplit
 
-from agents.http_chat import HttpChatClient
+from agents.http_chat import HttpChatClient, HttpChatStatusError
 from agents.llm_client import LLMClient, ModelCredentialsError
 from agents.llm_keyring import store_key
 from jarvis_cli.setup.capabilities import _read_config, _write_config
@@ -53,13 +53,27 @@ def _verify_response(client: LLMClient, model: str) -> None:
 
 
 def _verify_cloud_model(endpoint: str, model: str, key: str | None) -> None:
-    client = HttpChatClient(base_url=endpoint, api_key=key, timeout=10.0)
+    client = HttpChatClient(base_url=endpoint, api_key=key, timeout=60.0)
     try:
         _verify_response(client, model)
-    except ModelCredentialsError:
+    except ModelCredentialsError as exc:
+        if exc.status == 403:
+            raise RuntimeError(
+                "The provider returned HTTP 403. Check your API project permissions "
+                "and access to this model."
+            ) from None
         raise RuntimeError(
-            "The provider rejected the API key. Check your credentials."
+            "The provider rejected the API key (HTTP 401). Check your credentials."
         ) from None
+    except HttpChatStatusError as exc:
+        hint = {
+            400: "Check the model ID and whether it supports tool calls on this endpoint.",
+            404: "Check the provider URL, model ID, and whether your project can use it.",
+            429: "Check your API billing, available credits, and rate limits before retrying.",
+        }.get(exc.status, "Check the provider status and retry.")
+        raise RuntimeError(f"The provider returned HTTP {exc.status}. {hint}") from None
+    except TimeoutError:
+        raise RuntimeError("The model verification request timed out. Check your connection and retry.") from None
     except (OSError, HTTPException, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
         raise RuntimeError(
             "Could not verify the model. Check the provider URL, model ID, "
@@ -189,7 +203,7 @@ def configure_model() -> int:
                 binding["api_key_env"] = API_KEY_ENV
             else:
                 raise ValueError(f"Enter an API key or supply {API_KEY_ENV}.")
-            print("Checking the cloud model with a synthetic message…")
+            print("Checking the cloud model with a synthetic message (up to 60 seconds)…")
             if key and shutil.which("secret-tool") is None:
                 raise RuntimeError("Install libsecret-tools or use JARVIS_LLM_API_KEY.")
             _verify_cloud_model(endpoint, model, key or env_key)

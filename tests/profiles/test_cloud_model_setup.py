@@ -49,7 +49,7 @@ class TestCloudModelSetup(TestCase):
         def verify_request(request, *, timeout):
             self.store_key.assert_not_called()
             self.assertNotIn("models", self.path.read_text(encoding="utf-8"))
-            self.assertEqual(timeout, 10.0)
+            self.assertEqual(timeout, 60.0)
             self.assertEqual(request.full_url, ENDPOINT + "/chat/completions")
             self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
             self.assertEqual(
@@ -88,6 +88,22 @@ class TestCloudModelSetup(TestCase):
         self.assertEqual(self.path.read_bytes(), previous)
         self.store_key.assert_not_called()
         self.assertIn("Check the provider URL, model ID", self.stderr.getvalue())
+
+    def test_rate_limit_or_billing_failure_suggests_project_checks(self):
+        self.urlopen.side_effect = HTTPError(
+            ENDPOINT, 429, "Too Many Requests", None, io.BytesIO(b"test-key")
+        )
+        self.assertEqual(self.configure_cloud(), 1)
+        self.assertIn("HTTP 429", self.stderr.getvalue())
+        self.assertIn("billing", self.stderr.getvalue())
+        self.assertNotIn("test-key", self.stderr.getvalue())
+        self.store_key.assert_not_called()
+
+    def test_timeout_explains_the_connection_failure(self):
+        self.urlopen.side_effect = TimeoutError
+        self.assertEqual(self.configure_cloud(), 1)
+        self.assertIn("timed out", self.stderr.getvalue())
+        self.store_key.assert_not_called()
 
     def test_cloud_requires_consent_before_asking_for_credentials(self):
         previous = self.path.read_bytes()

@@ -150,6 +150,14 @@ def message_from_completion(choice_message: dict[str, Any]) -> SimpleNamespace:
     )
 
 
+class HttpChatStatusError(RuntimeError):
+    """HTTP failure with a status safe to display to the user."""
+
+    def __init__(self, status: int):
+        self.status = status
+        super().__init__(f"http_chat HTTP {status}")
+
+
 class HttpChatClient:
     """POST ``{base_url}/chat/completions`` — vendor-neutral HTTP LLM."""
 
@@ -184,14 +192,13 @@ class HttpChatClient:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 raw = resp.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
-            if api_key:
-                exc.close()
-                if exc.code in (401, 403):
-                    raise ModelCredentialsError() from None
-                raise RuntimeError(f"http_chat HTTP {exc.code}") from None
-            detail = exc.read().decode("utf-8", errors="replace")[:500]
-            raise RuntimeError(f"http_chat HTTP {exc.code}: {detail}") from exc
+            exc.close()
+            if api_key and exc.code in (401, 403):
+                raise ModelCredentialsError(status=exc.code) from None
+            raise HttpChatStatusError(exc.code) from None
         except urllib.error.URLError as exc:
+            if isinstance(exc.reason, TimeoutError):
+                raise TimeoutError("http_chat request timed out") from None
             raise RuntimeError(
                 f"http_chat request failed: {exc.reason}"
             ) from exc

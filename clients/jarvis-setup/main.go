@@ -6,11 +6,13 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/tomihq/jarvis/clients/design"
 	"github.com/tomihq/jarvis/clients/jarvis-setup/runner"
@@ -185,13 +187,10 @@ func setupModel(root string) int {
 		if configModel(root) == 0 {
 			return 0
 		}
-		retry, quit, err := ui.ConfirmYesNo(
-			"Model setup paused",
-			"Try again to change the model or provider. Installation progress is saved.",
-			"Try again", "Finish later",
-		)
-		if err != nil || quit || !retry {
-			return setupInterrupted(err)
+		fmt.Print("Try model setup again? [y/N]: ")
+		answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil || !strings.EqualFold(strings.TrimSpace(answer), "y") {
+			return setupInterrupted(nil)
 		}
 	}
 }

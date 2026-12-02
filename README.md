@@ -37,7 +37,7 @@ If you already have a [prebuilt Linux bundle](docs/CONFIGURATION.md#prebuilt-lin
 2. At **Model provider**, select **Local Ollama**, **OpenAI**, **Groq**, or **Cloud (custom HTTPS endpoint)**. The wizard sends a test message before saving the model. For cloud, it asks for consent first and accepts your API key without displaying it. During normal use, the selected cloud provider can receive conversation history, memory context, and tool results.
 3. If you chose Voice, follow the prompts to check audio devices and record your voice samples.
 
-If a step fails, follow the message and choose **Try again** or **Retry**. Choose **Finish later** to pause, then rerun `make setup` and select the **Resume** option for your mode. If you selected Voice + Chat, you can use `make chat` while Voice enrollment is pending.
+If model verification fails, follow the error message and enter `y` to try again. Press Enter to pause. For Voice, choose **Retry** or **Finish later**. To continue a paused setup, rerun `make setup` and select the **Resume** option for your mode. If you selected Voice + Chat, you can use `make chat` while Voice enrollment is pending.
 
 ### 3. Try your first conversation
 
