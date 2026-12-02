@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import os
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from agents.llm_client import (
     FakeLLMClient,
     LLMClient,
+    ModelCredentialsError,
     ModelRef,
     OllamaClient,
     default_client_for_provider,
@@ -45,6 +47,19 @@ def secret(name: str) -> str | None:
         return _parse_secrets_file(SECRETS_PATH).get(name) or None
     except Exception:
         return None
+
+
+def _load_api_key(ref: ModelRef, base: str) -> str:
+    if ref.api_key_keyring:
+        from agents.llm_keyring import load_key
+
+        try:
+            return load_key(base)
+        except RuntimeError:
+            raise ModelCredentialsError() from None
+    if ref.api_key_env and (key := secret(ref.api_key_env)):
+        return key
+    raise ModelCredentialsError()
 
 
 def specialist_model_ref(
@@ -108,14 +123,10 @@ class ModelRouter:
                 )
             from agents.http_chat import HttpChatClient
 
-            api_key: str | None = None
-            if ref.api_key_keyring:
-                from agents.llm_keyring import load_key
-
-                api_key = load_key(base)
-            elif ref.api_key_env:
-                api_key = secret(ref.api_key_env)
-            return HttpChatClient(base_url=base, api_key=api_key), None
+            loader = None
+            if ref.api_key_keyring or ref.api_key_env:
+                loader = partial(_load_api_key, ref, base)
+            return HttpChatClient(base_url=base, api_key_loader=loader), None
 
         client = default_client_for_provider(provider)
         return client, None

@@ -10,7 +10,9 @@ import json
 import urllib.error
 import urllib.request
 from types import SimpleNamespace
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
+
+from agents.llm_client import ModelCredentialsError
 
 
 def _headers() -> dict[str, str]:
@@ -158,10 +160,12 @@ class HttpChatClient:
         *,
         base_url: str,
         api_key: str | None = None,
+        api_key_loader: Callable[[], str] | None = None,
         timeout: float = 120.0,
     ) -> None:
         self.base_url = (base_url or "").rstrip("/")
         self.api_key = api_key
+        self.api_key_loader = api_key_loader
         self.timeout = timeout
 
     def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -175,14 +179,17 @@ class HttpChatClient:
             headers=_headers(),
             method="POST",
         )
-        if self.api_key:
-            req.add_unredirected_header("Authorization", f"Bearer {self.api_key}")
+        api_key = self.api_key_loader() if self.api_key_loader else self.api_key
+        if api_key:
+            req.add_unredirected_header("Authorization", f"Bearer {api_key}")
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 raw = resp.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
-            if self.api_key:
+            if api_key:
                 exc.close()
+                if exc.code in (401, 403):
+                    raise ModelCredentialsError() from None
                 raise RuntimeError(f"http_chat HTTP {exc.code}") from None
             detail = exc.read().decode("utf-8", errors="replace")[:500]
             raise RuntimeError(f"http_chat HTTP {exc.code}: {detail}") from exc

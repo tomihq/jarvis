@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 from agents.agent import Agent
 from agents.intent_router import IntentRouter
-from agents.llm_client import FakeLLMClient
+from agents.llm_client import FakeLLMClient, ModelCredentialsError
 from features.session.text_turn import handle_user_text, is_goodbye, is_greeting
 from features.ui.events import EventBus
 from state.jarvis_state import JarvisState
@@ -189,3 +189,22 @@ def test_handle_user_text_no_speak_streams_to_bus(tmp_path, monkeypatch):
     history = next(e for e in test_bus.snapshot() if e["type"] == "history")
     texts = [m["text"] for m in history["messages"] if m["role"] == "assistant"]
     assert texts[-1] == "Sure thing."
+
+
+def test_credential_error_is_shown_and_the_next_turn_can_succeed(monkeypatch):
+    test_bus = EventBus()
+    monkeypatch.setattr("features.session.text_turn.bus", test_bus)
+    agent = MagicMock()
+    agent.ask.side_effect = [ModelCredentialsError(), "Cloud chat is working."]
+    router = MagicMock()
+    router.detect.return_value = None
+    kwargs = {"cfg": {}, "agent": agent, "state": MagicMock(), "router": router}
+
+    assert handle_user_text("Tell me a story.", **kwargs) == (2, False)
+    assert handle_user_text("Try again, please.", **kwargs) == (0, False)
+
+    history = next(e for e in test_bus.snapshot() if e["type"] == "history")
+    texts = [m["text"] for m in history["messages"] if m["role"] == "assistant"]
+    assert "unlock the Linux keyring" in texts[-2]
+    assert "make config" in texts[-2]
+    assert texts[-1] == "Cloud chat is working."

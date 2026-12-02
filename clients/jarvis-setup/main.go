@@ -106,9 +106,6 @@ func cmdSetup(root string) int {
 				fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 				return 1
 			}
-			if code := configModel(root); code != 0 {
-				return code
-			}
 		case "voice":
 			if code := runVoiceWithRetry(root); code != 0 {
 				return code

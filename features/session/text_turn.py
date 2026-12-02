@@ -11,6 +11,7 @@ from typing import Any
 
 from agents.agent import Agent
 from agents.intent_router import IntentRouter
+from agents.llm_client import ModelCredentialsError
 from commands import COMMANDS, capabilities_speech
 from config import (
     DEFAULT_USER_NAME,
@@ -226,7 +227,11 @@ def handle_user_text(
     except Exception as exc:
         print(f"[agent:error] {exc}")
         on_clear_stream()
-        fallback = "I couldn't process that request."
+        fallback = (
+            str(exc)
+            if isinstance(exc, ModelCredentialsError)
+            else "I couldn't process that request."
+        )
         _deliver_assistant(
             fallback, speak_enabled=speak_enabled, stream_id=None
         )

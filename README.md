@@ -28,13 +28,13 @@ make setup
 
 Choose **Chat** to type in the terminal, **Voice + Chat** to speak and type, or **Voice** for hands-free use. The voice options guide you through microphone recording and speaker enrollment.
 
-For the local setup, choose **Local Ollama** and accept the default model. With Ollama running, download the model once.
+Jarvis uses **Local Ollama** by default. With Ollama running, download the default model once.
 
 ```bash
 ollama pull llama3.1:8b
 ```
 
-If you chose a different local model, run the download command printed by setup. See [model configuration](docs/CONFIGURATION.md#model-provider) for cloud setup or to change providers later.
+To choose a different model or opt into cloud, run `make config` and choose **Model**. See [model configuration](docs/CONFIGURATION.md#model-provider).
 
 ### 3. Try your first conversation
 

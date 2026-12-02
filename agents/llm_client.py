@@ -8,6 +8,17 @@ from types import SimpleNamespace
 from typing import Any, Protocol
 
 
+class ModelCredentialsError(RuntimeError):
+    """A configured provider cannot authenticate the request."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Jarvis couldn't authenticate with the cloud model. Check the API key "
+            "or unlock the Linux keyring. To change the model or key, run make config, "
+            "choose Model, then run make restart."
+        )
+
+
 @dataclass
 class ModelRef:
     provider: str

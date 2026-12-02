@@ -4,18 +4,21 @@ Start with the [quick start](../README.md#quick-start) before configuring a prof
 
 ## Model provider
 
-The setup wizard asks which model to use. Run `make config` and choose **Model**
-to change it later. If Jarvis is running, apply the change with `make restart`.
+New profiles start with Local Ollama. Run `make config` and choose **Model** to
+change the model or provider. If Jarvis is running, apply the change with
+`make restart`. Choose **Local Ollama** in the same menu to return to local inference.
 
 - **Local Ollama** requires a running Ollama service. Download the model you chose
   with the `ollama pull` command shown by setup. The default is `llama3.1:8b`.
 - **Cloud** requires the provider's HTTPS API base URL and a model that supports
-  tool calling through the chat completions API. Jarvis sends model requests to
-  that endpoint. The API key is entered without echo and stored in the Linux
-  desktop keyring via `secret-tool` (`libsecret-tools` on Ubuntu). The keyring
-  must be accessible and unlocked when Jarvis runs. For a headless setup, inject
-  `JARVIS_LLM_API_KEY` into the setup and runtime environments and press Enter
-  at the key prompt.
+  tool calling through the chat completions API. The provider can receive
+  conversation history, profile and memory context, and tool results. Setup
+  asks you to confirm and sends one synthetic message to verify the connection
+  before saving. If verification fails, the previous configuration stays active.
+  Jarvis stores an entered key in the Linux desktop keyring via `secret-tool`
+  (`libsecret-tools` on Ubuntu). Alternatively, set `JARVIS_LLM_API_KEY` in the
+  terminal that configures and starts Jarvis and press Enter at the key prompt.
+  If the keyring locks during use, unlock it and retry the message.
 
 ## Profiles (`JARVIS_PROFILE`)
 
