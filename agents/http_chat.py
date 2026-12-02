@@ -13,13 +13,11 @@ from types import SimpleNamespace
 from typing import Any, Iterator
 
 
-def _headers(api_key: str | None) -> dict[str, str]:
+def _headers() -> dict[str, str]:
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json",
     }
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
     return headers
 
 
@@ -27,21 +25,33 @@ def _normalize_messages(messages: list[Any]) -> list[dict[str, Any]]:
     from agents.llm_client import messages_for_llm
 
     out: list[dict[str, Any]] = []
+    pending_calls: dict[str, str] = {}
     for raw in messages_for_llm(messages):
         role = raw.get("role") or "user"
         msg: dict[str, Any] = {"role": role, "content": raw.get("content") or ""}
         if role == "tool":
-            # Wire format expects tool_call_id; we may only have tool_name.
-            msg["tool_call_id"] = str(
-                raw.get("tool_call_id")
-                or raw.get("tool_name")
-                or "tool"
-            )
+            call_id = raw.get("tool_call_id")
+            if not call_id:
+                tool_name = raw.get("tool_name") or raw.get("name")
+                call_id = next(
+                    (key for key, name in pending_calls.items() if name == tool_name),
+                    None,
+                )
+            # Interrupted sessions may retain a tool result without its call.
+            if call_id not in pending_calls:
+                continue
+            del pending_calls[call_id]
+            msg["tool_call_id"] = call_id
             if raw.get("name") or raw.get("tool_name"):
                 msg["name"] = str(raw.get("name") or raw.get("tool_name"))
+        else:
+            pending_calls.clear()
         tool_calls = raw.get("tool_calls")
         if tool_calls:
             msg["tool_calls"] = tool_calls_to_wire(tool_calls)
+            pending_calls.update(
+                (call["id"], call["function"]["name"]) for call in msg["tool_calls"]
+            )
             if not msg["content"]:
                 msg["content"] = None
         out.append(msg)
@@ -162,13 +172,18 @@ class HttpChatClient:
         req = urllib.request.Request(
             url,
             data=data,
-            headers=_headers(self.api_key),
+            headers=_headers(),
             method="POST",
         )
+        if self.api_key:
+            req.add_unredirected_header("Authorization", f"Bearer {self.api_key}")
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 raw = resp.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
+            if self.api_key:
+                exc.close()
+                raise RuntimeError(f"http_chat HTTP {exc.code}") from None
             detail = exc.read().decode("utf-8", errors="replace")[:500]
             raise RuntimeError(f"http_chat HTTP {exc.code}: {detail}") from exc
         except urllib.error.URLError as exc:

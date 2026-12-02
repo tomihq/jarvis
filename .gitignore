@@ -2,6 +2,9 @@ __pycache__
 *.log
 *.pid
 bin/
+.venv/
+.setup-complete
+.voice-deps-complete
 
 !.cursor/skills/*
 .cursor/plans/*

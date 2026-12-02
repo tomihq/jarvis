@@ -6,8 +6,6 @@ import os
 import shutil
 from pathlib import Path
 
-import ollama
-
 from jarvis_profile import (
     DEFAULT_PROFILE_ID,
     config_root,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -63,7 +64,16 @@ def _write_config(cfg: dict[str, Any]) -> None:
     from config import CONFIG_PATH, ensure_dirs
 
     ensure_dirs()
-    CONFIG_PATH.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=CONFIG_PATH.parent, delete=False
+    ) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(json.dumps(cfg, indent=2) + "\n")
+            stream.close()
+            temporary.replace(CONFIG_PATH)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def _voice_artifacts_present() -> bool:

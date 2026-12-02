@@ -129,6 +129,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
         events.enable_events(True)
 
     action = args.setup_action
+    if action == "model":
+        _apply_cli_profile(args.profile)
+        from jarvis_cli.setup.model import configure_model
+
+        return configure_model()
+
     if action in ("core", "base"):
         from jarvis_cli.setup.deps import SetupError, install_core_deps
 
@@ -210,8 +216,8 @@ def build_parser() -> argparse.ArgumentParser:
     setup = sub.add_parser("setup", help="Run composable setup phases")
     setup.add_argument(
         "setup_action",
-        choices=("core", "base", "chat", "voice", "has-valid"),
-        help="core (alias: base) | chat | voice | has-valid",
+        choices=("core", "base", "chat", "voice", "model", "has-valid"),
+        help="core (alias: base) | chat | voice | model | has-valid",
     )
     setup.add_argument("--profile", default=None)
     setup.add_argument(

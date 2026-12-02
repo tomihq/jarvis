@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/jarvis/reduce.test.js src/orb/motion.test.js"
+    "test": "node --test"
   },
   "dependencies": {
     "react": "^19.1.0",

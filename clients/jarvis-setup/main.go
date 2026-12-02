@@ -7,7 +7,9 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	"github.com/tomihq/jarvis/clients/design"
@@ -50,16 +52,14 @@ func printUsage() {
 	fmt.Println(design.DimKeyValue("jarvis config", "Configure capabilities"))
 	fmt.Println(design.DimKeyValue("jarvis config voice", "Install / configure Voice"))
 	fmt.Println(design.DimKeyValue("jarvis config chat", "Chat capability status"))
+	fmt.Println(design.DimKeyValue("jarvis config model", "Choose a local or cloud model"))
 	fmt.Println()
 }
 
 func cmdSetup(root string) int {
 	if markerReady(root) && runner.HasValidInitialConfig(root) {
 		design.PrintOk("Jarvis is already set up for this profile.")
-		fmt.Println()
-		fmt.Println(design.DimKeyValue("Configure", "jarvis config"))
-		fmt.Println(design.DimKeyValue("Start", "make start"))
-		fmt.Println(design.DimKeyValue("Chat", "make chat"))
+		showSetupNextSteps(root)
 		return 0
 	}
 
@@ -68,20 +68,20 @@ func cmdSetup(root string) int {
 		"How do you plan to communicate with your assistant?",
 		[]ui.Choice{
 			{
+				ID:          "chat",
+				Label:       "Chat",
+				Tag:         "Recommended",
+				Description: "Try Jarvis in the terminal without setting up a microphone",
+			},
+			{
 				ID:          "voice+chat",
 				Label:       "Voice + Chat",
-				Tag:         "Recommended",
-				Description: "Full assistant: speak and type",
+				Description: "Speak and type",
 			},
 			{
 				ID:          "voice",
 				Label:       "Voice",
 				Description: "Microphone, wake word, and spoken replies",
-			},
-			{
-				ID:          "chat",
-				Label:       "Chat",
-				Description: "Type in the terminal or HUD — no voice stack",
 			},
 		},
 	)
@@ -106,6 +106,9 @@ func cmdSetup(root string) int {
 				fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
 				return 1
 			}
+			if code := configModel(root); code != 0 {
+				return code
+			}
 		case "voice":
 			if code := runVoiceWithRetry(root); code != 0 {
 				return code
@@ -123,11 +126,31 @@ func cmdSetup(root string) int {
 
 	fmt.Println()
 	design.PrintOk("Setup complete")
-	fmt.Println()
-	fmt.Println(design.DimKeyValue("Start Jarvis", "make start"))
-	fmt.Println(design.DimKeyValue("Open chat", "make chat"))
-	fmt.Println(design.DimKeyValue("Configure", "jarvis config"))
+	showSetupNextSteps(root)
 	return 0
+}
+
+func showSetupNextSteps(root string) {
+	caps, err := runner.ShowCapabilities(root)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, design.ErrLine("Could not read enabled modes. See Quick start in README.md."))
+	}
+	writeSetupNextSteps(os.Stdout, caps)
+}
+
+func writeSetupNextSteps(out io.Writer, caps runner.Capabilities) {
+	fmt.Fprintln(out)
+	if caps["chat"].Enabled {
+		fmt.Fprintln(out, design.DimKeyValue("Open terminal chat", "make chat"))
+		fmt.Fprintln(out, `Type "Hi Jarvis, what can you do?" and press Enter.`)
+	} else if caps["voice"].Enabled {
+		fmt.Fprintln(out, design.DimKeyValue("Start Jarvis", "make start"))
+	}
+	if caps["voice"].Enabled {
+		fmt.Fprintln(out, `Once Jarvis is ready, say "Hey Jarvis", then "What's your name?"`)
+	}
+	fmt.Fprintln(out, design.DimKeyValue("Model setup and help", "Quick start in README.md"))
+	fmt.Fprintln(out, design.DimKeyValue("Configure", "make config"))
 }
 
 func markerReady(root string) bool {
@@ -177,6 +200,8 @@ func cmdConfig(root string, args []string) int {
 		return configVoice(root)
 	case "chat":
 		return configChat(root)
+	case "model":
+		return configModel(root)
 	default:
 		fmt.Fprintln(os.Stderr, design.ErrLine("unknown config target: "+args[0]))
 		return 2
@@ -202,6 +227,7 @@ func configHub(root string) int {
 		[]ui.Choice{
 			{ID: "voice", Label: "Voice"},
 			{ID: "chat", Label: "Chat"},
+			{ID: "model", Label: "Model"},
 			{ID: "back", Label: "Back"},
 		},
 	)
@@ -217,6 +243,18 @@ func configHub(root string) int {
 		return configVoice(root)
 	case "chat":
 		return configChat(root)
+	case "model":
+		return configModel(root)
+	}
+	return 0
+}
+
+func configModel(root string) int {
+	if err := runner.ConfigureModel(root); err != nil {
+		if _, ok := err.(*exec.ExitError); !ok {
+			fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
+		}
+		return 1
 	}
 	return 0
 }

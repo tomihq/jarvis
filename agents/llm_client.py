@@ -15,6 +15,7 @@ class ModelRef:
     base_url: str | None = None
     api_key_env: str | None = None
     num_ctx: int | None = None
+    api_key_keyring: bool = False
 
     @classmethod
     def from_mapping(cls, data: dict | None, *, fallback_model: str) -> ModelRef:
@@ -34,6 +35,7 @@ class ModelRef:
             base_url=str(base).strip() if base else None,
             api_key_env=str(key_env).strip() if key_env else None,
             num_ctx=num_ctx,
+            api_key_keyring=data.get("api_key_keyring") is True,
         )
 
 

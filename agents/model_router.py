@@ -13,7 +13,7 @@ from agents.llm_client import (
     OllamaClient,
     default_client_for_provider,
 )
-from config import MODEL, SECRETS_PATH
+from config import MODEL
 
 SPECIALIST_ROLES = frozenset({"code", "research", "write"})
 
@@ -36,6 +36,8 @@ def _parse_secrets_file(path: Path) -> dict[str, str]:
 
 def secret(name: str) -> str | None:
     """Env wins; else profile secrets.env."""
+    from config import SECRETS_PATH
+
     env = os.environ.get(name)
     if env and env.strip():
         return env.strip()
@@ -107,7 +109,11 @@ class ModelRouter:
             from agents.http_chat import HttpChatClient
 
             api_key: str | None = None
-            if ref.api_key_env:
+            if ref.api_key_keyring:
+                from agents.llm_keyring import load_key
+
+                api_key = load_key(base)
+            elif ref.api_key_env:
                 api_key = secret(ref.api_key_env)
             return HttpChatClient(base_url=base, api_key=api_key), None
 

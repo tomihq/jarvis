@@ -9,6 +9,27 @@ from agents.llm_client import ModelRef
 from agents.model_router import ModelRouter
 
 
+def test_tool_results_match_provider_call_ids():
+    from agents.http_chat import _normalize_messages
+
+    messages = [
+        {"role": "tool", "tool_name": "lookup", "content": "orphan"},
+        {
+            "role": "assistant",
+            "tool_calls": [
+                {"id": "first", "function": {"name": "lookup"}},
+                {"id": "second", "function": {"name": "lookup"}},
+            ],
+        },
+        {"role": "tool", "tool_name": "lookup", "tool_call_id": "second", "content": "2"},
+        {"role": "tool", "tool_name": "lookup", "tool_call_id": "first", "content": "1"},
+    ]
+
+    wire = _normalize_messages(messages)
+    assert [message["role"] for message in wire] == ["assistant", "tool", "tool"]
+    assert [message["tool_call_id"] for message in wire[1:]] == ["second", "first"]
+
+
 def test_message_from_completion_tool_calls():
     msg = message_from_completion(
         {
@@ -139,7 +160,7 @@ def test_http_chat_sends_bearer_when_key_env_set(monkeypatch):
     captured: dict = {}
 
     def fake_urlopen(req, timeout=120.0):
-        captured["auth"] = req.headers.get("Authorization")
+        captured["auth"] = req.get_header("Authorization")
 
         class Resp:
             def read(self):

@@ -28,10 +28,10 @@ from agents.llm_client import (
     LLMClient,
     coerce_chat_message,
     coordinator_model_ref,
-    default_client_for_provider,
     format_inference_stats,
     inference_stats,
 )
+from agents.model_router import ModelRouter
 from agents.runtime import TurnContext
 from agents.screen_safety import (
     blocks_side_effect,
@@ -829,7 +829,7 @@ class Agent:
         )
         ref = coordinator_model_ref(cfg, fallback=MODEL)
         self._model = model or ref.model
-        self._llm = llm or default_client_for_provider(ref.provider)
+        self._llm = llm or ModelRouter(cfg).client_for(ref)[0]
         # Decides whether a turn pays the extractor inference at all.
         self._store_gate = store_gate or StoreGate()
 
@@ -1179,9 +1179,15 @@ class Agent:
                 _tool_call_name(call) for call in tool_calls
             }
             proposed_ask = None
-            for call in tool_calls:
+            for index, call in enumerate(tool_calls):
                 name = _tool_call_name(call)
                 arguments = _tool_call_args(call)
+                call_id = call.get("id") if isinstance(call, dict) else getattr(call, "id", None)
+                tool_message = {
+                    "role": "tool",
+                    "tool_name": name,
+                    "tool_call_id": call_id or f"call_{index}",
+                }
 
                 tool = active_tools.get(name)
 
@@ -1190,8 +1196,7 @@ class Agent:
                 held = gate_before_launch(token, name)
                 if held is not None:
                     fact = {
-                        "role": "tool",
-                        "tool_name": name,
+                        **tool_message,
                         "content": str(held),
                     }
                     messages.append(fact)
@@ -1201,8 +1206,7 @@ class Agent:
 
                 if tool is None:
                     messages.append({
-                        "role": "tool",
-                        "tool_name": name,
+                        **tool_message,
                         "content": f"Unknown tool: {name}",
                     })
                     continue
@@ -1218,8 +1222,7 @@ class Agent:
                         f"name={name} reason=screen_inspect_readonly"
                     )
                     messages.append({
-                        "role": "tool",
-                        "tool_name": name,
+                        **tool_message,
                         "content": blocked,
                     })
                     continue
@@ -1309,8 +1312,7 @@ class Agent:
                 turn.remember_tool(name, detail=detail)
 
                 fact = {
-                    "role": "tool",
-                    "tool_name": name,
+                    **tool_message,
                     "content": str(result),
                 }
                 messages.append(fact)

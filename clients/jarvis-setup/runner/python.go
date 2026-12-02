@@ -64,6 +64,15 @@ func HasValidInitialConfig(root string) bool {
 	return cmd.Run() == nil
 }
 
+// ConfigureModel gives the Python prompt direct access to the terminal.
+func ConfigureModel(root string) error {
+	cmd := pythonCmd(root, "-m", "jarvis_cli", "setup", "model")
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
 // ShowCapabilities loads capability JSON from Python (quiet JSON on stdout).
 func ShowCapabilities(root string) (Capabilities, error) {
 	cmd := pythonCmd(root, "-m", "jarvis_cli", "capabilities", "show")
