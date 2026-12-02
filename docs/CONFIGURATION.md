@@ -4,21 +4,42 @@ Start with the [quick start](../README.md#quick-start) before configuring a prof
 
 ## Model provider
 
-New profiles start with Local Ollama. Run `make config` and choose **Model** to
-change the model or provider. If Jarvis is running, apply the change with
+The setup wizard asks which provider to use. Run `make config` and choose
+**Model** to change it later. If Jarvis is running, apply the change with
 `make restart`. Choose **Local Ollama** in the same menu to return to local inference.
 
-- **Local Ollama** requires a running Ollama service. Download the model you chose
-  with the `ollama pull` command shown by setup. The default is `llama3.1:8b`.
-- **Cloud** requires the provider's HTTPS API base URL and a model that supports
+- **Local Ollama** requires a running Ollama service. The default is
+  `llama3.1:8b`. The wizard can download a missing model if the Ollama command
+  is available and you confirm. It then checks that the model can respond
+  to a real request with a tool definition.
+- **Cloud** offers endpoint presets for OpenAI and Groq. Select **Custom cloud**
+  to enter another provider's HTTPS API base URL. Enter a model ID that supports
   tool calling through the chat completions API. The provider can receive
   conversation history, profile and memory context, and tool results. Setup
   asks you to confirm and sends one synthetic message to verify the connection
-  before saving. If verification fails, the previous configuration stays active.
+  with a tool definition before saving. If verification fails, the previous
+  configuration stays active.
   Jarvis stores an entered key in the Linux desktop keyring via `secret-tool`
   (`libsecret-tools` on Ubuntu). Alternatively, set `JARVIS_LLM_API_KEY` in the
   terminal that configures and starts Jarvis and press Enter at the key prompt.
   If the keyring locks during use, unlock it and retry the message.
+
+Use `./bin/jarvis doctor` to check the active profile and available audio devices.
+Add `--check-model` for a synthetic request through the configured provider.
+This can count toward your cloud usage.
+
+## Prebuilt Linux bundle
+
+On the build machine, run `make bundle`. It writes a versioned Linux archive and
+SHA-256 checksum to `bin/` for the build machine's architecture.
+
+On the target Ubuntu machine, verify the checksum with
+`sha256sum -c <archive>.sha256`, extract the archive, and run `make setup`
+from the extracted directory. The bundle includes both Go clients. The target
+still needs Make, Python with `venv`, internet access for dependencies, and the
+requirements for your selected provider. For an update, stop the old instance
+from its directory and extract the new bundle into a separate directory. Your
+profile is stored outside the bundle and is reused by the new installation.
 
 ## Profiles (`JARVIS_PROFILE`)
 

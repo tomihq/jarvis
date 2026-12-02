@@ -44,8 +44,6 @@ def _normalize_messages(messages: list[Any]) -> list[dict[str, Any]]:
                 continue
             del pending_calls[call_id]
             msg["tool_call_id"] = call_id
-            if raw.get("name") or raw.get("tool_name"):
-                msg["name"] = str(raw.get("name") or raw.get("tool_name"))
         else:
             pending_calls.clear()
         tool_calls = raw.get("tool_calls")

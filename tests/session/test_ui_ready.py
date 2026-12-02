@@ -74,3 +74,16 @@ def test_wait_until_ready_succeeds_after_mark(ui_server: UiServer):
 
     ui_server.mark_ready()
     assert wait_core.wait_until_ready(url, timeout=2.0) is True
+
+
+def test_ready_exposes_startup_stage_and_rejects_wrong_profile(ui_server: UiServer):
+    wait_core = _load_wait_core()
+    url = f"{ui_server.url}/api/ready"
+    ui_server.profile_id = "setup-test"
+    ui_server.mark_starting("Loading speech recognition")
+    assert _get(url) == (503, {
+        "ready": False, "profile": "setup-test", "stage": "Loading speech recognition",
+    })
+    ui_server.mark_ready()
+    assert wait_core.wait_until_ready(url, timeout=2.0, profile="another-profile") is False
+    assert wait_core.wait_until_ready(url, timeout=2.0, profile="setup-test") is True

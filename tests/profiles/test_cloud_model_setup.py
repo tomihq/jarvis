@@ -12,7 +12,7 @@ from urllib.error import HTTPError
 
 from agents.llm_client import ModelCredentialsError, ModelRef
 from agents.model_router import ModelRouter
-from jarvis_cli.setup.model import API_KEY_ENV, configure_model
+from jarvis_cli.setup.model import API_KEY_ENV, TEST_MESSAGE, TEST_TOOLS, configure_model
 
 
 ENDPOINT = "https://provider.invalid/v1"
@@ -35,6 +35,7 @@ class TestCloudModelSetup(TestCase):
             patch("getpass.getpass", return_value="test-key")
         )
         self.store_key = self.enterContext(patch("jarvis_cli.setup.model.store_key"))
+        self.enterContext(patch("jarvis_cli.setup.model.shutil.which", return_value="/usr/bin/secret-tool"))
         self.urlopen = self.enterContext(
             patch("agents.http_chat.urllib.request.urlopen")
         )
@@ -53,7 +54,7 @@ class TestCloudModelSetup(TestCase):
             self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
             self.assertEqual(
                 json.loads(request.data),
-                {"model": "cloud-model", "messages": [{"role": "user", "content": "Reply with OK."}]},
+                {"model": "cloud-model", "messages": TEST_MESSAGE, "tools": TEST_TOOLS},
             )
             return io.BytesIO(CHAT_RESPONSE)
 
@@ -106,6 +107,12 @@ class TestCloudModelSetup(TestCase):
         self.store_key.assert_not_called()
         config = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(config["models"]["coordinator"]["api_key_env"], API_KEY_ENV)
+
+    def test_cloud_preset_requires_only_model_and_key_after_consent(self):
+        with patch("builtins.input", side_effect=["4", "y", "cloud-model"]):
+            self.assertEqual(configure_model(), 0)
+        request = self.urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "https://api.groq.com/openai/v1/chat/completions")
 
 
 class TestCloudCredentials(TestCase):

@@ -16,7 +16,7 @@ Start with **Chat** to try Jarvis without configuring a microphone. You can add 
 | Model provider | [Ollama](https://ollama.com) for local inference, or a compatible cloud API. |
 | Downloads | Internet access for dependencies and models on the first run. A GPU is optional and speeds up local inference. |
 
-Check the build tools with `git --version`, `make --version`, `go version`, and `python3 --version`. After installing Ollama, run `ollama list` to check that the service responds.
+If you have a [prebuilt Linux bundle](docs/CONFIGURATION.md#prebuilt-linux-bundle), you can use it with Make and Python without building Go clients.
 
 ### 2. Install Jarvis
 
@@ -26,20 +26,16 @@ cd jarvis
 make setup
 ```
 
-Choose **Chat** to type in the terminal, **Voice + Chat** to speak and type, or **Voice** for hands-free use. The voice options guide you through microphone recording and speaker enrollment.
+1. Choose **Chat** for the shortest setup, **Voice + Chat** to speak and type, or **Voice** for hands-free use.
+2. Choose a model provider. **Local Ollama** checks the service and offers to download the model if needed. **OpenAI**, **Groq**, and **Custom cloud** use an API key and check the model with a synthetic request. See [model configuration](docs/CONFIGURATION.md#model-provider).
+3. For Voice, check your input and output devices, then follow the prompts to enroll your voice.
 
-Jarvis uses **Local Ollama** by default. With Ollama running, download the default model once.
-
-```bash
-ollama pull llama3.1:8b
-```
-
-To choose a different model or opt into cloud, run `make config` and choose **Model**. See [model configuration](docs/CONFIGURATION.md#model-provider).
+If you stop midway, run `make setup` again and choose **Resume**. If you selected Voice + Chat, Chat is available even if you leave Voice enrollment for later.
 
 ### 3. Try your first conversation
 
-- **Chat or Voice + Chat** — Run `make chat`. It starts Jarvis if needed, waits for it, and opens the terminal chat. Type **“Hi Jarvis, what can you do?”** and press Enter. The first reply can take longer while the model loads.
-- **Voice** — Run `make start` and wait for Jarvis to be ready. Say **“Hey Jarvis”**, then **“What's your name?”** after it starts listening. Run `make ui` if you want to see listening status and the transcript.
+- **Chat or Voice + Chat** — Choose **Open chat** at the end of setup, or run `make chat` later. Type **“Hi Jarvis, what can you do?”** and press Enter. Startup shows the stage it is waiting for, including the intent model that may download on first launch.
+- **Voice** — Choose **Start Jarvis** or run `make start` later. Once it is listening, say **“Hey Jarvis”**, then **“What's your name?”** to check microphone input, wake word, and playback. Run `make ui` to see the listening status and transcript.
 
 Leave terminal chat with `/quit`. Jarvis keeps running in the background until you run `make stop`.
 
@@ -53,6 +49,7 @@ Leave terminal chat with `/quit`. Jarvis keeps running in the background until y
 | Add voice to a Chat installation | `make voice`, then `make restart` if Jarvis is running |
 | Open capability settings | `make config` |
 | Check whether Jarvis is running | `make status` |
+| Diagnose setup, model access, or audio | `./bin/jarvis doctor` |
 | Restart or stop Jarvis | `make restart` or `make stop` |
 | See what happened during startup | `make logs` |
 
@@ -65,8 +62,8 @@ See [configuration](docs/CONFIGURATION.md) for model providers, separate profile
 | Setup cannot find Go or rejects your Go version | Check `go version`. The installer builds locally and requires Go 1.24.2 or newer. |
 | Setup fails while creating `.venv` | Check `python3 --version` and install the matching Ubuntu `venv` package for your Python installation. Rerun `make setup`. |
 | Voice setup fails while installing PortAudio | Run `make system-deps` to install the system packages, then retry setup. |
-| Ollama is unreachable or the model is missing | Run `ollama list`. If it cannot connect, start your Ollama service, or run `ollama serve` in another terminal if you manage it manually. If the model is missing, run `ollama pull llama3.1:8b` for a fresh profile. For a custom profile, check the configured model with `.venv/bin/python -m jarvis_cli print-config`. |
-| Startup takes too long or chat never opens | Check `make logs`. On first launch Jarvis may need to download the intent model, and Voice can take longer to load speech models. If the logs show startup is progressing, retry with `make chat CORE_READY_TIMEOUT=300` or `make start CORE_READY_TIMEOUT=300`. |
+| The model is unreachable | Run `./bin/jarvis doctor`. Use `--check-model` to send a synthetic message to the configured provider. If you need to change providers or model settings, use `./bin/jarvis config model`. |
+| Startup takes too long or chat never opens | Check the reported startup stage and run `make logs`. If startup is still progressing, retry with `make chat CORE_READY_TIMEOUT=300` or `make start CORE_READY_TIMEOUT=300`. |
 
 ## How it works
 

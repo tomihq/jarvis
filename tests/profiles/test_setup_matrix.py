@@ -23,9 +23,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_phases_for_choice_matrix():
-    assert phases_for_choice("chat") == ("core", "chat")
-    assert phases_for_choice("voice") == ("core", "voice")
-    assert phases_for_choice("voice+chat") == ("core", "voice", "chat")
+    assert phases_for_choice("chat") == ("core", "model", "chat")
+    assert phases_for_choice("voice") == ("core", "model", "voice")
+    assert phases_for_choice("voice+chat") == ("core", "model", "chat", "voice")
 
 
 def test_chat_phases_never_include_voice():
@@ -131,4 +131,4 @@ def test_choice_to_worker_actions_are_disjoint_for_chat(monkeypatch):
 
 
 def test_voice_plus_chat_order():
-    assert list(phases_for_choice("voice+chat")) == ["core", "voice", "chat"]
+    assert list(phases_for_choice("voice+chat")) == ["core", "model", "chat", "voice"]

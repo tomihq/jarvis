@@ -726,13 +726,16 @@ def process_one_command(
             pass
 
 def run(args):
+    from config import PROFILE_ID
+
     cfg = load_config()
 
     # ─────────────────────────────────────────
     # Application startup
     # ─────────────────────────────────────────
 
-    ui = UiServer()
+    ui = UiServer(profile_id=PROFILE_ID)
+    ui.mark_starting("Starting local services")
     ui.start()
 
     from tools.spotify import PlaybackPoller
@@ -783,8 +786,12 @@ def run(args):
     whisper = None
     verifier = None
     if voice_on:
+        ui.mark_starting("Loading wake word detection")
         wake = load_wakeword_model()
+        ui.mark_starting("Loading speech recognition")
         whisper = load_whisper(cfg)
+        if cfg.get("speaker_verification"):
+            ui.mark_starting("Loading speaker verification")
         verifier = (
             load_verifier(cfg)
             if cfg.get("speaker_verification")
@@ -795,6 +802,7 @@ def run(args):
         channel.set_mode("text")
 
     # Se carga UNA sola vez.
+    ui.mark_starting("Loading the intent model (may download on first launch)")
     router = IntentRouter()
 
     def publish_input() -> None:

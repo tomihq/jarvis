@@ -39,7 +39,7 @@ CORE_READY_URL := $(UI_URL)/api/ready
 # Voice model load can take a while on cold start.
 CORE_READY_TIMEOUT ?= 120
 
-.PHONY: setup jarvis-build config system-deps install install-voice check-setup check-voice-if-enabled voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start wait-core stop restart status logs run ui chat chat-go chat-go-build clean test test-changed test-all test-memory test-tasks test-computer test-agents test-session test-integrations test-system test-audio test-profiles test-stress smoke-phase-0 smoke-phase-1 smoke-phase-2 smoke-phase-3 smoke-phase-4
+.PHONY: setup jarvis-build bundle config system-deps install install-voice check-setup check-voice-if-enabled voice voice-status voice-reset check-voice calendar-auth calendar-status spotify-auth spotify-status tv-pair tv-status start wait-core stop restart status logs run ui chat chat-go chat-go-build clean test test-changed test-all test-memory test-tasks test-computer test-agents test-session test-integrations test-system test-audio test-profiles test-stress smoke-phase-0 smoke-phase-1 smoke-phase-2 smoke-phase-3 smoke-phase-4
 
 
 # ─────────────────────────────────────────────
@@ -48,8 +48,15 @@ CORE_READY_TIMEOUT ?= 120
 
 # Product CLI (Bubble Tea) — setup wizard + jarvis config.
 jarvis-build:
+ifeq ($(wildcard .jarvis-bundle),)
 	@mkdir -p bin
 	cd clients/jarvis-setup && GOTOOLCHAIN=local go build -o ../../bin/jarvis .
+else
+	@test -x bin/jarvis
+endif
+
+bundle:
+	bash scripts/build_linux_bundle.sh
 
 setup: jarvis-build
 	@./bin/jarvis setup
@@ -224,7 +231,8 @@ wait-core: check-setup
 	@$(PYTHON) scripts/wait_core.py \
 		--url "$(CORE_READY_URL)" \
 		--timeout $(CORE_READY_TIMEOUT) \
-		--pidfile "$(PIDFILE)"
+		--pidfile "$(PIDFILE)" \
+		--profile "$(JARVIS_PROFILE)"
 	@echo "✓ Core listo  UI: $(UI_URL)  →  make ui"
 
 
@@ -252,8 +260,12 @@ ui:
 # Go TUI → same daemon core as voice (Python is brain only).
 # Always bring the core up and wait until /api/ready — chat is useless without it.
 chat-go-build:
+ifeq ($(wildcard .jarvis-bundle),)
 	@mkdir -p bin
 	cd clients/jarvis-chat && go build -o ../../bin/jarvis-chat .
+else
+	@test -x bin/jarvis-chat
+endif
 
 chat-go chat: chat-go-build start
 	@echo "→ bin/jarvis-chat"

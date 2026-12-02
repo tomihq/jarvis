@@ -21,6 +21,27 @@ from jarvis_cli.setup.deps import (
 )
 
 
+def check_audio_devices() -> None:
+    from config import SAMPLE_RATE
+
+    try:
+        import sounddevice as sd
+    except (ImportError, OSError):
+        raise RuntimeError("Audio components are unavailable. Run make voice.") from None
+    try:
+        sd.check_input_settings(channels=1, samplerate=SAMPLE_RATE)
+    except (ValueError, sd.PortAudioError):
+        raise RuntimeError(
+            "No usable microphone. Check the input device in Ubuntu Sound settings."
+        ) from None
+    try:
+        sd.check_output_settings(channels=1)
+    except (ValueError, sd.PortAudioError):
+        raise RuntimeError(
+            "No usable output. Check the output device in Ubuntu Sound settings."
+        ) from None
+
+
 class VoiceSetup:
     """Composable Voice setup used by wizard and `jarvis config voice`."""
 
@@ -75,6 +96,10 @@ class VoiceSetup:
         py = venv_python(root)
         if not py.is_file():
             raise SetupError("venv python missing", phase="enroll")
+        try:
+            check_audio_devices()
+        except RuntimeError as exc:
+            raise SetupError(str(exc), phase="enroll") from None
         app = root / "jarvis.py"
         events.phase_started("enroll", "Voice enrollment")
         events.progress("enroll", 0.05, "Starting enrollment…")

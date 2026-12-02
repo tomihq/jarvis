@@ -4,9 +4,9 @@ from __future__ import annotations
 
 # Choice ID → ordered setup phases (Python worker actions / Go RunSetupPhase).
 SETUP_PHASES: dict[str, tuple[str, ...]] = {
-    "chat": ("core", "chat"),
-    "voice": ("core", "voice"),
-    "voice+chat": ("core", "voice", "chat"),
+    "chat": ("core", "model", "chat"),
+    "voice": ("core", "model", "voice"),
+    "voice+chat": ("core", "model", "chat", "voice"),
 }
 
 VOICE_ONLY_REQUIREMENT_NAMES = (

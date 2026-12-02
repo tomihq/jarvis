@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -55,18 +56,39 @@ type CapState struct {
 // Capabilities maps chat/voice capability state.
 type Capabilities map[string]CapState
 
-// HasValidInitialConfig returns true when setup + capabilities are ready.
-func HasValidInitialConfig(root string) bool {
-	cmd := pythonCmd(root, "-m", "jarvis_cli", "setup", "has-valid")
-	cmd.Stdin = nil
-	cmd.Stdout = nil
-	cmd.Stderr = nil
-	return cmd.Run() == nil
+// ReadSetupProgress reads the active profile and optionally updates the pending plan.
+func ReadSetupProgress(root, mode string) (SetupProgress, error) {
+	var progress SetupProgress
+	args := []string{"-m", "jarvis_cli", "setup-progress"}
+	if mode != "" {
+		args = append(args, "--mode", mode)
+	}
+	cmd := pythonCmd(root, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return progress, fmt.Errorf("could not read setup progress: %w\n%s", err, stderr.String())
+	}
+	return progress, json.Unmarshal(out, &progress)
 }
 
 // ConfigureModel gives the Python prompt direct access to the terminal.
 func ConfigureModel(root string) error {
-	cmd := pythonCmd(root, "-m", "jarvis_cli", "setup", "model")
+	return runInTerminal(pythonCmd(root, "-m", "jarvis_cli", "setup", "model"))
+}
+
+func RunDoctor(root string, args []string) error {
+	return runInTerminal(pythonCmd(root, append([]string{"-m", "jarvis_cli", "doctor"}, args...)...))
+}
+
+func Launch(root, target string) error {
+	cmd := exec.Command("make", target)
+	cmd.Dir = root
+	return runInTerminal(cmd)
+}
+
+func runInTerminal(cmd *exec.Cmd) error {
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

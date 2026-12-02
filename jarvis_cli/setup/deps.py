@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import importlib.util
 import os
 import re
 import subprocess
@@ -406,9 +407,16 @@ def _pip_install_requirements(
 def ensure_venv(root: Path | None = None) -> Path:
     root = root or repo_root()
     py = venv_python(root)
-    if py.is_file():
+    if py.is_file() and venv_pip(root).is_file():
         events.log("Virtual environment already exists", level="debug")
         return py
+    if importlib.util.find_spec("venv") is None or importlib.util.find_spec("ensurepip") is None:
+        version = f"{sys.version_info.major}.{sys.version_info.minor}"
+        raise SetupError(
+            f"Python {version} cannot create the virtual environment. "
+            f"Install the matching python{version}-venv package, then retry.",
+            phase="venv",
+        )
     events.phase_started("venv", "Virtual environment")
     events.progress("venv", 0.1, "Creating .venv…")
     events.human("[setup] Creating virtual environment…")
@@ -418,9 +426,8 @@ def ensure_venv(root: Path | None = None) -> Path:
         progress_from=0.1,
         progress_to=1.0,
     )
-    if not py.is_file():
-        events.phase_failed("venv", "venv created but python binary missing")
-        raise SetupError("venv created but python binary missing", phase="venv")
+    if not py.is_file() or not venv_pip(root).is_file():
+        raise SetupError("Virtual environment is missing Python or pip. Check the Python venv package.", phase="venv")
     events.phase_completed("venv")
     return py
 

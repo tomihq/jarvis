@@ -28,9 +28,13 @@ class UiServer:
         self,
         host: str = DEFAULT_HOST,
         port: int = DEFAULT_PORT,
+        *,
+        profile_id: str | None = None,
     ) -> None:
         self.host = host
         self.port = port
+        self.profile_id = profile_id
+        self._startup_stage = ""
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._server = None
@@ -56,6 +60,10 @@ class UiServer:
         """Signal that Jarvis finished startup and can serve clients."""
         with self._core_ready_lock:
             self._core_ready = True
+
+    def mark_starting(self, stage: str) -> None:
+        with self._core_ready_lock:
+            self._startup_stage = stage
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -157,13 +165,15 @@ class UiServer:
             return None
 
         if path == "/api/ready":
-            if self.core_ready:
-                return await self._json_response(200, "OK", {"ready": True})
-            return await self._json_response(
-                503,
-                "Service Unavailable",
-                {"ready": False},
-            )
+            with self._core_ready_lock:
+                ready = self._core_ready
+                payload = {"ready": ready}
+                if self.profile_id is not None:
+                    payload["profile"] = self.profile_id
+                if not ready and self._startup_stage:
+                    payload["stage"] = self._startup_stage
+            code, label = (200, "OK") if ready else (503, "Service Unavailable")
+            return await self._json_response(code, label, payload)
 
         if path == "/api/weather":
             return await self._weather_response(connection)

@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
@@ -43,8 +44,10 @@ def wait_until_ready(
     url: str = DEFAULT_URL,
     timeout: float = DEFAULT_TIMEOUT,
     pidfile: str | None = None,
+    profile: str | None = None,
 ) -> bool:
     deadline = time.monotonic() + timeout
+    last_stage = ""
     while time.monotonic() < deadline:
         if not _pid_alive(pidfile):
             print("✗ Jarvis process died before becoming ready.", file=sys.stderr)
@@ -52,19 +55,38 @@ def wait_until_ready(
         try:
             with urllib.request.urlopen(url, timeout=1.0) as resp:
                 if resp.status == 200:
+                    if profile is not None and _response_payload(resp).get("profile") != profile:
+                        print(
+                            f"✗ The running Jarvis does not match profile {profile}. "
+                            "Stop it with make stop, then start this profile.",
+                            file=sys.stderr,
+                        )
+                        return False
                     return True
         except urllib.error.HTTPError as exc:
-            # 503 = listening but not Ready yet — keep polling.
-            if exc.code != 503:
-                pass
+            with exc:
+                if exc.code == 503:
+                    stage = _response_payload(exc).get("stage")
+                    if isinstance(stage, str) and stage != last_stage:
+                        print(f"  {stage}…", flush=True)
+                        last_stage = stage
         except (urllib.error.URLError, TimeoutError, OSError):
             pass
         time.sleep(POLL_INTERVAL)
     print(
-        f"✗ Jarvis core not ready within {timeout:.0f}s. Check: make logs",
+        f"✗ Jarvis did not finish starting within {timeout:.0f}s. "
+        "Run ./bin/jarvis doctor and make logs.",
         file=sys.stderr,
     )
     return False
+
+
+def _response_payload(response) -> dict:
+    try:
+        payload = json.load(response)
+    except (OSError, ValueError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -81,8 +103,9 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="If set, abort early when this PID is no longer alive",
     )
+    parser.add_argument("--profile", default=None, help="Expected runtime profile")
     args = parser.parse_args(argv)
-    return 0 if wait_until_ready(args.url, args.timeout, args.pidfile) else 1
+    return 0 if wait_until_ready(args.url, args.timeout, args.pidfile, args.profile) else 1
 
 
 if __name__ == "__main__":

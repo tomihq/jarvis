@@ -122,6 +122,21 @@ def cmd_capabilities_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_setup_progress(args: argparse.Namespace) -> int:
+    _apply_cli_profile(args.profile)
+    from jarvis_cli.setup.progress import setup_progress
+
+    print(json.dumps(setup_progress(args.mode)))
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    _apply_cli_profile(args.profile)
+    from jarvis_cli.setup.doctor import run_doctor
+
+    return run_doctor(check_model=args.check_model)
+
+
 def cmd_setup(args: argparse.Namespace) -> int:
     from jarvis_cli.setup import events
 
@@ -212,6 +227,16 @@ def build_parser() -> argparse.ArgumentParser:
     caps_show = caps_sub.add_parser("show", help="Print capabilities JSON")
     caps_show.add_argument("--profile", default=None)
     caps_show.set_defaults(func=cmd_capabilities_show)
+
+    progress = sub.add_parser("setup-progress", help="Read or write first-run progress")
+    progress.add_argument("--profile", default=None)
+    progress.add_argument("--mode", choices=("chat", "voice", "voice+chat", "complete"))
+    progress.set_defaults(func=cmd_setup_progress)
+
+    doctor = sub.add_parser("doctor", help="Diagnose the active profile")
+    doctor.add_argument("--profile", default=None)
+    doctor.add_argument("--check-model", action="store_true", help="Send a synthetic test message")
+    doctor.set_defaults(func=cmd_doctor)
 
     setup = sub.add_parser("setup", help="Run composable setup phases")
     setup.add_argument(

@@ -33,6 +33,13 @@ func main() {
 		os.Exit(cmdSetup(root))
 	case "config":
 		os.Exit(cmdConfig(root, os.Args[2:]))
+	case "doctor":
+		if err := runner.RunDoctor(root, os.Args[2:]); err != nil {
+			if _, ok := err.(*exec.ExitError); !ok {
+				fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
+			}
+			os.Exit(1)
+		}
 	case "help", "-h", "--help":
 		printUsage()
 		os.Exit(0)
@@ -48,7 +55,8 @@ func printUsage() {
 	fmt.Println(design.RenderBrand(56, false, "SETUP // CONFIG"))
 	fmt.Println()
 	fmt.Println(design.Label.Render("USAGE"))
-	fmt.Println(design.DimKeyValue("jarvis setup", "First-run capability wizard"))
+	fmt.Println(design.DimKeyValue("jarvis setup", "Set up and test Jarvis"))
+	fmt.Println(design.DimKeyValue("jarvis doctor", "Diagnose the active profile"))
 	fmt.Println(design.DimKeyValue("jarvis config", "Configure capabilities"))
 	fmt.Println(design.DimKeyValue("jarvis config voice", "Install / configure Voice"))
 	fmt.Println(design.DimKeyValue("jarvis config chat", "Chat capability status"))
@@ -57,73 +65,161 @@ func printUsage() {
 }
 
 func cmdSetup(root string) int {
-	if markerReady(root) && runner.HasValidInitialConfig(root) {
+	progress, err := runner.ReadSetupProgress(root, "")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
+		return 1
+	}
+	if progress.Mode == "" && progress.CoreReady && (progress.ChatEnabled || progress.VoiceEnabled) {
 		design.PrintOk("Jarvis is already set up for this profile.")
 		showSetupNextSteps(root)
 		return 0
 	}
 
-	res, err := ui.RunSelect(
-		"Welcome to Jarvis",
-		"How do you plan to communicate with your assistant?",
-		[]ui.Choice{
-			{
-				ID:          "chat",
-				Label:       "Chat",
-				Tag:         "Recommended",
-				Description: "Try Jarvis in the terminal without setting up a microphone",
-			},
-			{
-				ID:          "voice+chat",
-				Label:       "Voice + Chat",
-				Description: "Speak and type",
-			},
-			{
-				ID:          "voice",
-				Label:       "Voice",
-				Description: "Microphone, wake word, and spoken replies",
-			},
-		},
-	)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
-		return 1
-	}
-	if res.Quit {
-		design.PrintInfo("Setup cancelled.")
-		return 1
+	if progress.Mode == "" || len(progress.PendingPhases()) > 0 {
+		mode, err := chooseMode(progress.Mode)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
+			return 1
+		}
+		if mode == "" {
+			design.PrintInfo("Setup cancelled.")
+			return 1
+		}
+		progress, err = runner.ReadSetupProgress(root, mode)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
+			return 1
+		}
+	} else {
+		design.PrintInfo("Resuming setup. Completed steps are saved.")
 	}
 
-	phases := runner.SetupPhases(res.Choice.ID)
-	if len(phases) == 0 {
-		fmt.Fprintln(os.Stderr, design.ErrLine("unknown setup choice: "+res.Choice.ID))
-		return 1
-	}
-	for _, phase := range phases {
+	stages := progress.PendingPhases()
+	for _, phase := range stages {
 		switch phase {
 		case "core":
 			if err := ui.RunSetupPhase(root, "core", "Installing core"); err != nil {
-				fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
-				return 1
+				return setupInterrupted(err)
 			}
-		case "voice":
-			if code := runVoiceWithRetry(root); code != 0 {
+		case "model":
+			if code := setupModel(root); code != 0 {
 				return code
 			}
 		case "chat":
-			if err := ui.RunSetupPhase(root, "chat", "Configuring Chat"); err != nil {
-				fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
-				return 1
+			if err := ui.RunSetupPhase(root, "chat", "Enabling Chat"); err != nil {
+				return setupInterrupted(err)
 			}
-		default:
-			fmt.Fprintln(os.Stderr, design.ErrLine("unknown setup phase: "+phase))
-			return 1
+		case "voice":
+			if code := runVoiceWithRetry(root, progress.ChatEnabled || progress.Mode == "voice+chat", "make setup"); code != 0 {
+				return code
+			}
 		}
 	}
-
+	progress, err = runner.ReadSetupProgress(root, "complete")
+	if err != nil {
+		return setupInterrupted(err)
+	}
 	fmt.Println()
 	design.PrintOk("Setup complete")
-	showSetupNextSteps(root)
+	return offerFirstConversation(root, progress.ChatEnabled, progress.VoiceEnabled)
+}
+
+func chooseMode(pending string) (string, error) {
+	title := "Welcome to Jarvis"
+	subtitle := "How do you plan to communicate with your assistant?"
+	choices := []ui.Choice{
+		{
+			ID:          "chat",
+			Label:       "Chat",
+			Tag:         "Recommended",
+			Description: "Try Jarvis in the terminal without setting up a microphone",
+		},
+		{
+			ID:          "voice+chat",
+			Label:       "Voice + Chat",
+			Description: "Speak and type",
+		},
+		{
+			ID:          "voice",
+			Label:       "Voice",
+			Description: "Microphone, wake word, and spoken replies",
+		},
+	}
+	if pending != "" {
+		title = "Resume Jarvis setup"
+		subtitle = "Continue where you left off or change how you use Jarvis."
+		for i, choice := range choices {
+			if choice.ID == pending {
+				copy(choices[1:i+1], choices[:i])
+				choices[0] = ui.Choice{
+					ID: pending, Label: "Resume " + choice.Label,
+					Description: "Skip the steps you already completed",
+				}
+				break
+			}
+		}
+	}
+	res, err := ui.RunSelect(
+		title, subtitle, choices,
+	)
+	if err != nil {
+		return "", err
+	}
+	if res.Quit {
+		return "", nil
+	}
+	return res.Choice.ID, nil
+}
+
+func setupInterrupted(err error) int {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, design.ErrLine(err.Error()))
+	}
+	design.PrintInfo("Run make setup to resume, or ./bin/jarvis doctor to diagnose.")
+	return 1
+}
+
+func setupModel(root string) int {
+	for {
+		if configModel(root) == 0 {
+			return 0
+		}
+		retry, quit, err := ui.ConfirmYesNo(
+			"Model setup paused",
+			"Try again to change the model or provider. Installation progress is saved.",
+			"Try again", "Finish later",
+		)
+		if err != nil || quit || !retry {
+			return setupInterrupted(err)
+		}
+	}
+}
+
+func offerFirstConversation(root string, chat, voice bool) int {
+	target, label, prompt := "chat", "Open chat", `Type "Hi Jarvis, what can you do?" and press Enter.`
+	if !chat && voice {
+		target, label, prompt = "start", "Start Jarvis", `Say "Hey Jarvis", then "What's your name?"`
+	}
+	open, quit, err := ui.ConfirmYesNo("First conversation", prompt, label, "Later")
+	if err != nil {
+		return setupInterrupted(err)
+	}
+	if quit || !open {
+		showSetupNextSteps(root)
+		return 0
+	}
+
+	if target == "chat" {
+		fmt.Println(prompt)
+	}
+	if err := runner.Launch(root, target); err != nil {
+		fmt.Fprintln(os.Stderr, design.ErrLine("Could not start Jarvis. Run ./bin/jarvis doctor and make logs."))
+		return 1
+	}
+	if target == "start" {
+		fmt.Println(prompt)
+	}
 	return 0
 }
 
@@ -155,27 +251,29 @@ func markerReady(root string) bool {
 	return err == nil
 }
 
-func runVoiceWithRetry(root string) int {
+func runVoiceWithRetry(root string, chatAvailable bool, resumeCommand string) int {
 	for {
 		err := ui.RunSetupPhase(root, "voice", "Configuring Voice")
 		if err == nil {
 			return 0
 		}
-		if err.Error() == "cancelled" {
-			design.PrintInfo("Voice setup cancelled.")
-			return 1
+		subtitle := err.Error()
+		if chatAvailable {
+			subtitle += "\n\nChat is ready. Run make chat to use it."
 		}
+		subtitle += fmt.Sprintf("\n\nRun %s later to finish Voice.", resumeCommand)
 		ok, quit, cerr := ui.ConfirmYesNo(
-			"Voice setup failed",
-			"Chat\n✓ Still available\n\nVoice\n✗ Installation or configuration failed\n\nYour existing Chat configuration was not modified.\n\nWhat would you like to do?",
+			"Voice setup paused",
+			subtitle,
 			"Retry",
-			"Cancel",
+			"Finish later",
 		)
 		if cerr != nil {
 			fmt.Fprintln(os.Stderr, design.ErrLine(cerr.Error()))
 			return 1
 		}
 		if quit || !ok {
+			design.PrintInfo(fmt.Sprintf("Run %s to finish Voice.", resumeCommand))
 			return 1
 		}
 	}
@@ -281,6 +379,7 @@ func configVoice(root string) int {
 		return 1
 	}
 	voice := caps["voice"]
+	chatAvailable := caps["chat"].Enabled
 
 	if !voice.Installed {
 		subtitle := `Voice isn't installed on this machine yet.
@@ -308,7 +407,7 @@ This will download additional dependencies.`
 			return 0
 		}
 		fmt.Println()
-		return runVoiceWithRetry(root)
+		return runVoiceWithRetry(root, chatAvailable, "make voice")
 	}
 
 	label := "Configure Voice"
@@ -332,5 +431,5 @@ This will download additional dependencies.`
 		return 0
 	}
 	fmt.Println()
-	return runVoiceWithRetry(root)
+	return runVoiceWithRetry(root, chatAvailable, "make voice")
 }

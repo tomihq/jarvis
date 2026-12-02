@@ -4,17 +4,33 @@ from __future__ import annotations
 
 import getpass
 import os
+import shlex
+import shutil
+import subprocess
 import sys
 import warnings
 from http.client import HTTPException
 from urllib.parse import urlsplit
 
 from agents.http_chat import HttpChatClient
-from agents.llm_client import ModelCredentialsError
+from agents.llm_client import LLMClient, ModelCredentialsError
 from agents.llm_keyring import store_key
 from jarvis_cli.setup.capabilities import _read_config, _write_config
 
 API_KEY_ENV = "JARVIS_LLM_API_KEY"
+CLOUD_PRESETS = {
+    "3": ("OpenAI", "https://api.openai.com/v1"),
+    "4": ("Groq", "https://api.groq.com/openai/v1"),
+}
+TEST_MESSAGE = [{"role": "user", "content": "Reply with OK. No tool is needed."}]
+TEST_TOOLS = [{
+    "type": "function",
+    "function": {
+        "name": "setup_check",
+        "description": "An unused tool to check whether the model accepts tool definitions.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+}]
 
 
 def _cloud_endpoint(value: str) -> str:
@@ -30,24 +46,82 @@ def _cloud_endpoint(value: str) -> str:
     return endpoint
 
 
-def _verify_cloud_model(endpoint: str, model: str, key: str) -> None:
+def _verify_response(client: LLMClient, model: str) -> None:
+    response = client.chat(TEST_MESSAGE, model=model, tools=TEST_TOOLS)
+    if not response.message.content.strip():
+        raise ValueError("Empty chat response")
+
+
+def _verify_cloud_model(endpoint: str, model: str, key: str | None) -> None:
     client = HttpChatClient(base_url=endpoint, api_key=key, timeout=10.0)
     try:
-        response = client.chat(
-            [{"role": "user", "content": "Reply with OK."}],
-            model=model,
-        )
-        content = response.message.content
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError("Empty chat response")
+        _verify_response(client, model)
     except ModelCredentialsError:
         raise RuntimeError(
             "The provider rejected the API key. Check your credentials."
         ) from None
     except (OSError, HTTPException, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
         raise RuntimeError(
-            "Could not verify the model. Check the provider URL, model ID, and connection."
+            "Could not verify the model. Check the provider URL, model ID, "
+            "connection, and tool-calling support."
         ) from None
+
+
+def _ollama_model_available(model: str) -> bool:
+    import httpx
+    import ollama
+
+    try:
+        ollama.Client(timeout=5.0).show(model)
+    except ollama.ResponseError as exc:
+        if exc.status_code == 404:
+            return False
+        hint = "Check the model name and Ollama service configuration."
+        raise RuntimeError(hint) from None
+    except (ConnectionError, httpx.RequestError):
+        hint = ("Start the service with ollama serve, then retry."
+                if shutil.which("ollama")
+                else "Install Ollama from https://ollama.com/download/linux and start its service.")
+        raise RuntimeError(f"Could not reach Ollama. {hint}") from None
+    return True
+
+
+def _verify_local_model(model: str, *, offer_download: bool = False, check_response: bool = True) -> None:
+    import httpx
+    import ollama
+
+    if not model or model.startswith("-") or any(char.isspace() for char in model):
+        raise ValueError("Enter a valid Ollama model name.")
+    if not _ollama_model_available(model):
+        command = ["ollama", "pull", model]
+        if not offer_download or not shutil.which("ollama") or not _confirm(
+            f"Download {model} now? Model downloads can be several GB."
+        ):
+            raise RuntimeError(f"Model is missing. Run {shlex.join(command)} and retry.")
+        try:
+            subprocess.run(command, check=True)
+        except (OSError, subprocess.CalledProcessError):
+            raise RuntimeError("Ollama download failed. Check the model name, network, and disk space.") from None
+    if check_response:
+        from config import CTX_LENGTH, MODEL_KEEP_ALIVE
+
+        print("Checking Ollama. The first model load can take a minute…")
+        try:
+            response = ollama.Client(timeout=120.0).chat(
+                model=model, messages=TEST_MESSAGE, tools=TEST_TOOLS,
+                options={"num_ctx": CTX_LENGTH}, keep_alive=MODEL_KEEP_ALIVE,
+            )
+            if not response.message.content.strip():
+                raise ValueError("Empty chat response")
+        except (ConnectionError, httpx.RequestError, ollama.ResponseError, ValueError, AttributeError):
+            raise RuntimeError(
+                "Ollama could not complete the test. Check that the model supports tools "
+                "and can load with the available memory."
+            ) from None
+
+
+def _confirm(prompt: str) -> bool:
+    return input(f"{prompt} [y/N]: ").strip().lower() in ("y", "yes")
 
 
 def configure_model() -> int:
@@ -61,26 +135,41 @@ def configure_model() -> int:
     defaults = default_models_config()
     models = cfg.get("models") or defaults
     previous = models.get("coordinator") or defaults["coordinator"]
-    current = "2" if previous.get("provider") == "http_chat" else "1"
+    previous_url = previous.get("base_url")
+    current = "1"
+    if previous.get("provider") == "http_chat":
+        current = next(
+            (choice for choice, (_, url) in CLOUD_PRESETS.items() if url == previous_url),
+            "2",
+        )
 
     try:
-        print("\nModel provider\n  1. Local Ollama\n  2. Cloud (compatible chat completions API)")
+        print("\nModel provider\n  1. Local Ollama (no API key)\n  2. Cloud (custom HTTPS endpoint)")
+        for choice, (label, _) in CLOUD_PRESETS.items():
+            print(f"  {choice}. {label} (cloud)")
         choice = input(f"Provider [{current}]: ").strip() or current
         if choice == "1":
             default_model = (previous.get("model") or MODEL) if current == "1" else MODEL
             model = input(f"Ollama model [{default_model}]: ").strip() or default_model
             binding = {"provider": "ollama", "model": model}
-        elif choice == "2":
+            _verify_local_model(model, offer_download=True)
+        elif choice == "2" or choice in CLOUD_PRESETS:
             print(
                 "Cloud sends conversation messages, history, profile and memory context, "
                 "and tool results to your chosen provider. This setup sends one synthetic "
                 "message to verify the connection."
             )
-            if input("Continue with cloud setup? [y/N]: ").strip().lower() not in ("y", "yes"):
+            if not _confirm("Continue with cloud setup?"):
                 print("Cloud setup cancelled.")
                 return 1
-            endpoint = _cloud_endpoint(input("Provider HTTPS API base URL (including its API prefix): "))
-            model = input("Provider model ID (must support tool calling): ").strip()
+            if choice in CLOUD_PRESETS:
+                _, endpoint = CLOUD_PRESETS[choice]
+                print(f"API endpoint: {endpoint}")
+            else:
+                endpoint = _cloud_endpoint(input("Provider HTTPS API base URL (including its API prefix): "))
+            previous_model = previous.get("model") if endpoint == previous_url else None
+            suggested = f" [{previous_model}]" if previous_model else ""
+            model = input(f"Provider model ID with tool support{suggested}: ").strip() or previous_model
             if not model:
                 raise ValueError("Enter a provider model ID.")
             binding = {"provider": "http_chat", "model": model, "base_url": endpoint}
@@ -101,11 +190,13 @@ def configure_model() -> int:
             else:
                 raise ValueError(f"Enter an API key or supply {API_KEY_ENV}.")
             print("Checking the cloud model with a synthetic message…")
+            if key and shutil.which("secret-tool") is None:
+                raise RuntimeError("Install libsecret-tools or use JARVIS_LLM_API_KEY.")
             _verify_cloud_model(endpoint, model, key or env_key)
             if key:
                 store_key(endpoint, key)
         else:
-            raise ValueError("Choose 1 for Ollama or 2 for cloud.")
+            raise ValueError("Choose a provider from the list.")
 
         specialists = models.setdefault("specialists", {})
         for role, default in defaults["specialists"].items():
@@ -113,15 +204,18 @@ def configure_model() -> int:
                 specialists[role] = binding.copy()
         models["coordinator"] = binding
         cfg["models"] = models
+        if pending := cfg.get("initial_setup"):
+            pending["model_verified"] = True
         _write_config(cfg)
     except (EOFError, KeyboardInterrupt, getpass.GetPassWarning):
         print("\nModel setup cancelled or secure input unavailable.", file=sys.stderr)
+        return 1
+    except ImportError:
+        print("Model setup cannot find its dependencies. Run ./bin/jarvis doctor.", file=sys.stderr)
         return 1
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Model setup failed: {exc}", file=sys.stderr)
         return 1
 
-    print(f"Model configured: {model}")
-    if choice == "1":
-        print(f"With Ollama running, ensure the model is downloaded: ollama pull {model}")
+    print(f"Model verified and saved: {model}")
     return 0
