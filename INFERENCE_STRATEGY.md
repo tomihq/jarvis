@@ -1,182 +1,48 @@
-# Inference Strategy
+# Inference strategy
 
-Jarvis is not “always-on LLM thinking.” It is **few, well-placed inferences** — precise enough for a desktop agent **without** needing a frontier-scale model.
+Jarvis uses the conversation model for open-ended language and tool selection. It handles known commands locally and keeps wake-word detection, speech recognition, and speaker verification on the device. This design keeps simple actions available when the conversation model is unavailable.
 
-## Principle
+## When inference runs
 
-```text
-Call the model only when necessary.
-Solve everything else with cheaper, deterministic layers.
-```
+| User activity | Processing | Conversation model |
+| --- | --- | --- |
+| Silence or background noise | Wake-word detection and voice activity detection when Voice is enabled | No |
+| Spoken request | Local transcription and speaker checks when required | Only if the request reaches the agent |
+| “Mute the laptop” or “Open Firefox” | MiniLM intent routing and an allowlisted command, when the match is confident | No |
+| Open-ended chat, weather, or an unfamiliar app request | Agent with the selected provider and relevant tools | Yes |
+| Listing or deleting tasks, reminders, or memory | A store-intent gate may invoke structured extraction before normal agent handling | When extraction or the agent is needed |
+| Screen inspection or visual location | Agent plus a separate Ollama vision model if the relevant tool runs | Yes |
 
-If the user is idle, or the utterance matches a known command, **Ollama does not run**. Wake-word listening is not LLM inference.
+The [turn handler](features/session/text_turn.py) selects the local command or conversation path. The [store-intent gate](agents/store_gate.py) reuses the MiniLM encoder and runs extraction only when the request plausibly concerns a supported store operation. The coordinator can still use the normal store tools when extraction is skipped or yields no valid plan. Store reads and writes go through the same host APIs on both paths.
 
-## Why
+## Model providers and specialists
 
-A useful local assistant is not measured by sustained GPU load. It is measured by:
+Fresh profiles use native Ollama with `llama3.1:8b`. Setup can instead configure a cloud provider with a compatible chat completions endpoint. The coordinator resolves `models.coordinator`. Specialist roles resolve `models.specialists.code`, `models.specialists.research`, and `models.specialists.write` independently. A missing or rejected required key produces a credential error. For setup and key storage, see [Model provider](docs/CONFIGURATION.md#model-provider).
 
-- perceived latency;
-- reasonable energy use;
-- predictable behavior;
-- enough intelligence for the case — not maximum intelligence every turn.
+Use a specialist when the work benefits from its restricted tool set or a different model. Research runs in a bounded graph. Code and writing use the specialist tool loop. Specialists report back to the coordinator and have no direct access to desktop controls. [Provider routing](agents/model_router.py) · [Specialists](agents/specialist.py) · [Research graph](agents/research_graph.py)
 
-A larger model does not fix a pipeline that invokes the LLM for everything. First: **do not call**.
+## Keeping Ollama turns fast
 
-## Cost ladder
+- **Use the coordinator context size consistently.** The coordinator and store helpers use `CTX_LENGTH` (16,384 tokens). Classic specialist calls use the same value. Research can specify `num_ctx`; when it shares the coordinator's Ollama model, use the same context size to avoid runner reloads. `MODEL_KEEP_ALIVE` defaults to 30 minutes, which controls model residency between requests.
+- **Place stable prompt content first.** System instructions, tool packs, profile details, and durable preferences precede the clock, session events, and active confirmation. This gives Ollama a longer common prefix to reuse across turns. Core tool packs stay available during ordinary conversation, with domain packs added when the turn needs them.
+- **Cache tool schemas with the prompt.** Some stock Llama templates put tool definitions inside the last user message. For matching templates, Jarvis prepares a `jarvis-<model>` variant that uses the same weights and renders the schemas early in the system block. If preparation fails, Jarvis uses the base model. Other templates retain their own layout.
+- **Limit structured extraction.** The host checks whether the request looks like a store operation before paying for an extractor call. Use the coordinator's regular tools as the general fallback.
 
-Cost rises only when the previous layer fails:
+[Runtime prompt](agents/runtime.py) · [Prompt packs](agents/prompt_builder.py) · [Ollama template handling](agents/ollama_models.py) · [Context-size regression test](tests/agents/test_llm_options.py)
 
-```text
-Wake word / VAD          → very cheap; rejects silence and noise
-Whisper                  → local STT once there is an utterance
-Speaker verification     → identity; often skipped inside an auth session
-Intent Router (MiniLM)   → known commands → allowlist
-Qwen (Ollama)            → open language, tools, conversation
-Vision (qwen3-vl)        → locate / visual click / screen explain when needed
-```
+## Measuring latency
 
-| Input | Path | Ollama |
-|---|---|---|
-| Silence / idle | wake-word loop | no |
-| “mute” / volume / lock | Intent Router → allowlist | no |
-| “open firefox” (known) | Intent Router → allowlist | no |
-| “open Brave / Discord / …” | Agent → system tools (discover + launch) | yes |
-| Keyboard noise | VAD reject | no |
-| Weather / open chat | Agent → `ollama.chat` | yes |
-| Visual UI click | Agent + vision | yes, targeted |
-| Screen explain / “what is this” | Agent + `computer_inspect` | yes, targeted |
+Use `make logs` and compare the `[agent:timing]` lines for the same model and request. Record the hardware, model, context size, whether the runner was warm, and whether the request needed any tools. Ollama reports model load time, prompt evaluation time and token count, and generation time and token count. Jarvis also measures the wall time for the round. Cloud round timings depend on the backend and network, and the HTTP client does not expose Ollama's counters.
 
-## Precision without a giant LLM
+| Signal | What to check |
+| --- | --- |
+| `load` is consistently high | Whether the runner was evicted or callers requested different context sizes. |
+| A long prompt has low `prefill` time | The runner likely reused a cached prefix. Prompt token count alone does not show how much was recomputed. |
+| Warm turns have high `prefill` time | Check prompt order, changes to the selected tool packs, and whether the model's template puts tools after per-turn content. |
+| A simple turn has multiple model rounds | Look for an extractor call, a tool call, or a grounding retry. |
 
-Accuracy comes from **system design**, not parameter count:
+In an earlier project measurement on an RTX 3060 with a warm `llama3.1:8b` and roughly 9,400 prompt tokens, time to first token on a simple conversational turn dropped from about 10 seconds to 0.3–0.5 seconds after reducing runner reloads, improving prefix reuse, and gating extraction. Treat that as a historical observation for that workload. Cold loads, different hardware, and tool calls change the result.
 
-1. **Action allowlist** — fixed argv; Whisper text is never interpolated into a shell.
-2. **Semantic router** — short-circuits the slow path for frequent intents.
-3. **Typed tools** — the model selects tools and arguments; code executes.
-4. **Bounded prompts and registry** — less ambiguity, less invention.
-5. **Bounded session memory** — short history; no novel re-prefill every turn.
-6. **Shared state outside the agent** — SessionMemory, LongTermMemory, and
-   TaskStore are Jarvis services. The LLM path uses `memory_*` / `tasks_*`
-   tools; orchestration may also call the same stores deterministically
-   (e.g. list tasks) without inventing a second source of truth.
-7. **Context builder (per turn)** — only core packs (memory, tasks, weather,
-   web) plus domain packs whose triggers match the utterance (or recent
-   session tools). Open-world facts go through `web_search`, not a skill library.
-8. **LLMClient + ModelRouter** — the coordinator uses
-   `models.coordinator` (cheap/local). Specialists use
-   `models.specialists.{code,research,write}` via `ask_specialist` /
-   `run_job`, sandboxed (no PC/Spotify/TV). Missing cloud keys fall back
-   to Ollama; specialists never own the mic.
-9. **Research dig = LangGraph** — `role=research` runs
-   `agents/research_graph.py` (StateGraph: model ↔ sandboxed tools →
-   structured report). Code/write still use the classic specialist loop.
-   The coordinator, confirms, and TTS stay host-owned outside the graph.
-10. **Self-hosted providers** — prefer models you host:
-    - `provider: ollama` (default native client)
-    - `provider: http_chat` + `base_url` (any server exposing
-      `/chat/completions`; optional `api_key_env` naming a secret in
-      env / `secrets.env` — never a vendor-specific key name in code)
+## Reviewing changes
 
-Example profile snippet for a stronger local research model:
-
-```json
-"models": {
-  "coordinator": {"provider": "ollama", "model": "qwen3:4b-instruct"},
-  "specialists": {
-    "research": {
-      "provider": "http_chat",
-      "model": "qwen2.5:14b",
-      "base_url": "http://127.0.0.1:11434/v1"
-    },
-    "code": {"provider": "ollama", "model": "qwen3:4b-instruct"},
-    "write": {"provider": "ollama", "model": "qwen3:4b-instruct"}
-  }
-}
-```
-
-With that, a small local model is enough for the slow path. Hard digs can
-use a stronger self-hosted model behind Jarvis via `http_chat`.
-
-## Energy scale (order of magnitude)
-
-Measured on an RTX 3060 with Jarvis’s real system prompt:
-
-| Workload | GPU energy (order of magnitude) |
-|---|---|
-| Warm medium chat turn | ~**0.02–0.03 Wh** per inference |
-| Intensive day (100–200 LLM turns) | still **a few Wh** of LLM compute |
-| AAA game, ultra, ~3 hours (GPU near TGP) | **hundreds of Wh** GPU alone |
-
-Design reading:
-
-```text
-Short inference spikes  ≪  sustained gaming-class load
-Few filtered calls      ≫  “leave the model always thinking”
-```
-
-`keep_alive` may keep weights in VRAM for a few minutes after the last chat. That is residency, not idle reasoning. True idle (no `agent.ask`) means no `ollama.chat`.
-
-## Latency per turn (warm model)
-
-Measured on an RTX 3060, `llama3.1:8b`, ~9.4k-token coordinator prompt
-(29 tool schemas + prompt files + profile + history). Trivial turn
-("I'm fine thanks"):
-
-| | before | after |
-|---|---|---|
-| Ollama model reloads per turn | 2 (`num_ctx` 2048 → 16384 → 2048) | 0 |
-| Tokens re-evaluated per turn | ~9.4k cold / ~3.6k warm | ~50–150 |
-| Extractor inference (8B, JSON) | every turn (~1.5s) | only on store-like utterances |
-| Wall time to first token | ~10s | ~0.3–0.5s |
-
-What makes it cheap, and what must stay true:
-
-1. **One `num_ctx` per model.** Every call that targets the coordinator
-   model sends `config.CTX_LENGTH`. Ollama keys the loaded runner on context
-   size; a different value is a full reload plus an empty KV cache.
-   Guarded by `tests/agents/test_llm_options.py`.
-2. **Static → dynamic prompt order.** llama.cpp reuses the KV cache for the
-   longest matching *prefix*. Tool schemas and prompt files go first; the
-   clock, session events and pending confirmation go last
-   (`agents/runtime.py::system_content`). The stock `llama3.1` template puts
-   tools in the last user message, so `OllamaClient` transparently swaps in
-   `jarvis-<model>` — same weights, template with tools at the head of the
-   system block (`agents/ollama_models.py`). Guarded by
-   `tests/agents/test_prefix_cache.py` and `test_ollama_models.py`.
-3. **Stable tool set across ordinary turns.** Changing the tool set between
-   turns costs a KV swap (~1s) or a re-evaluation (~5s). A "fewer tools for
-   chit-chat" fast path was measured *slower* than keeping the core set, and
-   it hides capabilities — do not add one.
-4. **Gate the extractor.** `agents/store_gate.py` (MiniLM, ~5ms) skips the
-   extractor when the utterance is plainly not about listing/deleting
-   reminders, tasks or memory. False positives cost one extractor call;
-   false negatives still work through the coordinator's tools.
-
-Read the per-call line to tell cache hits from cold prefills:
-
-```text
-[agent:timing] load=0.00s prefill=9412tok/0.03s gen=8tok/0.15s wall=0.52s   # prefix hit
-[agent:timing] load=2.99s prefill=9366tok/5.41s gen=24tok/0.49s wall=8.43s  # reload + cold
-```
-
-Optional server-side knobs (systemd override, `sudo systemctl edit ollama`):
-
-```ini
-[Service]
-Environment="OLLAMA_FLASH_ATTENTION=1"
-Environment="OLLAMA_KV_CACHE_TYPE=q8_0"
-```
-
-Ollama ≥ 0.32 already runs `--flash-attn auto` on CUDA; `q8_0` halves the KV
-cache VRAM (16k ctx: ~2.1 GB → ~1.1 GB), useful when Whisper and the LLM
-share a 12 GB card. Check with `ollama ps` that the model stays `100% GPU`.
-
-## Product rule
-
-Before adding model smarts, ask:
-
-1. Can this be solved without an LLM (command, heuristic, direct tool)?
-2. Can the prompt / tools be tightened so a 4B succeeds?
-3. Is another inference (vision, tool round) required, or does one call suffice?
-
-If (1) is yes — **do not use the model**.
+Before adding an inference, check whether a fixed command, a store lookup, or existing tool output can satisfy the request. If a model is needed, measure the added calls and prompt latency on both a representative request and a simple conversation turn. See [Known limitations](KNOWN_LIMITATIONS.md) for the current audio and tool boundaries.
